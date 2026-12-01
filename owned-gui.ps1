@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'owned-stores.ps1')
 . (Join-Path $PSScriptRoot 'owned-rename.ps1')
 . (Join-Path $PSScriptRoot 'owned-dedupe.ps1')
+. (Join-Path $PSScriptRoot 'owned-updates.ps1')
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Namespace Win32 -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
@@ -206,6 +207,7 @@ $act.Controls.Add((New-Button 'レポートをブラウザで開く' {
 }))
 $act.Controls.Add((New-Button '持っていない作品をASで検索' { Open-ASSearch }))
 $act.Controls.Add((New-Button '持っている作品の更新をASで確認' { Open-ASOwned }))
+$act.Controls.Add((New-Button '更新がある作品…' { Show-UpdateDialog }))
 $act.Controls.Add((New-Label '  見る深さ'))
 $numDepth = New-Object System.Windows.Forms.NumericUpDown
 $numDepth.Minimum = 1; $numDepth.Maximum = 6; $numDepth.Value = 2; $numDepth.Width = (px 48)
@@ -492,8 +494,8 @@ function Get-ASText([string]$code) {
   return $t
 }
 
-# AS Patch Finder の「ファイルに保存（TSV）」で保存した結果を読み込み、表の「AS」の欄に出す
-function Import-ASResults {
+# AS Patch Finder の「ファイルに保存（TSV）」で保存した結果のファイルを選ぶ（ダウンロードのいちばん新しいものを最初から選んでおく）。やめたら $null
+function Select-ASResultsFile {
   $dlg = New-Object System.Windows.Forms.OpenFileDialog
   $dlg.Title = 'AS Patch Finder の検索結果（TSV）を選ぶ'
   $dlg.Filter = 'AS Patch Finder の結果|as-search-*.tsv|TSV|*.tsv|すべてのファイル|*.*'
@@ -504,11 +506,18 @@ function Import-ASResults {
     $latest = Get-ChildItem -LiteralPath $dl -Filter 'as-search-*.tsv' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($latest) { $dlg.FileName = $latest.Name }
   }
-  if ($dlg.ShowDialog($form) -ne 'OK') { return }
-  $script:ASInfo = Read-ASResults $dlg.FileName
+  if ($dlg.ShowDialog($form) -ne 'OK') { return $null }
+  return $dlg.FileName
+}
+
+# AS Patch Finder の「ファイルに保存（TSV）」で保存した結果を読み込み、表の「AS」の欄に出す
+function Import-ASResults {
+  $file = Select-ASResultsFile
+  if (-not $file) { return }
+  $script:ASInfo = Read-ASResults $file
   $found = @($script:ASInfo.Values | Where-Object Found).Count
   Fill-Grid
-  $msg = "$(Split-Path $dlg.FileName -Leaf) を読み込みました（$($script:ASInfo.Count) 作品・見つかった $found 作品）。"
+  $msg = "$(Split-Path $file -Leaf) を読み込みました（$($script:ASInfo.Count) 作品・見つかった $found 作品）。"
   if (-not $script:Results) { $msg += "`n「チェック開始」を押すと、表の「AS」の欄に出ます。" }
   Show-Info $msg
 }
@@ -1078,6 +1087,151 @@ function Show-DedupeDialog {
   $btns.Controls.Add($btnGo); $btns.Controls.Add($btnCancel); $btns.Controls.Add($lblFree)
   $lay.Controls.Add($btns, 0, 2)
   & $updateFree
+  [void]$dlg.ShowDialog($form)
+}
+
+# AS の結果で手元より新しい版がある持っている作品を並べ、スレッド・フォルダ・DLsite を開き、フォルダ名の版を書き換える
+function Show-UpdateDialog {
+  $dirs = @($gd.List.Items | ForEach-Object { "$_" })
+  if ($dirs.Count -eq 0) { Show-Info '② の「ゲームフォルダ」を追加してください。'; return }
+  if (-not $script:ASInfo) {
+    $file = Select-ASResultsFile
+    if (-not $file) { return }
+    $script:ASInfo = Read-ASResults $file
+    if ($script:Results) { Fill-Grid }
+  }
+  $form.Cursor = 'WaitCursor'
+  try {
+    $lblStatus.Text = '持っている作品を集めています…'; $form.Refresh()
+    $sources = @($src.List.Items | ForEach-Object { "$_" })
+    $cands = Get-Candidates -Reuse
+    $owned = @(Get-OwnedWorks $sources (Get-SelectedFolder) $BackupDir $cands ([double]$numTh.Value) $script:Links)
+    $rows = @(Get-UpdateRows $owned $script:ASInfo)
+  } finally { $form.Cursor = 'Default' }
+  if ($rows.Count -eq 0) {
+    if (-not @($script:ASInfo.Values | Where-Object Cmp).Count) {
+      Show-Info ("AS の結果に、手元の版と比べたものがありません。`n" +
+        "「持っている作品の更新をASで確認」で検索してから、AS Patch Finder の「ファイルに保存（TSV）」で保存したものを読み込んでください。")
+    } else {
+      Show-Info '手元より新しい版がある作品はありません。'
+    }
+    $lblStatus.Text = '手元より新しい版がある作品はありません。'
+    return
+  }
+  $todo = @($rows | Where-Object { -not $_.Fixed }).Count
+  $lblStatus.Text = "手元より新しい版がある作品 $todo 作品（版を直したもの $($rows.Count - $todo) 作品）"
+
+  $dlg = New-Object System.Windows.Forms.Form
+  $dlg.Text = '更新がある作品'
+  $dlg.Font = $Font; $dlg.StartPosition = 'CenterParent'
+  $dlg.Size = New-Object System.Drawing.Size((px 1180), (px 600))
+  $dlg.MinimumSize = New-Object System.Drawing.Size((px 720), (px 360))
+  $lay = New-Object System.Windows.Forms.TableLayoutPanel
+  $lay.Dock = 'Fill'; $lay.ColumnCount = 1; $lay.Padding = New-Object System.Windows.Forms.Padding((px 10))
+  [void]$lay.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Percent', 100)))
+  foreach ($i in 1..3) { [void]$lay.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('AutoSize'))) }
+  $lay.RowStyles[1] = New-Object System.Windows.Forms.RowStyle('Percent', 100)
+  $dlg.Controls.Add($lay)
+
+  $note = "持っている作品のうち、AS に手元より新しい版があるものです（読み込んだ AS Patch Finder の結果より）。`n" +
+          "新しい版を落として入れ替えたら、「版を直す…」でフォルダ名の版を書き換えられます（「フォルダ名を戻す…」で戻せます）。`n" +
+          "新しい版を別のフォルダに落としたときは、古いほうを「重なった作品を片付ける…」で消し、新しいほうを「フォルダ名をそろえる…」でそろえてください。`n" +
+          "場所をダブルクリックでフォルダを開きます。灰色の行は、フォルダ名の版をもう直したものです。"
+  $lay.Controls.Add((New-Label $note), 0, 0)
+
+  $dg = New-Object System.Windows.Forms.DataGridView
+  $dg.Dock = 'Fill'; $dg.AllowUserToAddRows = $false; $dg.AllowUserToDeleteRows = $false; $dg.ReadOnly = $true
+  $dg.RowHeadersVisible = $false; $dg.SelectionMode = 'FullRowSelect'; $dg.MultiSelect = $false
+  $dg.AutoSizeRowsMode = 'AllCells'; $dg.BackgroundColor = [System.Drawing.SystemColors]::Window
+  $dg.ColumnHeadersHeightSizeMode = 'AutoSize'; $dg.DefaultCellStyle.WrapMode = 'True'
+  foreach ($c in @(
+    @{ N = 'Work';   H = '作品';       W = 300 },
+    @{ N = 'Local';  H = '手元の版';   W = 90 },
+    @{ N = 'Latest'; H = 'AS の最新';  W = 90 },
+    @{ N = 'Path';   H = '場所';       W = 420 },
+    @{ N = 'State';  H = '状態';       W = 70 }
+  )) {
+    $col = New-Object System.Windows.Forms.DataGridViewTextBoxColumn
+    $col.Name = $c.N; $col.HeaderText = $c.H; $col.Width = (px $c.W)
+    [void]$dg.Columns.Add($col)
+  }
+  $dg.Columns['Path'].AutoSizeMode = 'Fill'
+  foreach ($col in $dg.Columns) { $col.SortMode = 'NotSortable' }
+  $gray = [System.Drawing.Color]::Gray
+  $setRow = {
+    param($row)
+    $u = $row.Tag
+    $row.Cells['Work'].Value = "$($u.Code)`n$(if ($u.Title) { $u.Title } else { $u.Name })"
+    $row.Cells['Local'].Value = $u.LocalVer
+    $row.Cells['Latest'].Value = $u.Latest
+    $row.Cells['Path'].Value = $u.Path
+    $row.Cells['State'].Value = $(if ($u.Fixed) { '直した' } else { '' })
+    if ($u.Fixed) { $row.DefaultCellStyle.ForeColor = $gray }
+  }
+  foreach ($u in $rows) {
+    $row = $dg.Rows[$dg.Rows.Add()]
+    $row.Tag = $u
+    & $setRow $row
+  }
+  $lay.Controls.Add($dg, 0, 1)
+
+  $current = { if ($dg.CurrentRow) { $dg.CurrentRow.Tag } else { $null } }
+  $openFolder = {
+    param($u)
+    if (-not $u) { return }
+    if (-not (Test-Path -LiteralPath $u.Path)) { Show-Info "見つかりません:`n$($u.Path)"; return }
+    if ($u.IsArchive) { Start-Process explorer.exe "/select,`"$($u.Path)`"" } else { Start-Process explorer.exe "`"$($u.Path)`"" }
+  }
+  $dg.Add_CellDoubleClick({ param($s, $e) Invoke-Safe {
+    if ($e.RowIndex -lt 0 -or $dg.Columns[$e.ColumnIndex].Name -ne 'Path') { return }
+    & $openFolder $dg.Rows[$e.RowIndex].Tag
+  } })
+
+  $btns = New-Flow
+  $bThread = New-Button 'スレッドを開く' $null
+  $bThread.Add_Click({ Invoke-Safe {
+    $u = & $current
+    if ($u -and $u.Url) { Start-Process $u.Url } elseif ($u) { Show-Info 'この作品のスレッドの URL が AS の結果にありません。' }
+  } })
+  $bFolder = New-Button 'フォルダを開く' $null
+  $bFolder.Add_Click({ Invoke-Safe { & $openFolder (& $current) } })
+  $bDl = New-Button 'DLsite を開く' $null
+  $bDl.Add_Click({ Invoke-Safe {
+    $u = & $current
+    if ($u) { Start-Process "https://www.dlsite.com/maniax/work/=/product_id/$($u.Code).html" }
+  } })
+  $bFix = New-Button '版を直す…' $null -Primary
+  $bFix.Add_Click({ Invoke-Safe {
+    $row = $dg.CurrentRow
+    if (-not $row) { Show-Info '版を直す作品を選んでください。'; return }
+    $u = $row.Tag
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    $ver = [Microsoft.VisualBasic.Interaction]::InputBox(
+      "「$(Split-Path -Leaf $u.Path)」のフォルダ名の版を書き換えます。`n`n新しい版（1.10 / v1.10 / 2023-11-13 など）:",
+      '版を直す', (ConvertTo-FolderVersionText $u.Latest))
+    $ver = ConvertTo-FolderVersionText $ver
+    if (-not $ver) { return }
+    $oldName = Split-Path -Leaf $u.Path
+    $newName = New-VersionedName $u.Name $ver $u.Extension
+    if ($newName -ceq $oldName) { Show-Info 'フォルダ名は変わりません（もうその版になっています）。'; return }
+    # Enter をうっかり押しても変えないよう「いいえ」を既定にする
+    $ok = [System.Windows.Forms.MessageBox]::Show($dlg, "名前を変えます。`n`n$oldName`n　↓`n$newName`n`n（「フォルダ名を戻す…」で戻せます。ゲームを起動中だと変えられません）`n`nよろしいですか？",
+      '版を直す確認', 'YesNo', 'Question', 'Button2')
+    if ($ok -ne 'Yes') { return }
+    $r = Invoke-VersionRename $u $newName $RenameLogDir $script:Links $LinksPath
+    if (-not $r.Done) { Show-Info "名前を変えられませんでした。`n→ $($r.Reason)"; return }
+    # 手元の作品の名前が変わったので、次は調べ直す
+    $script:CandCache = $null
+    $u.Path = $r.NewPath
+    $u.Name = $(if ($u.IsArchive) { [IO.Path]::GetFileNameWithoutExtension($newName) } else { $newName })
+    $u.FolderVer = Get-FolderVersion $u.Name
+    $u.Fixed = $true
+    & $setRow $row
+  } })
+  $bClose = New-Button '閉じる' $null
+  $bClose.Add_Click({ $dlg.Close() })
+  foreach ($b in $bFix, $bThread, $bFolder, $bDl, $bClose) { $btns.Controls.Add($b) }
+  $lay.Controls.Add($btns, 0, 2)
   [void]$dlg.ShowDialog($form)
 }
 
