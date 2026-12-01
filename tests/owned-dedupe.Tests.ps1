@@ -116,3 +116,89 @@ Describe 'Set-DefaultKeep' {
     (Get-Kept $g).Count | Should Be 1
   }
 }
+
+function New-SizedFile([string]$path, [int]$bytes) {
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path) | Out-Null
+  [IO.File]::WriteAllBytes($path, (New-Object byte[] $bytes))
+}
+
+Describe 'Get-ItemSizesMany' {
+  $b = Join-Path $TestDrive 'size'
+  New-SizedFile (Join-Path $b 'dir\a.bin') 10
+  New-SizedFile (Join-Path $b 'dir\sub\b.bin') 20
+  New-SizedFile (Join-Path $b 'z.zip') 15
+  $r = Get-ItemSizesMany @((Join-Path $b 'dir'), (Join-Path $b 'z.zip'))
+  It 'フォルダは中を全部足す' { $r[(Join-Path $b 'dir')] | Should Be 30 }
+  It 'アーカイブはファイルの大きさ' { $r[(Join-Path $b 'z.zip')] | Should Be 15 }
+}
+
+Describe 'Test-RecycleAvailable' {
+  It 'UNC はごみ箱なし' { Test-RecycleAvailable '\server\share\x' | Should Be $false }
+  It 'TestDrive（固定ドライブ）はごみ箱あり' { Test-RecycleAvailable $TestDrive | Should Be $true }
+}
+
+Describe 'Update-LinksAfterDelete' {
+  It '消したところを指す Same は残したほうへ、Diff からは取り除く' {
+    $l = @{ Same = @{ RJ00000001 = 'D:\g\del\sub'; RJ00000003 = 'D:\g\other' }; Diff = @{ RJ00000002 = @('D:\g\DEL', 'D:\g\other') } }
+    Update-LinksAfterDelete $l 'D:\g\del' 'D:\g\kept'
+    $l.Same.RJ00000001 | Should Be 'D:\g\kept'
+    $l.Same.RJ00000003 | Should Be 'D:\g\other'
+    @($l.Diff.RJ00000002) -join ',' | Should Be 'D:\g\other'
+  }
+}
+
+Describe 'Invoke-DedupeDelete' {
+  function New-DelCase([string]$base) {
+    foreach ($n in 'RJ00000001 かくう v1.02', 'RJ00000001 かくう v1.00', 'RJ00000002 べつ v2', 'RJ00000002 べつ v1') { New-SizedFile (Join-Path $base "$n\g.bin") 10 }
+    $items = @(Get-ChildItem -LiteralPath $base -Directory | ForEach-Object { New-DedupeItem $_.FullName $false })
+    $groups = @(Get-DuplicateGroups $items)
+    foreach ($g in $groups) { Set-DefaultKeep $g; foreach ($it in $g.Items) { $it.Size = 10 } }
+    $logs = Join-Path $base '..\logs'
+    $lp = Join-Path $base '..\links.json'
+    $links = @{ Same = @{ RJ00000001 = (Join-Path $base 'RJ00000001 かくう v1.00') }; Diff = @{} }
+    Save-OwnedLinks $lp $links
+    @{ Groups = $groups; Logs = $logs; LinksPath = $lp; Links = $links }
+  }
+  $script:Removed = @()
+  $fake = { param([string]$Path, [bool]$IsArchive, [bool]$Recycle)
+    $script:Removed += [pscustomobject]@{ Path = $Path; Recycle = $Recycle }
+    Remove-Item -LiteralPath $Path -Recurse -Force }
+
+  It '消すものを消し、残すものは残す。記録は全件 done、空いた容量は合計' {
+    $b = Join-Path $TestDrive 'd1\g'; $c = New-DelCase $b
+    $r = Invoke-DedupeDelete $c.Groups $c.Logs $c.Links $c.LinksPath $fake
+    $r.Done | Should Be 2
+    $r.Freed | Should Be 20
+    Test-Path -LiteralPath (Join-Path $b 'RJ00000001 かくう v1.02') | Should Be $true
+    Test-Path -LiteralPath (Join-Path $b 'RJ00000001 かくう v1.00') | Should Be $false
+    @((Get-Content -LiteralPath $r.Log -Raw -Encoding UTF8 | ConvertFrom-Json).entries | Where-Object { -not $_.done }).Count | Should Be 0
+    $c.Links.Same.RJ00000001 | Should Be (Join-Path $b 'RJ00000001 かくう v1.02')
+    Test-Path -LiteralPath ($r.Log -replace '\.json$', '.links.json') | Should Be $true
+  }
+  It '消せなかったものは飛ばし、ほかは消す。links は書き換えない' {
+    $b = Join-Path $TestDrive 'd2\g'; $c = New-DelCase $b
+    $bad = Join-Path $b 'RJ00000001 かくう v1.00'
+    $f2 = { param([string]$Path, [bool]$IsArchive, [bool]$Recycle) if ($Path -eq $bad) { throw '使用中' }; Remove-Item -LiteralPath $Path -Recurse -Force }.GetNewClosure()
+    $r = Invoke-DedupeDelete $c.Groups $c.Logs $c.Links $c.LinksPath $f2
+    $r.Done | Should Be 1
+    @($r.Failed).Count | Should Be 1
+    Test-Path -LiteralPath (Join-Path $b 'RJ00000002 べつ v1') | Should Be $false
+    $c.Links.Same.RJ00000001 | Should Be $bad
+  }
+  It '残すものがもうない組は消さない' {
+    $b = Join-Path $TestDrive 'd3\g'; $c = New-DelCase $b
+    Remove-Item -LiteralPath (Join-Path $b 'RJ00000001 かくう v1.02') -Recurse -Force
+    $r = Invoke-DedupeDelete $c.Groups $c.Logs $c.Links $c.LinksPath $fake
+    Test-Path -LiteralPath (Join-Path $b 'RJ00000001 かくう v1.00') | Should Be $true
+    @($r.Failed).Count | Should Be 1
+    $r.Done | Should Be 1
+  }
+  It 'ごみ箱に送るかは、その行の CanRecycle と同じ' {
+    $b = Join-Path $TestDrive 'd4\g'; $c = New-DelCase $b
+    foreach ($g in $c.Groups) { foreach ($it in $g.Items) { if ($it.Name -like 'RJ00000002*') { $it.CanRecycle = $false } } }
+    $script:Removed = @()
+    [void](Invoke-DedupeDelete $c.Groups $c.Logs $c.Links $c.LinksPath $fake)
+    ($script:Removed | Where-Object { $_.Path -like '*RJ00000002*' }).Recycle | Should Be $false
+    ($script:Removed | Where-Object { $_.Path -like '*RJ00000001*' }).Recycle | Should Be $true
+  }
+}

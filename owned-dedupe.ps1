@@ -42,7 +42,7 @@ function New-DedupeItem([string]$Path, [bool]$IsArchive) {
   [pscustomobject]@{
     Path = $Path; Name = $name; IsArchive = $IsArchive
     Code = (Get-WorkCode $name); NameKey = (Get-WorkNameKey $name); Version = (Get-FolderVersion $name)
-    Modified = $mod; Size = [long]-1; CanRecycle = $true; Delete = $false
+    Modified = $mod; Size = [long]-1; CanRecycle = (Test-RecycleAvailable $Path); Delete = $false
   }
 }
 
@@ -147,4 +147,131 @@ function Set-DefaultKeep($Group) {
   $keep = $cands[0]
   foreach ($it in $cands) { if ($it.Modified -gt $keep.Modified) { $keep = $it } }
   foreach ($it in $items) { $it.Delete = -not [object]::ReferenceEquals($it, $keep) }
+}
+
+# ---------- 4. 大きさ・ごみ箱・消す・記録 ----------
+
+# フォルダの中のファイルの大きさを足す。ゲームは数万ファイルあることがあり、NAS だと遅いので C# で並行して数える
+if (-not ('OwnedSize' -as [type])) {
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.IO;
+public static class OwnedSize {
+  public static long Of(string path) {
+    try { if (File.Exists(path)) return new FileInfo(path).Length; } catch { return 0; }
+    if (!Directory.Exists(path)) return 0;
+    long sum = 0;
+    var stack = new Stack<string>();
+    stack.Push(path);
+    while (stack.Count > 0) {
+      var d = new DirectoryInfo(stack.Pop());
+      try {
+        foreach (var f in d.EnumerateFiles()) { try { sum += f.Length; } catch { } }
+        foreach (var s in d.EnumerateDirectories()) {
+          // つなぎ（ジャンクション・シンボリックリンク）の先は数えない
+          if ((s.Attributes & FileAttributes.ReparsePoint) == 0) stack.Push(s.FullName);
+        }
+      } catch { }
+    }
+    return sum;
+  }
+  public static long[] Many(string[] paths, int parallel) {
+    var result = new long[paths.Length];
+    var opt = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, parallel) };
+    System.Threading.Tasks.Parallel.For(0, paths.Length, opt, i => { result[i] = Of(paths[i]); });
+    return result;
+  }
+}
+'@
+}
+
+# パス → バイト数
+function Get-ItemSizesMany([string[]]$Paths) {
+  $out = @{}
+  $ps = @($Paths | Where-Object { $_ })
+  if ($ps.Count -eq 0) { return $out }
+  $sizes = [OwnedSize]::Many([string[]]$ps, 4)
+  for ($i = 0; $i -lt $ps.Count; $i++) { $out[$ps[$i]] = $sizes[$i] }
+  return $out
+}
+
+# ごみ箱に送れる場所か。UNC と、固定ドライブ（Fixed）でないもの（USB メモリ・ネットワークのドライブなど）は $false
+function Test-RecycleAvailable([string]$Path) {
+  if (-not $Path -or $Path.StartsWith('\')) { return $false }
+  try {
+    $root = [IO.Path]::GetPathRoot($Path)
+    if (-not $root) { return $false }
+    return ([IO.DriveInfo]::new($root).DriveType -eq [IO.DriveType]::Fixed)
+  } catch { return $false }
+}
+
+# owned-links.json：消したところ（とその下）を指す Same は残したほうへ付け替え、Diff からは取り除く（大文字小文字は区別しない）
+function Update-LinksAfterDelete($Links, [string]$DeletedPath, [string]$KeptPath) {
+  $del = $DeletedPath.TrimEnd('\')
+  $under = { param([string]$p) ($p -ieq $del) -or $p.StartsWith($del + '\', [StringComparison]::OrdinalIgnoreCase) }
+  foreach ($k in @($Links.Same.Keys)) { if (& $under ([string]$Links.Same[$k])) { $Links.Same[$k] = $KeptPath } }
+  foreach ($k in @($Links.Diff.Keys)) { $Links.Diff[$k] = @(@($Links.Diff[$k]) | Where-Object { -not (& $under ([string]$_)) }) }
+}
+
+function Write-DedupeLog([string]$Path, $Entries) {
+  $json = [ordered]@{ entries = @($Entries) } | ConvertTo-Json -Depth 4
+  [IO.File]::WriteAllText($Path, $json, (New-Object Text.UTF8Encoding $false))
+}
+
+# 既定の消し方：ごみ箱に送れるならごみ箱、そうでなければそのまま消す
+$script:DefaultRemover = {
+  param([string]$Path, [bool]$IsArchive, [bool]$Recycle)
+  if ($Recycle) {
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    $ui = [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs
+    $rc = [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin
+    if ($IsArchive) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($Path, $ui, $rc) }
+    else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($Path, $ui, $rc) }
+  } else {
+    Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+  }
+}
+
+# Delete = $true のものを消す。組ごとに、残すもの（Delete = $false）が今もあるか確かめ、なければその組は消さない。
+# 消す前に記録ファイル（$LogDir\dedupe-日時.json）に全件を書き、1件ごとに done を書き足す。
+# owned-links.json があれば、先に同じ名前の .links.json にコピーし、消せたものだけ直す。
+# 戻り値: Log / Done（消した数）/ Freed（消したものの大きさの合計）/ Failed（@{ Name; Reason } の一覧）
+function Invoke-DedupeDelete($Groups, [string]$LogDir, $Links, [string]$LinksPath, [scriptblock]$Remover = $null) {
+  if (-not $Remover) { $Remover = $script:DefaultRemover }
+  $failed = New-Object System.Collections.Generic.List[object]
+  $todo = New-Object System.Collections.Generic.List[object]
+  foreach ($g in @($Groups)) {
+    $keep = @($g.Items | Where-Object { -not $_.Delete })
+    $dels = @($g.Items | Where-Object { $_.Delete })
+    if ($dels.Count -eq 0) { continue }
+    if ($keep.Count -eq 0 -or -not (Test-Path -LiteralPath $keep[0].Path)) {
+      $failed.Add([pscustomobject]@{ Name = [string]$g.Key; Reason = '残すものが見つからないので、この組は消しませんでした' })
+      continue
+    }
+    foreach ($d in $dels) { $todo.Add([pscustomobject]@{ Item = $d; Kept = $keep[0].Path }) }
+  }
+  if ($todo.Count -eq 0) { return [pscustomobject]@{ Log = ''; Done = 0; Freed = [long]0; Failed = $failed.ToArray() } }
+  $todo = @($todo | Sort-Object { ([string]$_.Item.Path).Split('\').Count } -Descending)
+  New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
+  $log = Join-Path $LogDir ('dedupe-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '.json')
+  if ($LinksPath -and (Test-Path -LiteralPath $LinksPath)) { Copy-Item -LiteralPath $LinksPath -Destination ($log -replace '\.json$', '.links.json') }
+  $entries = @($todo | ForEach-Object {
+    [pscustomobject]@{ path = $_.Item.Path; size = [long]$_.Item.Size; recycle = [bool]$_.Item.CanRecycle; kept = $_.Kept; done = $false } })
+  Write-DedupeLog $log $entries
+  $done = 0; [long]$freed = 0
+  for ($i = 0; $i -lt $todo.Count; $i++) {
+    $it = $todo[$i].Item
+    try {
+      & $Remover ([string]$it.Path) ([bool]$it.IsArchive) ([bool]$it.CanRecycle)
+      $entries[$i].done = $true; $done++
+      if ($it.Size -gt 0) { $freed += $it.Size }
+      Update-LinksAfterDelete $Links $it.Path $todo[$i].Kept
+      Write-DedupeLog $log $entries
+    } catch {
+      $failed.Add([pscustomobject]@{ Name = (Split-Path -Leaf $it.Path); Reason = $_.Exception.Message })
+    }
+  }
+  if ($done -and $LinksPath) { Save-OwnedLinks $LinksPath $Links }
+  return [pscustomobject]@{ Log = $log; Done = $done; Freed = $freed; Failed = $failed.ToArray() }
 }
