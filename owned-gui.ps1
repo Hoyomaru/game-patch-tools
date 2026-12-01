@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'owned-identify.ps1')
 . (Join-Path $PSScriptRoot 'owned-stores.ps1')
 . (Join-Path $PSScriptRoot 'owned-rename.ps1')
+. (Join-Path $PSScriptRoot 'owned-dedupe.ps1')
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Namespace Win32 -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
@@ -326,6 +327,7 @@ $bot.Controls.Add((New-Button 'ASの結果を読み込む…' { Import-ASResults
 $bot.Controls.Add((New-Button 'ASで見つかった作品をフォルダにまとめる…' { Move-ASFound }))
 $bot.Controls.Add((New-Button 'フォルダ名をそろえる…' { Show-RenameDialog }))
 $bot.Controls.Add((New-Button 'フォルダ名を戻す…' { Undo-Rename }))
+$bot.Controls.Add((New-Button '重なった作品を片付ける…' { Show-DedupeDialog }))
 $bot.Controls.Add((New-Label '※ 消す・まとめるときはブラウザを完全に終了しておいてください。毎回バックアップを取ります。'))
 
 # ---------- 処理 ----------
@@ -894,6 +896,178 @@ function Undo-Rename {
   }
   Show-Info $msg '戻した結果'
   if ($script:Results) { Run-Check -KeepChecks }
+}
+
+# 大きさを「1.2 GB」「850 MB」の形に
+function Format-Bytes([long]$n) {
+  if ($n -lt 0) { return '?' }
+  if ($n -ge 1GB) { return ('{0:0.0} GB' -f ($n / 1GB)) }
+  if ($n -ge 1MB) { return ('{0:0} MB' -f ($n / 1MB)) }
+  return ('{0:0} KB' -f [Math]::Ceiling($n / 1KB))
+}
+
+# 同じ作品のフォルダ・アーカイブが2つ以上あるものを一覧に出し、チェックしたものを消す（ごみ箱が使えればごみ箱へ）
+function Show-DedupeDialog {
+  if (-not $script:Results) { Show-Info '先に「チェック開始」を押してください。'; return }
+  $dirs = @($gd.List.Items | ForEach-Object { "$_" })
+  $form.Cursor = 'WaitCursor'
+  try {
+    $lblStatus.Text = '重なった作品を探しています…'; $form.Refresh()
+    $cands = Get-Candidates -Reuse
+    $items = @(Get-WorkUnits $cands $dirs | ForEach-Object { New-DedupeItem $_.Path $_.IsArchive })
+    $groups = @(Get-DuplicateGroups $items)
+    if ($groups.Count -eq 0) {
+      $lblStatus.Text = '重なっている作品はありません。'
+      Show-Info '重なっている作品はありません。'
+      return
+    }
+    foreach ($grp in $groups) { Set-DefaultKeep $grp }
+    $all = @($groups | ForEach-Object { $_.Items })
+    $lblStatus.Text = "大きさを数えています…（$($all.Count) 件）"; $form.Refresh()
+    $sizes = Get-ItemSizesMany @($all | ForEach-Object Path)
+    foreach ($it in $all) { $it.Size = [long]$sizes[$it.Path] }
+  } finally { $form.Cursor = 'Default' }
+  $lblStatus.Text = "重なっている作品 $($groups.Count) 組（$($all.Count) 件）"
+
+  $dlg = New-Object System.Windows.Forms.Form
+  $dlg.Text = '重なった作品を片付ける'
+  $dlg.Font = $Font; $dlg.StartPosition = 'CenterParent'
+  $dlg.Size = New-Object System.Drawing.Size((px 1180), (px 640))
+  $dlg.MinimumSize = New-Object System.Drawing.Size((px 720), (px 400))
+  $lay = New-Object System.Windows.Forms.TableLayoutPanel
+  $lay.Dock = 'Fill'; $lay.ColumnCount = 1; $lay.Padding = New-Object System.Windows.Forms.Padding((px 10))
+  [void]$lay.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Percent', 100)))
+  foreach ($i in 1..3) { [void]$lay.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('AutoSize'))) }
+  $lay.RowStyles[1] = New-Object System.Windows.Forms.RowStyle('Percent', 100)
+  $dlg.Controls.Add($lay)
+
+  $note = "同じ作品のフォルダ・アーカイブが2つ以上あるものです（番号が同じか、作品名が完全に同じもの。翻訳パッチなどは入れていません）。`n" +
+          "「消す」にチェックしたものを消します。最初は、版が新しいもの（同じならフォルダ、更新日時が新しいもの）を1つ残しています。組の中で1つは必ず残します。`n" +
+          "ごみ箱が使える場所のものはごみ箱へ送ります。「(ごみ箱なし)」のもの（USB メモリ・ネットワークのドライブなど）は元に戻せません。`n" +
+          "「決め手」が「作品名が一致」のものは、同じ作品か確かめてください。場所をダブルクリックでフォルダを開きます。"
+  $lay.Controls.Add((New-Label $note), 0, 0)
+
+  $dg = New-Object System.Windows.Forms.DataGridView
+  $dg.Dock = 'Fill'; $dg.AllowUserToAddRows = $false; $dg.AllowUserToDeleteRows = $false
+  $dg.RowHeadersVisible = $false; $dg.SelectionMode = 'CellSelect'; $dg.MultiSelect = $false
+  $dg.AutoSizeRowsMode = 'AllCells'; $dg.BackgroundColor = [System.Drawing.SystemColors]::Window
+  $dg.ColumnHeadersHeightSizeMode = 'AutoSize'; $dg.DefaultCellStyle.WrapMode = 'True'
+  $dg.EditMode = 'EditOnEnter'
+  $cc = New-Object System.Windows.Forms.DataGridViewCheckBoxColumn
+  $cc.HeaderText = '消す'; $cc.Name = 'Del'; $cc.Width = (px 50)
+  [void]$dg.Columns.Add($cc)
+  foreach ($c in @(
+    @{ N = 'Work'; H = '作品';   W = 220 },
+    @{ N = 'Path'; H = '場所';   W = 420 },
+    @{ N = 'Ver';  H = '版';     W = 80 },
+    @{ N = 'Size'; H = '大きさ'; W = 80 },
+    @{ N = 'How';  H = '決め手'; W = 110 },
+    @{ N = 'Note'; H = '';       W = 110 }
+  )) {
+    $col = New-Object System.Windows.Forms.DataGridViewTextBoxColumn
+    $col.Name = $c.N; $col.HeaderText = $c.H; $col.Width = (px $c.W); $col.ReadOnly = $true
+    [void]$dg.Columns.Add($col)
+  }
+  $dg.Columns['Path'].AutoSizeMode = 'Fill'
+  $dg.Add_DataError({ param($s, $e) $e.ThrowException = $false })
+
+  $shade = [System.Drawing.Color]::FromArgb(240, 244, 250)
+  $script:DedupeFilling = $true
+  $gi = 0
+  foreach ($grp in $groups) {
+    $first = $true
+    foreach ($it in $grp.Items) {
+      $i = $dg.Rows.Add()
+      $row = $dg.Rows[$i]
+      $row.Tag = @{ Item = $it; Group = $grp }
+      $row.Cells['Del'].Value = [bool]$it.Delete
+      if ($first) { $row.Cells['Work'].Value = $it.Name }
+      $row.Cells['Path'].Value = $it.Path
+      $row.Cells['Ver'].Value = $it.Version
+      $row.Cells['Size'].Value = Format-Bytes $it.Size
+      $row.Cells['How'].Value = $(if ($grp.How -eq 'code' -and $it.Code) { '番号が一致' } else { '作品名が一致' })
+      $row.Cells['Note'].Value = $(if (-not $it.CanRecycle) { '(ごみ箱なし)' } else { '' })
+      if ($gi % 2 -eq 1) { $row.DefaultCellStyle.BackColor = $shade }
+      $first = $false
+    }
+    $gi++
+  }
+  $script:DedupeFilling = $false
+
+  $lblFree = New-Label ''
+  $lblFree.Font = $Bold
+  $updateFree = {
+    [long]$sum = 0; $n = 0
+    foreach ($r in $dg.Rows) { if ([bool]$r.Cells['Del'].Value) { $n++; if ($r.Tag.Item.Size -gt 0) { $sum += $r.Tag.Item.Size } } }
+    $lblFree.Text = "消す: $n 件　空く容量: $(Format-Bytes $sum)"
+    $btnGo.Enabled = $n -gt 0
+  }
+
+  $dg.Add_CurrentCellDirtyStateChanged({ if ($dg.IsCurrentCellDirty) { $dg.CommitEdit('CurrentCellChange') } })
+  $dg.Add_CellValueChanged({ param($s, $e) Invoke-Safe {
+    if ($script:DedupeFilling -or $e.RowIndex -lt 0 -or $dg.Columns[$e.ColumnIndex].Name -ne 'Del') { return }
+    $row = $dg.Rows[$e.RowIndex]
+    $grp = $row.Tag.Group
+    $on = [bool]$row.Cells['Del'].Value
+    # 組の全部を消すことはできない：全部にチェックが付いたら、今のチェックを外す
+    if ($on) {
+      $left = @($dg.Rows | Where-Object { [object]::ReferenceEquals($_.Tag.Group, $grp) -and -not [bool]$_.Cells['Del'].Value }).Count
+      if ($left -eq 0) {
+        $script:DedupeFilling = $true
+        try { $row.Cells['Del'].Value = $false } finally { $script:DedupeFilling = $false }
+        $on = $false
+        Show-Info '組の中で1つは残します。ほかのものを残したいときは、先にそちらのチェックを外してください。'
+      }
+    }
+    $row.Tag.Item.Delete = $on
+    & $updateFree
+  } })
+  $dg.Add_CellDoubleClick({ param($s, $e) Invoke-Safe {
+    if ($e.RowIndex -lt 0 -or $dg.Columns[$e.ColumnIndex].Name -ne 'Path') { return }
+    $p = $dg.Rows[$e.RowIndex].Tag.Item.Path
+    if (Test-Path -LiteralPath $p) { Start-Process explorer.exe "/select,`"$p`"" }
+  } })
+  $lay.Controls.Add($dg, 0, 1)
+
+  $btns = New-Flow
+  $btnGo = New-Button '消す' $null -Primary
+  $btnGo.Add_Click({ Invoke-Safe {
+    $dels = @($all | Where-Object { $_.Delete })
+    if ($dels.Count -eq 0) { Show-Info '消すものにチェックを入れてください。'; return }
+    [long]$sum = 0; foreach ($d in $dels) { if ($d.Size -gt 0) { $sum += $d.Size } }
+    $rec = @($dels | Where-Object CanRecycle).Count
+    if (-not (Ask-YesNo "$($dels.Count) 件を消します（ごみ箱へ $rec 件）。空く容量: $(Format-Bytes $sum)`n（ゲームを起動中のものは消せません。閉じてから進めてください）`n`nよろしいですか？" '消す確認')) { return }
+    $hard = @($dels | Where-Object { -not $_.CanRecycle })
+    if ($hard.Count) {
+      $list = (@($hard | Select-Object -First 10 | ForEach-Object { "・$($_.Path)" }) -join "`n") + $(if ($hard.Count -gt 10) { "`n…ほか $($hard.Count - 10) 件" } else { '' })
+      $ans = [System.Windows.Forms.MessageBox]::Show($dlg,
+        "次の $($hard.Count) 件はごみ箱が使えない場所にあるため、消すと元に戻せません。`n$list`n`n" +
+        "「はい」：これらも消す`n「いいえ」：これらは消さず、ほかだけ消す`n「キャンセル」：何も消さない", '元に戻せないものがあります', 'YesNoCancel', 'Warning')
+      if ($ans -eq 'Cancel') { return }
+      if ($ans -eq 'No') {
+        foreach ($h in $hard) { $h.Delete = $false }
+        if (-not @($all | Where-Object { $_.Delete }).Count) { Show-Info '消すものがなくなりました。'; return }
+      }
+    }
+    $dlg.Hide(); $dlg.Close()
+    $form.Cursor = 'WaitCursor'
+    try { $r = Invoke-DedupeDelete $groups $RenameLogDir $script:Links $LinksPath } finally { $form.Cursor = 'Default' }
+    $msg = "$($r.Done) 件を消しました。空いた容量: $(Format-Bytes $r.Freed)"
+    if (@($r.Failed).Count) {
+      $msg += "`n`n消せなかったもの $(@($r.Failed).Count) 件:`n" + ((@($r.Failed) | Select-Object -First 10 | ForEach-Object { "・$($_.Name)`n  → $($_.Reason)" }) -join "`n")
+      if (@($r.Failed).Count -gt 10) { $msg += "`n…ほか $(@($r.Failed).Count - 10) 件" }
+    }
+    if ($r.Log) { $msg += "`n`n記録: $(Split-Path $r.Log -Leaf)（ごみ箱に送ったものは、Windows のごみ箱から戻せます）" }
+    Show-Info $msg '重なった作品を片付けた結果'
+    # 手元の作品が変わったので、候補を調べ直してチェックし直す
+    Run-Check -KeepChecks
+  } })
+  $btnCancel = New-Button 'やめる' $null
+  $btnCancel.Add_Click({ $dlg.Close() })
+  $btns.Controls.Add($btnGo); $btns.Controls.Add($btnCancel); $btns.Controls.Add($lblFree)
+  $lay.Controls.Add($btns, 0, 2)
+  & $updateFree
+  [void]$dlg.ShowDialog($form)
 }
 
 function Fill-Grid {
