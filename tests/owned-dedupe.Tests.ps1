@@ -272,3 +272,12 @@ Describe '同じ場所を2つの道すじで見ている' {
     Test-Path -LiteralPath (Join-Path $real 'Game.exe') | Should Be $true
   }
 }
+
+Describe 'ごみ箱へ送る方法' {
+  It '元に戻せないときは知らせる（黙って消さない）' {
+    $f = [OwnedRecycle]::Flags
+    ($f -band 0x40) | Should Be 0x40      # FOF_ALLOWUNDO（ごみ箱へ）
+    ($f -band 0x4000) | Should Be 0x4000  # FOF_WANTNUKEWARNING（ごみ箱に入らないときは知らせる）
+    ($f -band 0x4) | Should Be 0          # FOF_SILENT は使わない
+  }
+}

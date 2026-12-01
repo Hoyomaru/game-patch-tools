@@ -969,6 +969,8 @@ function Show-DedupeDialog {
     [void]$dg.Columns.Add($col)
   }
   $dg.Columns['Path'].AutoSizeMode = 'Fill'
+  # 並べ替えると組がばらばらになって、どれがどの組か分からなくなるので、並べ替えさせない
+  foreach ($col in $dg.Columns) { $col.SortMode = 'NotSortable' }
   $dg.Add_DataError({ param($s, $e) $e.ThrowException = $false })
 
   $shade = [System.Drawing.Color]::FromArgb(240, 244, 250)
@@ -1014,7 +1016,7 @@ function Show-DedupeDialog {
       $left = @($dg.Rows | Where-Object { [object]::ReferenceEquals($_.Tag.Group, $grp) -and -not [bool]$_.Cells['Del'].Value }).Count
       if ($left -eq 0) {
         $script:DedupeFilling = $true
-        try { $row.Cells['Del'].Value = $false } finally { $script:DedupeFilling = $false }
+        try { $row.Cells['Del'].Value = $false; $dg.RefreshEdit() | Out-Null } finally { $script:DedupeFilling = $false }
         $on = $false
         Show-Info '組の中で1つは残します。ほかのものを残したいときは、先にそちらのチェックを外してください。'
       }
@@ -1036,16 +1038,25 @@ function Show-DedupeDialog {
     if ($dels.Count -eq 0) { Show-Info '消すものにチェックを入れてください。'; return }
     [long]$sum = 0; foreach ($d in $dels) { if ($d.Size -gt 0) { $sum += $d.Size } }
     $rec = @($dels | Where-Object CanRecycle).Count
-    if (-not (Ask-YesNo "$($dels.Count) 件を消します（ごみ箱へ $rec 件）。空く容量: $(Format-Bytes $sum)`n（ゲームを起動中のものは消せません。閉じてから進めてください）`n`nよろしいですか？" '消す確認')) { return }
+    # 消す確認は、Enter をうっかり押しても消さないよう「いいえ」を既定にする
+    $ok = [System.Windows.Forms.MessageBox]::Show($dlg, "$($dels.Count) 件を消します（ごみ箱へ $rec 件）。空く容量: $(Format-Bytes $sum)`n（ゲームを起動中のものは消せません。閉じてから進めてください）`n`nよろしいですか？",
+      '消す確認', 'YesNo', 'Question', 'Button2')
+    if ($ok -ne 'Yes') { return }
     $hard = @($dels | Where-Object { -not $_.CanRecycle })
     if ($hard.Count) {
       $list = (@($hard | Select-Object -First 10 | ForEach-Object { "・$($_.Path)" }) -join "`n") + $(if ($hard.Count -gt 10) { "`n…ほか $($hard.Count - 10) 件" } else { '' })
       $ans = [System.Windows.Forms.MessageBox]::Show($dlg,
         "次の $($hard.Count) 件はごみ箱が使えない場所にあるため、消すと元に戻せません。`n$list`n`n" +
-        "「はい」：これらも消す`n「いいえ」：これらは消さず、ほかだけ消す`n「キャンセル」：何も消さない", '元に戻せないものがあります', 'YesNoCancel', 'Warning')
+        "「はい」：これらも消す`n「いいえ」：これらは消さず、ほかだけ消す`n「キャンセル」：何も消さない", '元に戻せないものがあります', 'YesNoCancel', 'Warning', 'Button3')
       if ($ans -eq 'Cancel') { return }
       if ($ans -eq 'No') {
-        foreach ($h in $hard) { $h.Delete = $false }
+        # 表のチェックも外して、表と中身をそろえる
+        $script:DedupeFilling = $true
+        try {
+          foreach ($r in $dg.Rows) { if (-not $r.Tag.Item.CanRecycle) { $r.Tag.Item.Delete = $false; $r.Cells['Del'].Value = $false } }
+          $dg.RefreshEdit() | Out-Null
+        } finally { $script:DedupeFilling = $false }
+        & $updateFree
         if (-not @($all | Where-Object { $_.Delete }).Count) { Show-Info '消すものがなくなりました。'; return }
       }
     }

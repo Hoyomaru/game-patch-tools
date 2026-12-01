@@ -226,15 +226,41 @@ function Write-DedupeLog([string]$Path, $Entries) {
   [IO.File]::WriteAllText($Path, $json, (New-Object Text.UTF8Encoding $false))
 }
 
+# ごみ箱へ送る（SHFileOperation）。ごみ箱に入らない（大きすぎる・ごみ箱を切ってある）ときは Windows が知らせる（FOF_WANTNUKEWARNING）。
+# Microsoft.VisualBasic の OnlyErrorDialogs は FOF_SILENT・FOF_NOCONFIRMATION で、知らせずにそのまま消すことがあるので使わない
+if (-not ('OwnedRecycle' -as [type])) {
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class OwnedRecycle {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct SHFILEOPSTRUCT {
+    public IntPtr hwnd; public uint wFunc; public string pFrom; public string pTo; public ushort fFlags;
+    [MarshalAs(UnmanagedType.Bool)] public bool fAnyOperationsAborted; public IntPtr hNameMappings; public string lpszProgressTitle;
+  }
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+  static extern int SHFileOperationW(ref SHFILEOPSTRUCT op);
+  // FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING
+  public const ushort Flags = 0x0040 | 0x0010 | 0x4000;
+  // 0 なら送れた。取り消した・失敗したときは理由の文字を返す
+  public static string Send(string path) {
+    var op = new SHFILEOPSTRUCT { wFunc = 3, pFrom = path + "\0\0", fFlags = Flags };
+    int r = SHFileOperationW(ref op);
+    if (op.fAnyOperationsAborted) return "取り消しました";
+    if (r != 0) return "ごみ箱へ送れませんでした（コード 0x" + r.ToString("X") + "）";
+    return "";
+  }
+}
+'@
+}
+
 # 既定の消し方：ごみ箱に送れるならごみ箱、そうでなければそのまま消す
 $script:DefaultRemover = {
   param([string]$Path, [bool]$IsArchive, [bool]$Recycle)
   if ($Recycle) {
-    Add-Type -AssemblyName Microsoft.VisualBasic
-    $ui = [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs
-    $rc = [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin
-    if ($IsArchive) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($Path, $ui, $rc) }
-    else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($Path, $ui, $rc) }
+    $err = [OwnedRecycle]::Send($Path)
+    if ($err) { throw $err }
+    if (Test-Path -LiteralPath $Path) { throw 'ごみ箱へ送れませんでした' }
   } else {
     Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
   }
