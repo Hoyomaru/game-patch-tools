@@ -914,7 +914,7 @@ function Show-DedupeDialog {
   try {
     $lblStatus.Text = '重なった作品を探しています…'; $form.Refresh()
     $cands = Get-Candidates -Reuse
-    $items = @(Get-WorkUnits $cands $dirs | ForEach-Object { New-DedupeItem $_.Path $_.IsArchive })
+    $items = @(Remove-LinkedUnits @(Get-WorkUnits $cands $dirs) $dirs | ForEach-Object { New-DedupeItem $_.Path $_.IsArchive })
     $groups = @(Get-DuplicateGroups $items)
     if ($groups.Count -eq 0) {
       $lblStatus.Text = '重なっている作品はありません。'

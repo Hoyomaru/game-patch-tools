@@ -235,3 +235,40 @@ Describe 'Invoke-DedupeDelete' {
     ($script:Removed | Where-Object { $_.Path -like '*RJ00000001*' }).Recycle | Should Be $true
   }
 }
+
+Describe '同じ場所を2つの道すじで見ている' {
+  $b = Join-Path $TestDrive 'link\games'
+  New-SizedFile (Join-Path $b 'real\RJ01000009 かくう\Game.exe') 10
+  New-SizedFile (Join-Path $b 'other\RJ01000010 べつ\Game.exe') 10
+  New-SizedFile (Join-Path $b 'real\RJ01000011 さん\Game.exe') 10
+  [void](cmd /c mklink /J "$(Join-Path $b 'alias')" "$(Join-Path $b 'real')")
+  $real = Join-Path $b 'real\RJ01000009 かくう'
+  $alias = Join-Path $b 'alias\RJ01000009 かくう'
+
+  It 'ゲームフォルダの中でつなぎ（ジャンクション）の先にあるものは除く' {
+    $units = @(Get-WorkUnits (Get-GameCandidates @($b) 3) @($b))
+    $paths = @(Remove-LinkedUnits $units @($b) | ForEach-Object Path)
+    $paths -contains $real | Should Be $true
+    $paths -contains $alias | Should Be $false
+  }
+  It 'ゲームフォルダそのものがつなぎでも除かない' {
+    $paths = @(Remove-LinkedUnits @([pscustomobject]@{ Path = $alias; Name = 'x'; IsArchive = $false }) @((Join-Path $b 'alias')) | ForEach-Object Path)
+    $paths -contains $alias | Should Be $true
+  }
+  It 'つなぎと先は同じもの、別のフォルダは別のもの' {
+    Get-FileIdentity $alias | Should Be (Get-FileIdentity $real)
+    Get-FileIdentity $real | Should Not Be ''
+    Get-FileIdentity (Join-Path $b 'other\RJ01000010 べつ') | Should Not Be (Get-FileIdentity $real)
+  }
+  It '残すものと同じ実体のものは消さない' {
+    $k = New-DedupeItem $real $false; $k.Keep = $true
+    $d = New-DedupeItem $alias $false; $d.Delete = $true
+    $g = [pscustomobject]@{ Key = 'RJ01000009'; How = 'code'; Items = @($k, $d) }
+    $called = @{ n = 0 }
+    $f = { param([string]$Path, [bool]$IsArchive, [bool]$Recycle) $called.n++ }.GetNewClosure()
+    $r = Invoke-DedupeDelete @($g) (Join-Path $TestDrive 'link\logs') @{ Same = @{}; Diff = @{} } '' $f
+    $called.n | Should Be 0
+    @($r.Failed).Count | Should Be 1
+    Test-Path -LiteralPath (Join-Path $real 'Game.exe') | Should Be $true
+  }
+}

@@ -256,7 +256,15 @@ function Invoke-DedupeDelete($Groups, [string]$LogDir, $Links, [string]$LinksPat
       $failed.Add([pscustomobject]@{ Name = [string]$g.Key; Reason = '残すものが見つからないので、この組は消しませんでした' })
       continue
     }
-    foreach ($d in $dels) { $todo.Add([pscustomobject]@{ Item = $d; Kept = $keep[0].Path }) }
+    $keepId = Get-FileIdentity $keep[0].Path
+    foreach ($d in $dels) {
+      # 残すものと同じ実体（つなぎや、同じ場所の別の書き方）なら、消すと残すものも消えるので消さない
+      if ($keepId -and (Get-FileIdentity $d.Path) -eq $keepId) {
+        $failed.Add([pscustomobject]@{ Name = (Split-Path -Leaf $d.Path); Reason = '残すものと同じ場所を別の道すじで見ているので、消しませんでした' })
+        continue
+      }
+      $todo.Add([pscustomobject]@{ Item = $d; Kept = $keep[0].Path })
+    }
   }
   if ($todo.Count -eq 0) { return [pscustomobject]@{ Log = ''; Done = 0; Freed = [long]0; Failed = $failed.ToArray() } }
   $todo = @($todo | Sort-Object { ([string]$_.Item.Path).Split('\').Count } -Descending)
@@ -281,4 +289,61 @@ function Invoke-DedupeDelete($Groups, [string]$LogDir, $Links, [string]$LinksPat
   }
   if ($done -and $LinksPath) { Save-OwnedLinks $LinksPath $Links }
   return [pscustomobject]@{ Log = $log; Done = $done; Freed = $freed; Failed = $failed.ToArray() }
+}
+
+# ---------- 5. 同じ場所を2つの道すじで見ているもの ----------
+
+# ファイル・フォルダの実体の印（ボリュームの番号＋ファイルの番号）。つなぎ（ジャンクションなど）は先の実体になる。取れなければ ''
+if (-not ('OwnedFileId' -as [type])) {
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+public static class OwnedFileId {
+  [StructLayout(LayoutKind.Sequential)]
+  struct BY_HANDLE_FILE_INFORMATION {
+    public uint Attributes; public long Created; public long Accessed; public long Written;
+    public uint VolumeSerial; public uint SizeHigh; public uint SizeLow; public uint Links; public uint IndexHigh; public uint IndexLow;
+  }
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sec, uint disposition, uint flags, IntPtr template);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool GetFileInformationByHandle(SafeFileHandle h, out BY_HANDLE_FILE_INFORMATION info);
+  public static string Of(string path) {
+    // 読み書きはしない（access 0）。FILE_FLAG_BACKUP_SEMANTICS でフォルダも開ける
+    using (var h = CreateFileW(path, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) {
+      if (h.IsInvalid) return "";
+      BY_HANDLE_FILE_INFORMATION info;
+      if (!GetFileInformationByHandle(h, out info)) return "";
+      if (info.IndexHigh == 0 && info.IndexLow == 0) return "";
+      return info.VolumeSerial.ToString("X8") + ":" + info.IndexHigh.ToString("X8") + info.IndexLow.ToString("X8");
+    }
+  }
+}
+'@
+}
+function Get-FileIdentity([string]$Path) {
+  if (-not $Path) { return '' }
+  try { return [OwnedFileId]::Of($Path) } catch { return '' }
+}
+
+# ゲームフォルダより下で、つなぎ（ジャンクション・シンボリックリンク）を通った先にある作品を除く。
+# 同じ作品が2つの道すじで見えると「重なり」になり、片方を消すともう片方も消えてしまうため。ゲームフォルダそのものやその上がつなぎなのはかまわない
+function Remove-LinkedUnits($Units, [string[]]$GameDirs) {
+  $roots = @($GameDirs | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') })
+  foreach ($u in @($Units | Where-Object { $_ })) {
+    $p = ([string]$u.Path).TrimEnd('\')
+    $root = @($roots | Where-Object { $p.StartsWith($_ + '\', [StringComparison]::OrdinalIgnoreCase) } | Sort-Object Length -Descending)[0]
+    $linked = $false
+    if ($root) {
+      $cur = $p
+      while ($cur -and $cur.Length -gt $root.Length) {
+        try {
+          if (([IO.File]::GetAttributes($cur) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { $linked = $true; break }
+        } catch { }
+        $cur = [IO.Path]::GetDirectoryName($cur)
+      }
+    }
+    if (-not $linked) { $u }
+  }
 }
