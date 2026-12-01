@@ -1,0 +1,52 @@
+﻿# owned-updates.ps1 — 所持チェックの「更新がある作品…」処理（画面なし）。owned-core.ps1・owned-rename.ps1 のあとに読み込みます。
+# AS Patch Finder の結果（TSV）のうち、手元より新しい版がある持っている作品を選び、フォルダ名の版を書き換えます。
+
+# 版の文字。1つ目のかっこが前の書き方（v / ver. / Version など）、2つ目が数字の部分（Get-FolderVersion と同じ読み方）
+$script:VersionPartRe = '(?i)((?:(?<![a-z0-9])ver(?:sion)?\.?\s*|(?<![a-z0-9])v))(\d+(?:[._\-]\d+)*[a-z]?)(?![\w.])'
+
+# 比べるための版の形（頭の v を除いて小文字に）
+function ConvertTo-VersionKey([string]$Ver) { return ($Ver.Trim() -replace '^(?i)v', '').ToLowerInvariant() }
+
+# フォルダ名に入れる版の文字。頭に v がなければ付ける（v がないと、次に Get-FolderVersion で読めない）
+function ConvertTo-FolderVersionText([string]$Ver) {
+  $v = ConvertTo-SafeFileName $Ver
+  if (-not $v) { return '' }
+  if ($v -notmatch '^(?i)v') { $v = 'v' + $v }
+  return $v
+}
+
+# 名前の版の部分（Get-FolderVersion が読むのと同じ、最初に当たったもの）の数字だけを $NewVer に変える。
+# 版がなければ最後に「 $NewVer」を足す。$Extension（アーカイブの拡張子）は最後に付ける
+function New-VersionedName([string]$Name, [string]$NewVer, [string]$Extension = '') {
+  $digits = $NewVer -replace '^(?i)v', ''
+  $m = [regex]::Match($Name, $script:VersionPartRe)
+  if ($m.Success) {
+    $g = $m.Groups[2]
+    $out = $Name.Substring(0, $g.Index) + $digits + $Name.Substring($g.Index + $g.Length)
+  } else {
+    $out = "$Name $NewVer"
+  }
+  return $out + $Extension
+}
+
+# 持っている作品（Get-OwnedWorks の戻り値）のうち、AS の結果で「新しい版あり」のものを並べる。
+# フォルダ名の版が、比べたときの手元の版から変わったもの（または AS の最新と同じもの）は Fixed（直した）にして後ろへ
+function Get-UpdateRows($Owned, [hashtable]$ASInfo) {
+  if (-not $ASInfo) { return @() }
+  $rows = foreach ($o in @($Owned)) {
+    if (-not $o -or -not $o.Code) { continue }
+    $i = $ASInfo[$o.Code]
+    if (-not $i -or $i.Cmp -ne '新しい版あり') { continue }
+    $isArchive = [bool](Test-Path -LiteralPath $o.Path -PathType Leaf)
+    $folderVer = Get-FolderVersion $o.Name
+    $fk = ConvertTo-VersionKey $folderVer
+    $fixed = [bool]($fk -and ($fk -ne (ConvertTo-VersionKey ([string]$i.LocalVer)) -or $fk -eq (ConvertTo-VersionKey ([string]$i.Version))))
+    [pscustomobject]@{
+      Code = $o.Code; Path = $o.Path; Name = $o.Name; IsArchive = $isArchive
+      Extension = $(if ($isArchive) { [IO.Path]::GetExtension($o.Path) } else { '' })
+      FolderVer = $folderVer; LocalVer = [string]$i.LocalVer; Latest = [string]$i.Version
+      Url = [string]$i.Url; Title = [string]$i.Title; Fixed = $fixed
+    }
+  }
+  return @(@($rows) | Sort-Object @{ e = { $_.Fixed } }, @{ e = { $_.Code } })
+}

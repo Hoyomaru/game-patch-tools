@@ -302,7 +302,7 @@ function Get-OwnedWishlist([string[]]$Sources, [string]$Folder, [string]$BackupD
 
 # ---------- 3d. AS Patch Finder の検索結果（TSV）を読む ----------
 
-# 戻り値: @{ RJ番号 = [pscustomobject]@{ Found; Kind（見つかった/なし/エラー/未検索）; Version; Url; Title; Mark; Cmp; Patch; Count } }
+# 戻り値: @{ RJ番号 = [pscustomobject]@{ Found; Kind（見つかった/なし/エラー/未検索）; Version; Url; Title; Mark; Cmp; LocalVer（比べたときの手元の版）; Patch; Count } }
 # 列は見出しの名前で探す（AS Patch Finder の版によって列の数が違うため）
 function Read-ASResults([string]$Path) {
   $lines = @(Get-Content -LiteralPath $Path -Encoding UTF8)
@@ -322,7 +322,7 @@ function Read-ASResults([string]$Path) {
     $kind = & $get $cells '種類'
     $cur = $res[$code]
     if (-not $cur) {
-      $cur = [pscustomobject]@{ Found = $false; Kind = ''; Version = ''; Url = ''; Title = ''; Mark = (& $get $cells '印'); Cmp = ''; Patch = $false; Count = 0 }
+      $cur = [pscustomobject]@{ Found = $false; Kind = ''; Version = ''; Url = ''; Title = ''; Mark = (& $get $cells '印'); Cmp = ''; LocalVer = ''; Patch = $false; Count = 0 }
       $res[$code] = $cur
     }
     if ($kind -in 'なし', 'エラー', '未検索') { if (-not $cur.Found) { $cur.Kind = $kind }; continue }
@@ -330,6 +330,7 @@ function Read-ASResults([string]$Path) {
     if ((& $get $cells '最新') -eq '★') {
       $cur.Version = & $get $cells 'バージョン'; $cur.Url = & $get $cells 'URL'; $cur.Title = & $get $cells 'タイトル'
       $cur.Patch = ((& $get $cells 'パッチ/翻訳') -eq '○'); $cur.Cmp = & $get $cells '手元と比べて'
+      $cur.LocalVer = & $get $cells '手元の版'
     } elseif (-not $cur.Url) { $cur.Url = & $get $cells 'URL' }
   }
   return $res
