@@ -92,7 +92,8 @@ Describe 'Set-DefaultKeep' {
     Set-DefaultKeep $g
     $g
   }
-  function Get-Kept($g) { ,@($g.Items | Where-Object { -not $_.Delete }) }
+  function Get-Kept($g) { ,@($g.Items | Where-Object { $_.Keep }) }
+  function Get-Checked($g) { ,@($g.Items | Where-Object { $_.Delete } | ForEach-Object Name) }
 
   It '版の新しいフォルダを残す' {
     $g = New-KeepGroup (Join-Path $TestDrive 'k1') @(@('RJ00000001 かくう v1.02', '2024-01-01'), @('RJ00000001 かくう v1.00', '2025-01-01'))
@@ -114,7 +115,39 @@ Describe 'Set-DefaultKeep' {
   It '残すのは必ず1つ' {
     $g = New-KeepGroup (Join-Path $TestDrive 'k5') @(@('RJ00000001 かくう v1.00', '2024-01-01'), @('RJ00000001 かくう v1.0', '2024-01-01'), @('RJ00000001 かくう.zip', '2024-01-01'))
     (Get-Kept $g).Count | Should Be 1
+    @($g.Items | Where-Object { $_.Keep -and $_.Delete }).Count | Should Be 0
   }
+  It '同じ番号・同じ名前のものだけ最初から「消す」' {
+    $g = New-KeepGroup (Join-Path $TestDrive 'k6') @(@('RJ00000001 かくう v1.02', '2024-01-01'), @('RJ00000001 かくう v1.00', '2024-01-01'))
+    (Get-Checked $g) -join ',' | Should Be 'RJ00000001 かくう v1.00'
+  }
+  It '番号のないもの（名前で入ったもの）には最初から「消す」を付けない' {
+    $g = New-KeepGroup (Join-Path $TestDrive 'k7') @(@('RJ00000001 かくう v1.02', '2024-01-01'), @('かくう v1.00', '2024-01-01'))
+    (Get-Checked $g).Count | Should Be 0
+  }
+  It '同じ番号でも名前が違うもの（特典など）には最初から「消す」を付けない' {
+    $g = New-KeepGroup (Join-Path $TestDrive 'k8') @(@('RJ00000001 かくう.zip', '2024-01-01'), @('RJ00000001 かくう べつのなまえ.zip', '2025-01-01'))
+    (Get-Checked $g).Count | Should Be 0
+  }
+  It '名前だけの組は最初どれにも「消す」を付けない' {
+    $items = @('かくうのぼうけん (前編)', 'かくうのぼうけん (後編)') | ForEach-Object { New-TestItem (Join-Path $TestDrive 'k9') $_ }
+    $g = [pscustomobject]@{ Key = 'k'; How = 'name'; Items = $items }
+    Set-DefaultKeep $g
+    (Get-Kept $g).Count | Should Be 1
+    (Get-Checked $g).Count | Should Be 0
+  }
+}
+
+Describe 'Get-DuplicateGroups（別の中身を組にしない）' {
+  It '分割アーカイブは組にしない' {
+    (Get-TestGroups (Join-Path $TestDrive 's1') @('RJ01000001.part2.rar', 'RJ01000001.part3.rar')).Count | Should Be 0
+  }
+  It '特典・アップデート・サントラは組から外す' {
+    foreach ($n in 'RJ01000002 かくう 特典.zip', 'RJ01000002_update_v1.1.zip', 'RJ01000002 かくう OST.zip', 'RJ01000002 かくう おまけ.zip', 'RJ01000002 かくう bonus.zip', 'RJ01000002 かくう DLC.zip') {
+      Test-PatchName ([IO.Path]::GetFileNameWithoutExtension($n)) | Should Be $true
+    }
+  }
+  It '単語の途中の ost は外さない' { Test-PatchName 'RJ01000002 ghost story' | Should Be $false }
 }
 
 function New-SizedFile([string]$path, [int]$bytes) {

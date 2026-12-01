@@ -2,8 +2,10 @@
 # owned-core.ps1・owned-identify.ps1・owned-stores.ps1 のあとに読み込みます。ネットには何も送りません。
 # 同じ作品のフォルダ・アーカイブが2つ以上あるものを組にし、1つ残してほかを消せるようにします。
 
-# パッチ・翻訳らしい名前（ゲーム本体の重なりではないので、組に入れない）
-$script:PatchNameRe = '(?i)patch|translation|翻訳|パッチ|日本語化|英語化'
+# ゲーム本体ではないもの（パッチ・翻訳・特典・アップデート・サントラなど）。同じ番号でも重なりではないので、組に入れない
+$script:PatchNameRe = '(?i)patch|translation|翻訳|パッチ|日本語化|英語化|特典|おまけ|bonus|(?<![a-z])ost(?![a-z])|soundtrack|サントラ|画集|設定資料|update|アップデート|差分|(?<![a-z])dlc(?![a-z])|追加'
+# 分割アーカイブ（RJ01234567.part2 など）。1つだけ消すと全体が壊れるので、組に入れない
+$script:SplitArchiveRe = '(?i)\.part\d+$'
 # 名前で組にするときの、整えた名前の短さの基準（これより短いものは名前では組にしない）
 $script:NameKeyMinLen = 4
 # 英数字だけの名前は「game」「setup」などが偶然そろいやすいので、少し長くないと組にしない
@@ -42,7 +44,7 @@ function New-DedupeItem([string]$Path, [bool]$IsArchive) {
   [pscustomobject]@{
     Path = $Path; Name = $name; IsArchive = $IsArchive
     Code = (Get-WorkCode $name); NameKey = (Get-WorkNameKey $name); Version = (Get-FolderVersion $name)
-    Modified = $mod; Size = [long]-1; CanRecycle = (Test-RecycleAvailable $Path); Delete = $false
+    Modified = $mod; Size = [long]-1; CanRecycle = (Test-RecycleAvailable $Path); Keep = $false; Delete = $false
   }
 }
 
@@ -52,7 +54,7 @@ function New-DedupeItem([string]$Path, [bool]$IsArchive) {
 #     2つ以上の違う番号の組に当たるものは、どちらの作品か決められないので、どこにも入れない
 #   ・残った番号のないものは、名前ごとに組にする
 function Get-DuplicateGroups($Items) {
-  $all = @($Items | Where-Object { $_ -and -not (Test-PatchName $_.Name) })
+  $all = @($Items | Where-Object { $_ -and -not (Test-PatchName $_.Name) -and -not ($_.IsArchive -and $_.Name -match $script:SplitArchiveRe) })
   $byCode = [ordered]@{}
   foreach ($it in $all) {
     if (-not $it.Code) { continue }
@@ -125,8 +127,10 @@ function Compare-WorkVersion([string]$A, [string]$B) {
   return [Math]::Sign([string]::CompareOrdinal($va.Tail, $vb.Tail))
 }
 
-# 組の中で1つだけ残し（Delete = $false）、ほかは Delete = $true にする。
+# 組の中で1つを残すもの（Keep = $true）に決め、最初の「消す」（Delete）を付ける。
 # 残すもの：版が新しい（組の全部の版が互いに比べられるときだけ）→ フォルダ → 更新日時が新しい
+# 最初から「消す」を付けるのは、番号の組で、残すものと番号も整えた名前も同じものだけ。
+# 名前だけで当たったもの・名前の違うもの（前編/後編、特典など）は、別のものかもしれないので付けない（一覧で選んでもらう）
 function Set-DefaultKeep($Group) {
   $items = @($Group.Items)
   if ($items.Count -eq 0) { return }
@@ -146,7 +150,10 @@ function Set-DefaultKeep($Group) {
   if ($folders.Count) { $cands = $folders }
   $keep = $cands[0]
   foreach ($it in $cands) { if ($it.Modified -gt $keep.Modified) { $keep = $it } }
-  foreach ($it in $items) { $it.Delete = -not [object]::ReferenceEquals($it, $keep) }
+  foreach ($it in $items) {
+    $it.Keep = [object]::ReferenceEquals($it, $keep)
+    $it.Delete = (-not $it.Keep) -and $Group.How -eq 'code' -and $it.Code -and $it.Code -eq $keep.Code -and $it.NameKey -eq $keep.NameKey
+  }
 }
 
 # ---------- 4. 大きさ・ごみ箱・消す・記録 ----------
