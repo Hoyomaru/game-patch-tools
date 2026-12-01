@@ -86,3 +86,65 @@ function Get-DuplicateGroups($Items) {
     if ($byName[$k].Count -ge 2) { [pscustomobject]@{ Key = $k; How = 'name'; Items = $byName[$k].ToArray() } }
   }
 }
+
+# ---------- 3. 残すものを決める ----------
+
+# 版を比べるための形。日付版なら @{ Kind = 'date'; Date }、番号なら @{ Kind = 'num'; Nums; Tail }。読めなければ $null
+function ConvertTo-WorkVersion([string]$V) {
+  if (-not $V) { return $null }
+  $parts = @($V -split '[._\-]')
+  if ($parts.Count -eq 3 -and ($parts -join '') -match '^\d+$' -and $parts[0].Length -in 2, 4) {
+    $y = [int]$parts[0]; if ($parts[0].Length -eq 2) { $y += 2000 }
+    $m = [int]$parts[1]; $d = [int]$parts[2]
+    if ($m -ge 1 -and $m -le 12 -and $d -ge 1 -and $d -le 31) {
+      try { return @{ Kind = 'date'; Date = (New-Object DateTime($y, $m, [Math]::Min($d, [DateTime]::DaysInMonth($y, $m)))) } } catch { }
+    }
+  }
+  $nums = New-Object System.Collections.Generic.List[long]
+  $tail = ''
+  for ($i = 0; $i -lt $parts.Count; $i++) {
+    if ($parts[$i] -notmatch '^(?i)(\d+)([a-z]*)$') { return $null }
+    $nums.Add([long]$Matches[1])
+    if ($Matches[2]) { if ($i -ne $parts.Count - 1) { return $null }; $tail = $Matches[2].ToLowerInvariant() }
+  }
+  return @{ Kind = 'num'; Nums = $nums.ToArray(); Tail = $tail }
+}
+
+# 1（A が新しい）/ -1 / 0（同じ）/ $null（比べられない：空・読めない・日付版と番号）
+function Compare-WorkVersion([string]$A, [string]$B) {
+  # 引数の $A・$B は [string] なので、別の名前に入れる（PowerShell の変数名は大文字小文字を区別しない）
+  $va = ConvertTo-WorkVersion $A; $vb = ConvertTo-WorkVersion $B
+  if (-not $va -or -not $vb -or $va.Kind -ne $vb.Kind) { return $null }
+  if ($va.Kind -eq 'date') { return [Math]::Sign($va.Date.CompareTo($vb.Date)) }
+  $n = [Math]::Max($va.Nums.Count, $vb.Nums.Count)
+  for ($i = 0; $i -lt $n; $i++) {
+    $x = if ($i -lt $va.Nums.Count) { $va.Nums[$i] } else { 0 }
+    $y = if ($i -lt $vb.Nums.Count) { $vb.Nums[$i] } else { 0 }
+    if ($x -ne $y) { return $(if ($x -gt $y) { 1 } else { -1 }) }
+  }
+  return [Math]::Sign([string]::CompareOrdinal($va.Tail, $vb.Tail))
+}
+
+# 組の中で1つだけ残し（Delete = $false）、ほかは Delete = $true にする。
+# 残すもの：版が新しい（組の全部の版が互いに比べられるときだけ）→ フォルダ → 更新日時が新しい
+function Set-DefaultKeep($Group) {
+  $items = @($Group.Items)
+  if ($items.Count -eq 0) { return }
+  $cands = $items
+  $comparable = $true
+  for ($i = 0; $i -lt $items.Count -and $comparable; $i++) {
+    for ($j = $i + 1; $j -lt $items.Count; $j++) {
+      if ($null -eq (Compare-WorkVersion $items[$i].Version $items[$j].Version)) { $comparable = $false; break }
+    }
+  }
+  if ($comparable) {
+    $best = $items[0]
+    foreach ($it in $items) { if ((Compare-WorkVersion $it.Version $best.Version) -gt 0) { $best = $it } }
+    $cands = @($items | Where-Object { (Compare-WorkVersion $_.Version $best.Version) -eq 0 })
+  }
+  $folders = @($cands | Where-Object { -not $_.IsArchive })
+  if ($folders.Count) { $cands = $folders }
+  $keep = $cands[0]
+  foreach ($it in $cands) { if ($it.Modified -gt $keep.Modified) { $keep = $it } }
+  foreach ($it in $items) { $it.Delete = -not [object]::ReferenceEquals($it, $keep) }
+}

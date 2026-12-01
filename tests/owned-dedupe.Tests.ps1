@@ -69,3 +69,50 @@ Describe 'Get-DuplicateGroups' {
     (Get-TestGroups (Join-Path $TestDrive 'g') @('RJ00000001 かくうのおなじ', 'RJ00000002 かくうのおなじ')).Count | Should Be 0
   }
 }
+
+Describe 'Compare-WorkVersion' {
+  It '1.10 は 1.9 より新しい' { Compare-WorkVersion '1.10' '1.9' | Should Be 1 }
+  It '1.0 と 1.0.0 は同じ' { Compare-WorkVersion '1.0' '1.0.0' | Should Be 0 }
+  It '日付版どうしは日付で比べる' { Compare-WorkVersion '23.11.13' '2023-11-12' | Should Be 1 }
+  It '番号と日付版は比べられない' { Compare-WorkVersion '1.02' '23.11.13' | Should Be $null }
+  It '空は比べられない' { Compare-WorkVersion '' '1.0' | Should Be $null }
+  It '数が同じなら末尾の英字で比べる' { Compare-WorkVersion '1.02a' '1.02' | Should Be 1 }
+  It '古いほうは -1' { Compare-WorkVersion '1.00' '1.02' | Should Be -1 }
+}
+
+Describe 'Set-DefaultKeep' {
+  function New-KeepGroup([string]$base, [object[]]$spec) {
+    # $spec: @(名前, 更新日時) の並び
+    $items = foreach ($s in $spec) {
+      $it = New-TestItem $base $s[0]
+      $it.Modified = [datetime]$s[1]
+      $it
+    }
+    $g = [pscustomobject]@{ Key = 'k'; How = 'code'; Items = @($items) }
+    Set-DefaultKeep $g
+    $g
+  }
+  function Get-Kept($g) { ,@($g.Items | Where-Object { -not $_.Delete }) }
+
+  It '版の新しいフォルダを残す' {
+    $g = New-KeepGroup (Join-Path $TestDrive 'k1') @(@('RJ00000001 かくう v1.02', '2024-01-01'), @('RJ00000001 かくう v1.00', '2025-01-01'))
+    (Get-Kept $g).Count | Should Be 1
+    (Get-Kept $g)[0].Name | Should Be 'RJ00000001 かくう v1.02'
+  }
+  It '版が先：新しい版の zip を残す' {
+    $g = New-KeepGroup (Join-Path $TestDrive 'k2') @(@('RJ00000001 かくう v1.02.zip', '2024-01-01'), @('RJ00000001 かくう v1.00', '2025-01-01'))
+    (Get-Kept $g)[0].IsArchive | Should Be $true
+  }
+  It '片方にしか版がなければ版で比べず、フォルダを残す' {
+    $g = New-KeepGroup (Join-Path $TestDrive 'k3') @(@('RJ00000001 かくう', '2024-01-01'), @('RJ00000001 かくう v1.00.zip', '2025-01-01'))
+    (Get-Kept $g)[0].Name | Should Be 'RJ00000001 かくう'
+  }
+  It '同じ版のフォルダなら更新日時の新しいほう' {
+    $g = New-KeepGroup (Join-Path $TestDrive 'k4') @(@('RJ00000001 かくう v1.00', '2024-01-01'), @('かくう v1.00', '2025-01-01'))
+    (Get-Kept $g)[0].Name | Should Be 'かくう v1.00'
+  }
+  It '残すのは必ず1つ' {
+    $g = New-KeepGroup (Join-Path $TestDrive 'k5') @(@('RJ00000001 かくう v1.00', '2024-01-01'), @('RJ00000001 かくう v1.0', '2024-01-01'), @('RJ00000001 かくう.zip', '2024-01-01'))
+    (Get-Kept $g).Count | Should Be 1
+  }
+}
