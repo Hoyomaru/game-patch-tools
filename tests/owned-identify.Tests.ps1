@@ -48,6 +48,38 @@ Describe 'Get-UnknownWorks' {
   }
 }
 
+Describe 'Get-WorkUnits' {
+  $g = Join-Path $TestDrive 'units'
+  foreach ($f in 'RJ00000001 かくうA\Game.exe', 'にじゅう\にじゅう\Game.exe', 'かくうB\Game\Game.exe',
+                 'サークル\かくうC\Game.exe', 'Game.exe') {
+    New-TestFile (Join-Path $g $f)
+  }
+  New-TestFile (Join-Path $g 'サークル\かくうD.zip')
+  $units = @(Get-WorkUnits (Get-GameCandidates @($g) 3) @($g))
+  $paths = @($units | ForEach-Object Path)
+
+  It '名前に番号があっても返す' { $paths -contains (Join-Path $g 'RJ00000001 かくうA') | Should Be $true }
+  It '二重に展開したものは外側1つだけ' {
+    $paths -contains (Join-Path $g 'にじゅう') | Should Be $true
+    $paths -contains (Join-Path $g 'にじゅう\にじゅう') | Should Be $false
+  }
+  It '作品名\Game は外側1つだけ' {
+    $paths -contains (Join-Path $g 'かくうB') | Should Be $true
+    $paths -contains (Join-Path $g 'かくうB\Game') | Should Be $false
+  }
+  It 'サークルのフォルダは入らず、中の作品とアーカイブが入る' {
+    $paths -contains (Join-Path $g 'サークル') | Should Be $false
+    $paths -contains (Join-Path $g 'サークル\かくうC') | Should Be $true
+    $paths -contains (Join-Path $g 'サークル\かくうD.zip') | Should Be $true
+  }
+  It '② のゲームフォルダそのものは単位にならない' { $paths -contains $g | Should Be $false }
+  It 'Name と IsArchive を返す' {
+    $z = $units | Where-Object { $_.Path -eq (Join-Path $g 'サークル\かくうD.zip') }
+    $z.Name | Should Be 'かくうD.zip'
+    $z.IsArchive | Should Be $true
+  }
+}
+
 Describe 'Find-InsideCodes' {
   $g = Join-Path $TestDrive 'inside'
   New-TestFile (Join-Path $g 'a\RJ00000101_manual.pdf')

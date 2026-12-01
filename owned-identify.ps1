@@ -34,6 +34,23 @@ function Get-PathAncestors([string]$Path) {
 #   $ExcludePaths（ブックマークで当たった候補・「たぶん」の候補）とその親、② のゲームフォルダとその親は除く
 # 戻り値: Path / OldName / IsArchive の一覧
 function Get-UnknownWorks($Candidates, [string[]]$ExcludePaths, [string[]]$GameDirs) {
+  $blocked = @{}
+  foreach ($r in @($ExcludePaths)) {
+    if (-not $r) { continue }
+    $r = $r.TrimEnd('\'); $blocked[$r] = $true
+    foreach ($a in @(Get-PathAncestors $r)) { $blocked[$a] = $true }
+  }
+  foreach ($u in @(Get-WorkUnits $Candidates $GameDirs)) {
+    if ($u.Name -match $script:CodeRe) { continue }
+    if ($blocked.ContainsKey($u.Path)) { continue }
+    [pscustomobject]@{ Path = $u.Path; OldName = $u.Name; IsArchive = $u.IsArchive }
+  }
+}
+
+# 手元の作品の単位を見分ける（Get-UnknownWorks の見分け方。名前に番号があるものも返す）。
+#   ② のゲームフォルダとその親は除く。作品の下にある作品は除く
+# 戻り値: Path / Name / IsArchive の一覧
+function Get-WorkUnits($Candidates, [string[]]$GameDirs) {
   $byPath = @{}; $isDir = @{}
   foreach ($c in @($Candidates | ForEach-Object { $_ })) {
     $p = ([string]$c.Path).TrimEnd('\')
@@ -75,19 +92,17 @@ function Get-UnknownWorks($Candidates, [string[]]$ExcludePaths, [string[]]$GameD
   foreach ($a in $archives) { $works[$a] = $true }
   $workSet = @{}; foreach ($w in $works.Keys) { $workSet[$w] = $true }
   $blocked = @{}
-  foreach ($r in @($GameDirs) + @($ExcludePaths)) {
+  foreach ($r in @($GameDirs)) {
     if (-not $r) { continue }
     $r = $r.TrimEnd('\'); $blocked[$r] = $true
     foreach ($a in @(Get-PathAncestors $r)) { $blocked[$a] = $true }
   }
   foreach ($w in $works.Keys) {
-    $name = Split-Path -Leaf $w
-    if ($name -match $script:CodeRe) { continue }
     if ($blocked.ContainsKey($w)) { continue }
     $nested = $false
     foreach ($a in @(Get-PathAncestors $w)) { if ($workSet.ContainsKey($a)) { $nested = $true; break } }
     if ($nested) { continue }
-    [pscustomobject]@{ Path = $w; OldName = $name; IsArchive = [bool]$works[$w] }
+    [pscustomobject]@{ Path = $w; Name = (Split-Path -Leaf $w); IsArchive = [bool]$works[$w] }
   }
 }
 
