@@ -50,3 +50,23 @@ function Get-UpdateRows($Owned, [hashtable]$ASInfo) {
   }
   return @(@($rows) | Sort-Object @{ e = { $_.Fixed } }, @{ e = { $_.Code } })
 }
+
+# 1つの作品の名前を $NewName（拡張子込み）に変える。記録・owned-links.json の書き換えは Invoke-FolderRename に任せる（「フォルダ名を戻す…」で戻せる）。
+# 戻り値: Done / NewPath / Log / Reason（変えなかった・変えられなかった理由）
+function Invoke-VersionRename($Row, [string]$NewName, [string]$LogDir, $Links, [string]$LinksPath) {
+  $no = { param([string]$why) [pscustomobject]@{ Done = $false; NewPath = ''; Log = ''; Reason = $why } }
+  if (-not $Row.Path -or -not (Test-Path -LiteralPath $Row.Path)) { return (& $no '元のフォルダが見つかりません') }
+  $oldName = Split-Path -Leaf $Row.Path
+  if (-not $NewName -or $NewName -ceq $oldName) { return (& $no '名前が変わりません') }
+  $parent = Split-Path -Parent $Row.Path
+  $newPath = Join-Path $parent $NewName
+  if ($NewName -ine $oldName -and (Test-Path -LiteralPath $newPath)) { return (& $no '同じ名前のものがもうあります') }
+  $t = New-RenameTarget $Row.Code $Row.Path $oldName ([bool]$Row.IsArchive) 'version' 'ok' '' $false
+  $t.NewName = $NewName; $t.NewPath = $newPath
+  $r = Invoke-FolderRename @($t) $LogDir $Links $LinksPath
+  if ($r.Done -ne 1) {
+    $why = if (@($r.Failed).Count) { [string]$r.Failed[0].Reason } else { '名前を変えられませんでした' }
+    return [pscustomobject]@{ Done = $false; NewPath = ''; Log = $r.Log; Reason = $why }
+  }
+  return [pscustomobject]@{ Done = $true; NewPath = $newPath; Log = $r.Log; Reason = '' }
+}

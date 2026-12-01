@@ -109,3 +109,63 @@ Describe 'Get-UpdateRows' {
     @(Get-UpdateRows $owned $null).Count | Should Be 0
   }
 }
+
+Describe 'Invoke-VersionRename' {
+  function New-Row([string]$dir, [string]$name, [bool]$archive = $false) {
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $p = Join-Path $dir $name
+    if ($archive) { [IO.File]::WriteAllText($p, 'x') } else { New-Item -ItemType Directory -Force -Path $p | Out-Null }
+    $owned = [pscustomobject]@{ Code = 'RJ01000001'; Path = $p; Name = $(if ($archive) { [IO.Path]::GetFileNameWithoutExtension($name) } else { $name }); Version = '' }
+    $info = @{ 'RJ01000001' = (New-ASInfo 'v1.10' 'v1.02' '新しい版あり') }
+    return (Get-UpdateRows @($owned) $info)[0]
+  }
+  $links = @{ Same = @{}; Diff = @{} }
+
+  It 'フォルダの版を変え、記録から戻せる' {
+    $dir = Join-Path $TestDrive 'a'; $log = Join-Path $TestDrive 'logs-a'
+    $row = New-Row $dir 'RJ01000001 作品 v1.02'
+    $r = Invoke-VersionRename $row 'RJ01000001 作品 v1.10' $log $links ''
+    $r.Done | Should Be $true
+    $r.NewPath | Should Be (Join-Path $dir 'RJ01000001 作品 v1.10')
+    Test-Path -LiteralPath $r.NewPath | Should Be $true
+    Test-Path -LiteralPath $row.Path | Should Be $false
+    @(Get-ChildItem -LiteralPath $log -Filter 'rename-*.json').Count | Should Be 1
+    (Undo-FolderRename $r.Log $links '').Done | Should Be 1
+    Test-Path -LiteralPath $row.Path | Should Be $true
+  }
+  It 'アーカイブは拡張子を残す' {
+    $dir = Join-Path $TestDrive 'b'
+    $row = New-Row $dir 'RJ01000001 作品 v1.02.zip' $true
+    $r = Invoke-VersionRename $row (New-VersionedName $row.Name 'v1.10' $row.Extension) (Join-Path $TestDrive 'logs-b') $links ''
+    $r.Done | Should Be $true
+    Test-Path -LiteralPath (Join-Path $dir 'RJ01000001 作品 v1.10.zip') | Should Be $true
+  }
+  It '同じ名前のものがもうあれば変えない' {
+    $dir = Join-Path $TestDrive 'c'
+    $row = New-Row $dir 'RJ01000001 作品 v1.02'
+    New-Item -ItemType Directory -Force -Path (Join-Path $dir 'RJ01000001 作品 v1.10') | Out-Null
+    $r = Invoke-VersionRename $row 'RJ01000001 作品 v1.10' (Join-Path $TestDrive 'logs-c') $links ''
+    $r.Done | Should Be $false
+    $r.Reason | Should Be '同じ名前のものがもうあります'
+    Test-Path -LiteralPath $row.Path | Should Be $true
+  }
+  It '元がない・名前が同じなら変えない' {
+    $dir = Join-Path $TestDrive 'd'
+    $row = New-Row $dir 'RJ01000001 作品 v1.02'
+    (Invoke-VersionRename $row 'RJ01000001 作品 v1.02' (Join-Path $TestDrive 'logs-d') $links '').Done | Should Be $false
+    Remove-Item -LiteralPath $row.Path
+    $r = Invoke-VersionRename $row 'RJ01000001 作品 v1.10' (Join-Path $TestDrive 'logs-d') $links ''
+    $r.Done | Should Be $false
+    $r.Reason | Should Be '元のフォルダが見つかりません'
+  }
+  It 'owned-links.json のパスも書き換える' {
+    $dir = Join-Path $TestDrive 'e'
+    $row = New-Row $dir 'RJ01000001 作品 v1.02'
+    $lk = @{ Same = @{ 'RJ01000001' = $row.Path }; Diff = @{} }
+    $lp = Join-Path $TestDrive 'links.json'
+    Save-OwnedLinks $lp $lk
+    $r = Invoke-VersionRename $row 'RJ01000001 作品 v1.10' (Join-Path $TestDrive 'logs-e') $lk $lp
+    $lk.Same['RJ01000001'] | Should Be $r.NewPath
+    (Read-OwnedLinks $lp).Same['RJ01000001'] | Should Be $r.NewPath
+  }
+}
