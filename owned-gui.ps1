@@ -1214,14 +1214,19 @@ function Show-UpdateDialog {
     $oldName = Split-Path -Leaf $u.Path
     $newName = New-VersionedName $u.Name $ver $u.Extension
     if ($newName -ceq $oldName) { Show-Info 'フォルダ名は変わりません（もうその版になっています）。'; return }
+    if (-not (Test-VersionReadBack $newName $ver $u.Extension)) {
+      Show-Info "「$ver」はフォルダ名の版として読めない形です。`n数字と . - _ で入れてください（1.10 / v1.10 / 2023-11-13 など）。"
+      return
+    }
     # Enter をうっかり押しても変えないよう「いいえ」を既定にする
     $ok = [System.Windows.Forms.MessageBox]::Show($dlg, "名前を変えます。`n`n$oldName`n　↓`n$newName`n`n（「フォルダ名を戻す…」で戻せます。ゲームを起動中だと変えられません）`n`nよろしいですか？",
       '版を直す確認', 'YesNo', 'Question', 'Button2')
     if ($ok -ne 'Yes') { return }
     $r = Invoke-VersionRename $u $newName $RenameLogDir $script:Links $LinksPath
     if (-not $r.Done) { Show-Info "名前を変えられませんでした。`n→ $($r.Reason)"; return }
-    # 手元の作品の名前が変わったので、次は調べ直す
+    # 手元の作品の名前が変わったので、次は調べ直す（画面を閉じたあと、元の表もチェックし直す）
     $script:CandCache = $null
+    $script:UpdateRenamed = $true
     $u.Path = $r.NewPath
     $u.Name = $(if ($u.IsArchive) { [IO.Path]::GetFileNameWithoutExtension($newName) } else { $newName })
     $u.FolderVer = Get-FolderVersion $u.Name
@@ -1232,7 +1237,10 @@ function Show-UpdateDialog {
   $bClose.Add_Click({ $dlg.Close() })
   foreach ($b in $bFix, $bThread, $bFolder, $bDl, $bClose) { $btns.Controls.Add($b) }
   $lay.Controls.Add($btns, 0, 2)
+  $script:UpdateRenamed = $false
   [void]$dlg.ShowDialog($form)
+  # 元の表は名前を変える前の場所を持っているので、チェックし直す
+  if ($script:UpdateRenamed -and $script:Results) { Run-Check -KeepChecks }
 }
 
 function Fill-Grid {

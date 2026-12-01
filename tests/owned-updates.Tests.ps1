@@ -169,3 +169,30 @@ Describe 'Invoke-VersionRename' {
     (Read-OwnedLinks $lp).Same['RJ01000001'] | Should Be $r.NewPath
   }
 }
+
+Describe '見直しで見つかった点' {
+  It '手で打った Ver. / Version / v のあとの空白・スラッシュの日付も v<数字> にそろえる' {
+    ConvertTo-FolderVersionText 'Ver.1.10' | Should BeExactly 'v1.10'
+    ConvertTo-FolderVersionText 'Version 1.10' | Should BeExactly 'v1.10'
+    ConvertTo-FolderVersionText 'v 1.10' | Should BeExactly 'v1.10'
+    ConvertTo-FolderVersionText '2023/11/13' | Should BeExactly 'v2023-11-13'
+  }
+  It 'Ver. の手元の版も比べられる' {
+    ConvertTo-VersionKey 'Ver.1.02' | Should BeExactly '1.02'
+  }
+  It 'ver. のフォルダに Ver.1.10 と打っても名前が壊れない' {
+    New-VersionedName 'RJ01234567 作品 ver.1.02' (ConvertTo-FolderVersionText 'Ver.1.10') | Should BeExactly 'RJ01234567 作品 ver.1.10'
+  }
+  It '読み戻せない版は Test-VersionReadBack が偽' {
+    Test-VersionReadBack 'RJ01234567 作品 v1.10' 'v1.10' | Should Be $true
+    Test-VersionReadBack 'RJ01234567 作品 v1.10.zip' 'v1.10' '.zip' | Should Be $true
+    Test-VersionReadBack 'RJ01234567 作品 v1.10 [patch]' 'v1.10 [patch]' | Should Be $false
+  }
+  It '手元の版を手で入れていても、フォルダ名が AS の最新になっていなければ直したにしない' {
+    $d = Join-Path $TestDrive 'h'
+    New-Item -ItemType Directory -Force -Path (Join-Path $d 'RJ01000009 作品 v1.0') | Out-Null
+    $o = [pscustomobject]@{ Code = 'RJ01000009'; Path = (Join-Path $d 'RJ01000009 作品 v1.0'); Name = 'RJ01000009 作品 v1.0'; Version = '1.0' }
+    $row = @(Get-UpdateRows @($o) @{ 'RJ01000009' = (New-ASInfo 'v1.10' '1.02' '新しい版あり') })[0]
+    $row.Fixed | Should Be $false
+  }
+}
