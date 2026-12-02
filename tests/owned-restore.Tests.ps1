@@ -1,0 +1,61 @@
+﻿# Edge のブックマークを戻す別プロセス（owned-restore.ps1）のテスト。
+# 実行: powershell.exe -NoProfile -Command "Invoke-Pester -Script tests/owned-restore.Tests.ps1 -EnableExit"
+# Pester 3.4（Windows に最初から入っているもの）で動きます。
+
+$root = Split-Path -Parent $PSScriptRoot
+$script:RestoreScript = Join-Path $root 'owned-restore.ps1'
+
+# 別プロセスを最後まで動かし、状態ファイルの中身を返す
+function Invoke-Restore([string]$Dir, [string]$Source, [string]$WaitProcess = '', [int]$TimeoutSeconds = 20) {
+  $status = Join-Path $Dir 'restore-status.json'
+  $p = Start-Process powershell.exe -PassThru -Wait -WindowStyle Hidden -ArgumentList @(
+    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script:RestoreScript`"",
+    '-Source', "`"$Source`"", '-Target', "`"$(Join-Path $Dir 'Bookmarks')`"", '-BackupDir', "`"$(Join-Path $Dir 'bk')`"",
+    '-StatusPath', "`"$status`"", '-WaitProcess', "`"$WaitProcess`"", '-TimeoutSeconds', $TimeoutSeconds, '-NoUI')
+  if (-not (Test-Path -LiteralPath $status)) { return $null }
+  Get-Content -LiteralPath $status -Raw -Encoding UTF8 | ConvertFrom-Json
+}
+
+function New-RestoreDir([string]$Name) {
+  $d = Join-Path $TestDrive $Name
+  New-Item -ItemType Directory -Force (Join-Path $d 'bk') | Out-Null
+  Set-Content -LiteralPath (Join-Path $d 'Bookmarks') '今の中身' -Encoding UTF8
+  $src = Join-Path $d 'bk\Bookmarks-Edge-20260101-000000'
+  Set-Content -LiteralPath $src '戻す中身' -Encoding UTF8
+  @{ Dir = $d; Source = $src; Target = (Join-Path $d 'Bookmarks') }
+}
+
+Describe 'Edge のブックマークを戻す別プロセス' {
+  It '待つものがなければすぐ戻し、戻す前の分も残す' {
+    $t = New-RestoreDir 'r1'
+    $s = Invoke-Restore $t.Dir $t.Source
+    $s.state | Should Be 'done'
+    (Get-Content -LiteralPath $t.Target -Encoding UTF8) | Should Be '戻す中身'
+    $before = @(Get-ChildItem (Join-Path $t.Dir 'bk') -Filter 'Bookmarks-before-restore-*')
+    $before.Count | Should Be 1
+    $s.before | Should Be $before[0].Name
+    (Get-Content -LiteralPath $before[0].FullName -Encoding UTF8) | Should Be '今の中身'
+  }
+  It '待つプロセスが終わらなければ時間切れで、ファイルは変えない' {
+    $t = New-RestoreDir 'r2'
+    $ping = Start-Process ping.exe -PassThru -WindowStyle Hidden -ArgumentList '-n', '30', '127.0.0.1'
+    try { $s = Invoke-Restore $t.Dir $t.Source 'PING' 2 } finally { Stop-Process -Id $ping.Id -ErrorAction SilentlyContinue }
+    $s.state | Should Be 'timeout'
+    (Get-Content -LiteralPath $t.Target -Encoding UTF8) | Should Be '今の中身'
+  }
+  It '待つプロセスが終わったら戻す' {
+    $t = New-RestoreDir 'r3'
+    $ping = Start-Process ping.exe -PassThru -WindowStyle Hidden -ArgumentList '-n', '3', '127.0.0.1'
+    $s = Invoke-Restore $t.Dir $t.Source 'PING' 30
+    $ping.HasExited | Should Be $true
+    $s.state | Should Be 'done'
+    (Get-Content -LiteralPath $t.Target -Encoding UTF8) | Should Be '戻す中身'
+  }
+  It 'バックアップがなければ failed で理由' {
+    $t = New-RestoreDir 'r4'
+    $s = Invoke-Restore $t.Dir (Join-Path $t.Dir 'bk\ない')
+    $s.state | Should Be 'failed'
+    $s.message | Should Match 'バックアップ'
+    (Get-Content -LiteralPath $t.Target -Encoding UTF8) | Should Be '今の中身'
+  }
+}
