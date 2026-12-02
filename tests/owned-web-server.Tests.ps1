@@ -782,3 +782,22 @@ Describe 'バックアップから戻す：Edge（別プロセスで待って戻
   }
   Stop-TestServer $srv
 }
+
+Describe 'サーバー：起動できないとき' {
+  It 'port がふさがっていれば、ログに理由を書いて 1 で終わる' {
+    $data = Join-Path $TestDrive 'busyport'
+    New-Item -ItemType Directory -Force $data | Out-Null
+    $l = New-Object Net.HttpListener
+    $l.Prefixes.Add('http://127.0.0.1:18760/')
+    $l.Start()
+    try {
+      $p = Start-Process powershell.exe -PassThru -Wait -WindowStyle Hidden -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "`"$script:ServerScript`"",
+        '-DataDir', "`"$data`"", '-Port', '18760', '-NoBrowser')
+    } finally { $l.Close() }
+    $p.ExitCode | Should Be 1
+    $log = Join-Path $data 'owned-web-error.log'
+    Test-Path -LiteralPath $log | Should Be $true
+    Get-Content -LiteralPath $log -Raw -Encoding UTF8 | Should Match 'port'
+  }
+}

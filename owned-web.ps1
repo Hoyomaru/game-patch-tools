@@ -12,6 +12,24 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
+# 窓なしで起動するので、起動できなかったとき・途中で止まったときは、ログに書いて知らせの窓を出す
+$script:Started = $false
+trap {
+  $msg = $_.Exception.Message
+  try {
+    New-Item -ItemType Directory -Force $DataDir | Out-Null
+    Add-Content -LiteralPath (Join-Path $DataDir 'owned-web-error.log') -Value ('{0}  {1}' -f (Get-Date -Format 's'), $msg) -Encoding UTF8
+  } catch { }
+  if (-not $NoBrowser) {
+    try {
+      Add-Type -AssemblyName System.Windows.Forms
+      $what = if ($script:Started) { '所持チェックが途中で止まりました。' } else { '所持チェックを起動できませんでした。' }
+      [void][System.Windows.Forms.MessageBox]::Show("$what`n`n$msg`n`n（このフォルダの owned-web-error.log にも書きました）", '所持チェック', 'OK', 'Error')
+    } catch { }
+  }
+  exit 1
+}
+
 $CoreScripts = @('owned-core.ps1', 'owned-identify.ps1', 'owned-stores.ps1', 'owned-rename.ps1', 'owned-dedupe.ps1', 'owned-updates.ps1', 'owned-web-core.ps1') |
   ForEach-Object { Join-Path $PSScriptRoot $_ }
 foreach ($s in $CoreScripts) { . $s }
@@ -68,6 +86,7 @@ foreach ($p in $candidates) {
 if (-not $listener) { throw "待ち受けられる port がありません（$($candidates -join ', ')）" }
 
 $Token = New-WebToken
+$script:Started = $true
 New-Item -ItemType Directory -Force $DataDir | Out-Null
 Write-TextFileSafely $LockPath (ConvertTo-Json -InputObject ([ordered]@{ port = $Port; token = $Token; pid = $PID }) -Compress)
 

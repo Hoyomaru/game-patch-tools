@@ -185,8 +185,14 @@ async function route() {
   if (typeof unmount === 'function') unmount();
   const root = document.getElementById('page');
   root.replaceChildren();
-  const mount = await pages[key]();
-  unmount = mount(root) || null;
+  try {
+    const mount = await pages[key]();
+    unmount = mount(root) || null;
+  } catch (e) {
+    // 画面のファイルが読めないときなど。真っ白にせず理由を出す
+    unmount = null;
+    root.replaceChildren(el('div', { class: 'empty' }, el('p', {}, `この画面を開けませんでした（${e.message}）。所持チェックを起動し直してください。`)));
+  }
 }
 
 if (!token) banner('合言葉がありません。「所持チェック（新しい画面）.bat」から開いてください。', 'error', { key: 'token', closable: false });
