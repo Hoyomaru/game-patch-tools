@@ -236,6 +236,7 @@ Register-Route 'POST' '/api/updates/preview' {
 
 Register-Route 'POST' '/api/updates/rename' {
   param($Req)
+  if (Test-JobBusy $JobHost) { throw 'ほかの処理が動いています。終わるのを待ってください。' }
   $p = Get-VersionRenamePlan ([string]$Req.Body.code) ([string]$Req.Body.version)
   $links = Read-OwnedLinks $LinksPath
   $r = Invoke-VersionRename $p.Row $p.NewName $RenameLogDir $links $LinksPath
@@ -252,6 +253,7 @@ Register-Route 'POST' '/api/updates/undo' { param($Req) Invoke-RenameUndo ([stri
 
 # フォルダ名を変えた記録で元に戻す（更新の画面・フォルダ名の画面の両方から）。更新の状態ファイルの場所も直す
 function Invoke-RenameUndo([string]$log) {
+  if (Test-JobBusy $JobHost) { throw 'ほかの処理が動いています。終わるのを待ってください。' }
   if (-not (Test-PathUnderDirs $log @($RenameLogDir)) -or -not (Test-Path -LiteralPath $log -PathType Leaf)) { throw 'その記録は戻せません。' }
   $entries = @((Get-Content -LiteralPath $log -Raw -Encoding UTF8 | ConvertFrom-Json).entries)
   $links = Read-OwnedLinks $LinksPath

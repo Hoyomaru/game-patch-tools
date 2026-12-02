@@ -66,7 +66,7 @@ export function mountRename(root) {
 
   async function setCode(row, text) {
     try {
-      const r = await api('POST', `/api/rename/${row.id}/code`, { text });
+      const r = await api('POST', `/api/rename/${row.id}/code`, { text, gen: s.data.gen });
       s.data = r.list;
       if (r.needTitle) { s.edit = { id: row.id, mode: 'manual', store: r.store, note: `${r.store} の作品名をお店から取れませんでした。作品名を入れてください。` }; }
       else { s.edit = null; const nr = s.data.rows.find(x => x.id === row.id); if (nr?.state === 'ok') s.chosen.add(row.id); }
@@ -80,7 +80,7 @@ export function mountRename(root) {
 
   async function setManual(row, store, title) {
     try {
-      s.data = (await api('POST', `/api/rename/${row.id}/manual`, { store, title })).list;
+      s.data = (await api('POST', `/api/rename/${row.id}/manual`, { store, title, gen: s.data.gen })).list;
       s.edit = null;
       const nr = s.data.rows.find(x => x.id === row.id); if (nr?.state === 'ok') s.chosen.add(row.id);
       render();
@@ -127,13 +127,13 @@ export function mountRename(root) {
     opBox.replaceChildren();
     if (!ok) return;
     try {
-      const r = await api('POST', '/api/rename/apply', { ids });
+      const r = await api('POST', '/api/rename/apply', { ids, gen: s.data.gen });
       const lines = [`${r.done} 件の名前を変えました。` + (r.log ? `（記録：${r.log.split(/[\\/]/).pop()}。下の「戻す」で戻せます）` : '')];
       for (const f of r.failed.slice(0, 10)) lines.push(`・${f.oldName} → ${f.reason}`);
       if (r.failed.length > 10) lines.push(`…ほか ${r.failed.length - 10} 件`);
       banner(lines.join('\n'), r.failed.length ? 'warn' : 'info', { key: 'rename' });
       await load(true);
-    } catch (e) { toast(e.message, 'error'); }
+    } catch (e) { toast(e.message, 'error'); await load(true); }
   }
 
   async function undo(log) {

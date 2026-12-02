@@ -44,7 +44,7 @@ export function mountDedupe(root) {
     }
     opBox.replaceChildren();
     try {
-      const r = await runJob('/api/dedupe/delete', { deletes: sel.map(it => it.id), hard: hardAns }, { title: '消しています…' });
+      const r = await runJob('/api/dedupe/delete', { deletes: sel.map(it => it.id), hard: hardAns, gen: s.data.gen }, { title: '消しています…' });
       const lines = [`${r.done} 件を消しました（空いた容量 ${sizeText(r.freed)}）。` + (r.log ? `記録：${r.log.split(/[\\/]/).pop()}` : '')];
       for (const f of r.failed.slice(0, 10)) lines.push(`・${f.name} → ${f.reason}`);
       banner(lines.join('\n'), r.failed.length ? 'warn' : 'info', { key: 'dedupe' });

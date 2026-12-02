@@ -24,7 +24,14 @@ $RenameClueText = @{
   bookmark = 'ブックマークと一致'; inside = '中に書いてある'; 'search-exact' = 'DLsite で検索（一致）'
   search = 'DLsite で検索（候補）'; manual = '自分で入れた'; store = 'お店の URL'; '' = '見つからなかった'
 }
-$script:Rename = @{ Targets = @(); Titles = @{}; Collected = $false }
+$script:Rename = @{ Targets = @(); Titles = @{}; Collected = $false; Gen = '' }
+
+# 一覧の世代：集め直す・名前を変える・消すたびに変わる。古い一覧のまま（行の番号がずれたまま）操作されないよう、画面はこれを送り返す
+function New-Gen { [guid]::NewGuid().ToString('N').Substring(0, 12) }
+function Assert-Gen([string]$Sent, [string]$Current) {
+  if (-not $Sent -or $Sent -ne $Current) { throw '一覧が古くなっています（ほかの操作で変わりました）。画面を開き直すか、集め直してから、もう一度選んでください。' }
+}
+function Assert-NotBusy { if (Test-JobBusy $JobHost) { throw 'ほかの処理が動いています。終わるのを待ってください。' } }
 
 function Get-RenameCodeLabel([string]$Code, [string]$Title) {
   if ($Code -match '^Manual:') { return ('（自分で入れた）' + ("$(Get-CodePrefix $Code) $(Get-ManualTitle $Code)").Trim()) }
@@ -56,7 +63,7 @@ function Get-RenameDto {
         [ordered]@{ name = $_.Name; path = $_.FullName; at = $_.LastWriteTime.ToString('s'); count = $n }
       })
   }
-  [ordered]@{ collected = [bool]$script:Rename.Collected; rows = $rows; logs = $logs }
+  [ordered]@{ collected = [bool]$script:Rename.Collected; gen = $script:Rename.Gen; rows = $rows; logs = $logs }
 }
 
 function Get-RenameSearchTerms {
@@ -100,6 +107,7 @@ $script:JobFinishers['rename-collect'] = {
   param($Result)
   $script:Rename.Targets = @($Result.Targets | Where-Object { $_ })
   $script:Rename.Collected = $true
+  $script:Rename.Gen = New-Gen
   Set-SearchResults $script:Rename.Targets (Read-SearchCache $SearchCachePath)
   Update-TargetStates $script:Rename.Targets $script:Rename.Titles
   [ordered]@{ count = @($script:Rename.Targets).Count; searchTerms = @(Get-RenameSearchTerms).Count; needTitles = @(Get-RenameNeedTitles).Count }
@@ -192,6 +200,7 @@ function Get-RenameTarget($Id) {
 
 Register-Route 'POST' '/api/rename/{id}/code' {
   param($Req)
+  Assert-Gen ([string]$Req.Body.gen) $script:Rename.Gen
   $t = Get-RenameTarget $Req.Params.id
   $clue = $t.Clue
   if (-not (Set-TargetCode $t ([string]$Req.Body.text))) { throw 'RJ番号（RJ01234567 など）か、DLsite・Steam・FANZA の作品ページの URL を入れてください。ほかのお店の作品は、作品名を入れてください。' }
@@ -207,6 +216,7 @@ Register-Route 'POST' '/api/rename/{id}/code' {
 
 Register-Route 'POST' '/api/rename/{id}/manual' {
   param($Req)
+  Assert-Gen ([string]$Req.Body.gen) $script:Rename.Gen
   $t = Get-RenameTarget $Req.Params.id
   $title = ([string]$Req.Body.title).Trim()
   if (-not $title) { throw '作品名を入れてください。' }
@@ -218,6 +228,8 @@ Register-Route 'POST' '/api/rename/{id}/manual' {
 
 Register-Route 'POST' '/api/rename/apply' {
   param($Req)
+  Assert-Gen ([string]$Req.Body.gen) $script:Rename.Gen
+  Assert-NotBusy
   $ids = @($Req.Body.ids | ForEach-Object { [int]$_ })
   if (-not $ids.Count) { throw '名前を変えるフォルダにチェックを入れてください。' }
   for ($i = 0; $i -lt @($script:Rename.Targets).Count; $i++) {
@@ -231,6 +243,7 @@ Register-Route 'POST' '/api/rename/apply' {
   $script:Rename.Targets = @(@($script:Rename.Targets) | Where-Object { $_.State -notin 'done' -and -not ($_.NewPath -and (Test-Path -LiteralPath $_.NewPath) -and -not (Test-Path -LiteralPath $_.Path)) })
   foreach ($t in @($script:Rename.Targets)) { if ($t.State -eq 'skip') { $t.State = 'pending' } }
   Update-TargetStates $script:Rename.Targets $script:Rename.Titles
+  $script:Rename.Gen = New-Gen
   [ordered]@{
     done = [int]$r.Done; log = [string]$r.Log
     failed = @(@($r.Failed) | ForEach-Object { [ordered]@{ oldName = [string]$_.OldName; reason = [string]$_.Reason } })
@@ -239,6 +252,7 @@ Register-Route 'POST' '/api/rename/apply' {
 
 Register-Route 'POST' '/api/rename/undo' {
   param($Req)
+  Assert-NotBusy
   $r = Invoke-RenameUndo ([string]$Req.Body.log)
   Clear-CheckCandidates
   $r
@@ -247,7 +261,7 @@ Register-Route 'POST' '/api/rename/undo' {
 # ---------- 重なった作品 ----------
 # 組はサーバーのメモリに持つ。品の id は「組の番号-品の番号」
 
-$script:Dedupe = @{ Groups = @(); Collected = $false }
+$script:Dedupe = @{ Groups = @(); Collected = $false; Gen = '' }
 
 $script:DedupeCollectBody = {
   param($Job, $A)
@@ -283,6 +297,7 @@ $script:JobFinishers['dedupe-collect'] = {
   param($Result)
   $script:Dedupe.Groups = @($Result.Groups | Where-Object { $_ })
   $script:Dedupe.Collected = $true
+  $script:Dedupe.Gen = New-Gen
   [ordered]@{ groups = @($script:Dedupe.Groups).Count }
 }
 
@@ -305,11 +320,13 @@ Register-Route 'GET' '/api/dedupe' {
       })
     }
   })
-  [ordered]@{ collected = [bool]$script:Dedupe.Collected; groups = $groups }
+  [ordered]@{ collected = [bool]$script:Dedupe.Collected; gen = $script:Dedupe.Gen; groups = $groups }
 }
 
 Register-Route 'POST' '/api/dedupe/delete' {
   param($Req)
+  Assert-Gen ([string]$Req.Body.gen) $script:Dedupe.Gen
+  Assert-NotBusy
   $ids = @($Req.Body.deletes | ForEach-Object { [string]$_ })
   if (-not $ids.Count) { throw '消すものにチェックを入れてください。' }
   $hardOk = [string]$Req.Body.hard -eq 'yes'
@@ -341,6 +358,7 @@ $script:JobFinishers['dedupe-delete'] = {
     foreach ($it in @($grp.Items)) { $it.Delete = $false }
   }
   $script:Dedupe.Groups = @(@($script:Dedupe.Groups) | Where-Object { @($_.Items).Count -ge 2 })
+  $script:Dedupe.Gen = New-Gen
   Clear-CheckCandidates
   [ordered]@{
     done = [int]$Result.Done; freed = [long]$Result.Freed; log = [string]$Result.Log
@@ -408,7 +426,7 @@ $script:BulkPreviewBody = {
   }
   $plan = Add-BookmarksToFolder $A.File $A.Folder $items $A.BackupDir -DryRun
   $added = @($plan.Added)
-  @{ Items = $items; Added = $added.Count; Skipped = [int]$plan.Skipped; Owned = $ownedN; NoTitle = @($added | Where-Object { $_ -match '^(?:RJ|VJ|BJ|RE)\d+$' }).Count
+  @{ File = $A.File; Items = $items; Added = $added.Count; Skipped = [int]$plan.Skipped; Owned = $ownedN; NoTitle = @($added | Where-Object { $_ -match '^(?:RJ|VJ|BJ|RE)\d+$' }).Count
      TitleFailed = $failed; TitleError = $titleError; Missing = $missing }
 }
 
@@ -431,7 +449,7 @@ $script:JobFinishers['bulk-preview'] = {
   param($Result)
   $s = Get-OwnedSettings
   $planId = [guid]::NewGuid().ToString('N').Substring(0, 12)
-  $script:Plans[$planId] = @{ Kind = 'add'; File = (Resolve-BookmarkTarget ''); Folder = $s.bookmarkFolder; Items = @($Result.Items) }
+  $script:Plans[$planId] = @{ Kind = 'add'; File = [string]$Result.File; Folder = $s.bookmarkFolder; Items = @($Result.Items) }
   [ordered]@{
     planId = $planId; folder = $s.bookmarkFolder; added = [int]$Result.Added; skippedInFolder = [int]$Result.Skipped; owned = [int]$Result.Owned
     noTitle = [int]$Result.NoTitle; titleFailed = [int]$Result.TitleFailed; titleError = [string]$Result.TitleError; missingDirs = @($Result.Missing)
@@ -511,6 +529,9 @@ Register-Route 'POST' '/api/backups/restore' {
   $target = Resolve-BookmarkTarget ([string]$Req.Body.target)
   if (Test-BookmarksSynced $target) {
     throw '同期がオンなので戻せません（ファイルを戻しても、同期で今の状態に戻されます）。Edge の「お気に入り」→「削除したお気に入りの復元」を使うか、同期をオフにしてから使ってください。'
+  }
+  if (Get-EdgeProfileDir $target) {
+    throw 'Edge のブックマークは、この画面からは戻せません（戻すには Edge を完全に終了する必要がありますが、この画面も Edge で開いているため）。Edge のブックマークを戻すときは、今までの画面（所持チェック.bat）で、Edge を終了してから戻してください。'
   }
   $running = if ($SkipBrowserCheck) { @() } else { @(Get-RunningBrowser $target) }
   if ($running.Count) { return [ordered]@{ kind = 'browserRunning'; file = $target; browsers = $running } }

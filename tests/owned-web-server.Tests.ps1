@@ -519,15 +519,15 @@ Describe 'フォルダ名をそろえる API' {
   }
   It '番号を入れると、その作品も変えられるになる。番号でなければ 400' {
     $b2 = Get-RenRow (Invoke-Api $srv 'GET' '/api/rename') '名前だけの作品B'
-    (Send-Http $srv 'POST' "/api/rename/$($b2.id)/code" @{ text = 'なにか' }).Status | Should Be 400
-    $r = Invoke-Api $srv 'POST' "/api/rename/$($b2.id)/code" @{ text = 'RJ01000021' }
+    (Send-Http $srv 'POST' "/api/rename/$($b2.id)/code" @{ text = 'なにか'; gen = (Invoke-Api $srv 'GET' '/api/rename').gen }).Status | Should Be 400
+    $r = Invoke-Api $srv 'POST' "/api/rename/$($b2.id)/code" @{ text = 'RJ01000021'; gen = (Invoke-Api $srv 'GET' '/api/rename').gen }
     (Get-RenRow $r.list '名前だけの作品B').state | Should Be 'ok'
   }
   It '名前を変えると変わり、元のフォルダが消えていた行だけ飛ばし、記録で戻せる' {
     $r = Invoke-Api $srv 'GET' '/api/rename'
     Remove-Item -LiteralPath $c -Recurse -Force
     $ids = @($r.rows | Where-Object { $_.state -eq 'ok' } | ForEach-Object id)
-    $res = Invoke-Api $srv 'POST' '/api/rename/apply' @{ ids = $ids }
+    $res = Invoke-Api $srv 'POST' '/api/rename/apply' @{ ids = $ids; gen = $r.gen }
     $res.done | Should Be 2
     @($res.failed).Count | Should Be 1
     Test-Path -LiteralPath $a | Should Be $false
@@ -580,13 +580,13 @@ Describe '重なった作品の API' {
   }
   It '組の全部を選ぶと断る' {
     $g = (Invoke-Api $srv 'GET' '/api/dedupe').groups[0]
-    (Send-Http $srv 'POST' '/api/dedupe/delete' @{ deletes = @($g.items | ForEach-Object id); hard = 'yes' }).Status | Should Be 400
+    (Send-Http $srv 'POST' '/api/dedupe/delete' @{ deletes = @($g.items | ForEach-Object id); hard = 'yes'; gen = (Invoke-Api $srv 'GET' '/api/dedupe').gen }).Status | Should Be 400
     Test-Path -LiteralPath $old | Should Be $true
   }
   It '古い方を消すと消え、新しい方は残る' {
     $g = (Invoke-Api $srv 'GET' '/api/dedupe').groups[0]
     $oid = (@($g.items | Where-Object { $_.path -eq $old })[0]).id
-    $j = Invoke-JobWait $srv '/api/dedupe/delete' @{ deletes = @($oid); hard = 'yes' }
+    $j = Invoke-JobWait $srv '/api/dedupe/delete' @{ deletes = @($oid); hard = 'yes'; gen = (Invoke-Api $srv 'GET' '/api/dedupe').gen }
     $j.state | Should Be 'done'
     $j.result.done | Should Be 1
     Test-Path -LiteralPath $old | Should Be $false
@@ -660,6 +660,60 @@ Describe 'バックアップから戻す：同期がオン' {
     $r = Send-Http $srv 'POST' '/api/backups/restore' @{ name = 'Bookmarks-Other-20260101-000000' }
     $r.Status | Should Be 400
     $r.Body.error | Should Match '同期'
+  }
+  Stop-TestServer $srv
+}
+
+Describe 'レビュー（段階 3）で見つかったこと' {
+  $data = Join-Path $TestDrive 'rv3'
+  $games = Join-Path $TestDrive 'ゲーム10'
+  $old = Join-Path $games '架空の冒険2 v1.02 [RJ01000030]'; $new = Join-Path $games '架空の冒険2 v1.10 [RJ01000030]'
+  $a = Join-Path $games '番号のない作品A'
+  foreach ($d in $old, $new, $a) { New-Item -ItemType Directory -Force $d | Out-Null; Set-Content -LiteralPath (Join-Path $d 'Game.exe') 'x' }
+  Set-Content -LiteralPath (Join-Path $a 'readme.txt') '作品番号 RJ01000020 です'
+  $bm1 = Join-Path $TestDrive 'rv3a\Bookmarks'; $bm2 = Join-Path $TestDrive 'rv3b\Bookmarks'
+  New-TestBookmarks $bm1; New-TestBookmarks $bm2
+  New-CheckData $data $bm1 @($games)
+  $o = Get-Content -LiteralPath (Join-Path $data 'owned-gui-settings.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+  $o.Sources = @($bm1, $bm2)
+  [IO.File]::WriteAllText((Join-Path $data 'owned-gui-settings.json'), (ConvertTo-Json $o), (New-Object Text.UTF8Encoding $false))
+  [IO.File]::WriteAllText((Join-Path $data 'fake-dlsite.json'), '{"search":{},"titles":{"RJ01000020":"架空の作品A"}}', (New-Object Text.UTF8Encoding $false))
+  $srv = Start-TestServer $data 18749 -ExtraArgs @('-SkipBrowserCheck', '-FakeDLsite', '-NoRecycle')
+
+  It '重なった作品：古い一覧（世代が違う）のまま消そうとすると断る' {
+    [void](Invoke-JobWait $srv '/api/dedupe/collect')
+    $d = Invoke-Api $srv 'GET' '/api/dedupe'
+    $oid = (@($d.groups[0].items | Where-Object { $_.path -eq $old })[0]).id
+    (Send-Http $srv 'POST' '/api/dedupe/delete' @{ deletes = @($oid); hard = 'yes'; gen = 'old' }).Status | Should Be 400
+    [void](Invoke-JobWait $srv '/api/dedupe/collect')
+    (Send-Http $srv 'POST' '/api/dedupe/delete' @{ deletes = @($oid); hard = 'yes'; gen = $d.gen }).Status | Should Be 400
+    Test-Path -LiteralPath $old | Should Be $true
+  }
+  It 'フォルダ名：古い一覧のまま名前を変えようとすると断る' {
+    [void](Invoke-JobWait $srv '/api/rename/collect')
+    $r = Invoke-Api $srv 'GET' '/api/rename'
+    [void](Invoke-JobWait $srv '/api/rename/collect')
+    (Send-Http $srv 'POST' '/api/rename/apply' @{ ids = @(0); gen = $r.gen }).Status | Should Be 400
+    (Send-Http $srv 'POST' "/api/rename/0/code" @{ text = 'RJ01000020'; gen = $r.gen }).Status | Should Be 400
+    Test-Path -LiteralPath $a | Should Be $true
+  }
+  It 'まとめて追加：ブックマークが 2 つあっても、選んだ書き込み先で下見できる' {
+    $j = Invoke-JobWait $srv '/api/bulk-add/preview' @{ text = 'https://www.dlsite.com/maniax/work/=/product_id/RJ01000041.html'; fetchTitles = $false; skipOwned = $false; target = $bm2 }
+    $j.state | Should Be 'done'
+    $x = @((Invoke-Api $srv 'POST' '/api/bulk-add/apply' @{ planId = $j.result.planId }).results)[0]
+    $x.file | Should Be $bm2
+    Get-Content -LiteralPath $bm2 -Raw -Encoding UTF8 | Should Match 'RJ01000041'
+    Get-Content -LiteralPath $bm1 -Raw -Encoding UTF8 | Should Not Match 'RJ01000041'
+  }
+  It 'バックアップから戻す：Edge のブックマークは、この画面では戻せないと知らせる' {
+    $edge = Join-Path $data 'Microsoft\Edge\User Data\Default\Bookmarks'
+    New-TestBookmarks $edge
+    $o.Sources = @($edge)
+    [IO.File]::WriteAllText((Join-Path $data 'owned-gui-settings.json'), (ConvertTo-Json $o), (New-Object Text.UTF8Encoding $false))
+    $name = (@((Invoke-Api $srv 'GET' '/api/backups').items)[0]).name
+    $r = Send-Http $srv 'POST' '/api/backups/restore' @{ name = $name }
+    $r.Status | Should Be 400
+    $r.Body.error | Should Match '所持チェック\.bat'
   }
   Stop-TestServer $srv
 }
