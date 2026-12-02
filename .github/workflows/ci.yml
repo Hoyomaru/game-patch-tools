@@ -25,8 +25,10 @@ jobs:
       - name: JavaScript の構文
         shell: bash
         run: for f in *.js edge-extension/*.js; do node --check "$f"; done
+      # Actions は run の中身を BOM なしの一時ファイルにして動かすので、日本語を含むこの段は PowerShell 7（pwsh）で動かす。
+      # 構文は、所持チェックを実際に動かす Windows PowerShell 5.1 で調べる（渡すコマンドは ASCII だけにする）
       - name: PowerShell の構文と文字コード
-        shell: powershell
+        shell: pwsh
         run: |
           $bad = 0
           foreach ($f in Get-ChildItem -Recurse -Filter *.ps1 -File) {
@@ -34,10 +36,11 @@ jobs:
             if ($bytes.Length -lt 3 -or $bytes[0] -ne 0xEF -or $bytes[1] -ne 0xBB -or $bytes[2] -ne 0xBF) {
               Write-Host "::error file=$($f.Name)::UTF-8（BOM 付き）ではありません。PowerShell 5.1 が CP932 として読みます"; $bad++
             }
-            $errs = $null
-            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errs)
-            foreach ($e in $errs) { Write-Host "::error file=$($f.Name),line=$($e.Extent.StartLineNumber)::$($e.Message)"; $bad++ }
           }
+          $parse = 'foreach ($f in Get-ChildItem -Recurse -Filter *.ps1 -File) { $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$e); foreach ($x in $e) { Write-Output (''::error file={0},line={1}::{2}'' -f $f.Name, $x.Extent.StartLineNumber, $x.Message) } }'
+          $errs = @(powershell.exe -NoProfile -Command $parse)
+          $errs | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -or $errs.Count) { $bad++ }
           if ($bad) { exit 1 }
       - name: Pester のテスト
         shell: powershell
