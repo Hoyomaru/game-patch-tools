@@ -405,6 +405,9 @@ Register-Route 'POST' '/api/check/delete' {
   if (-not $files.Count) { throw '自動で消せるのは、気になるリストにブラウザ（Chrome / Edge）のブックマークを足しているときだけです（Session Buddy などのエクスポートしたファイルは消せません）。' }
   $codes = @($Req.Body.codes | ForEach-Object { ([string]$_).Trim().ToUpperInvariant() } | Where-Object { $_ } | Select-Object -Unique)
   if (-not $codes.Count) { throw '消す作品にチェックを入れてください。' }
+  # 拡張機能がまだなら、どのファイルにも触れる前に入れ方だけを返す（途中で「やめる」を押されても、何も変わっていないように）
+  $edgeFile = @($files | Where-Object { Get-EdgeProfileDir $_ }) | Select-Object -First 1
+  if ($edgeFile -and -not $s.extensionReady) { return @{ results = @([ordered]@{ kind = 'needExtension'; file = $edgeFile; extensionDir = $ExtensionDir }) } }
   # 「たぶん持っている」を消すのは、その候補で合っていると確かめたということなので覚える
   $maybe = @($script:Check.Results | Where-Object { $_.Status -eq 'maybe' -and $_.MatchPath -and $codes -contains $_.Code })
   if ($maybe.Count) {
@@ -416,7 +419,7 @@ Register-Route 'POST' '/api/check/delete' {
   $results = @(foreach ($bf in $files) {
     $edgeProfile = Get-EdgeProfileDir $bf
     if ($edgeProfile) {
-      if (-not $s.extensionReady) { [ordered]@{ kind = 'needExtension'; file = $bf; extensionDir = $ExtensionDir }; continue }
+
       $urls = @(New-BookmarkOpUrls -Op 'delete' -Folder $folder -Codes $codes -RootIndex (Get-BookmarkRootIndex $bf $folder))
       [void](Backup-BookmarksFile $bf $BackupDir)
       $id = [guid]::NewGuid().ToString('N').Substring(0, 12)

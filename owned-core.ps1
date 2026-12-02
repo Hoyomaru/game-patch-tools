@@ -538,7 +538,10 @@ function Remove-BookmarksByCode([string]$Path, [string[]]$Codes, [string]$Backup
 function Backup-BookmarksFile([string]$Path, [string]$BackupDir, [string]$Tag) {
   New-Item -ItemType Directory -Force $BackupDir | Out-Null
   if (-not $Tag) { $Tag = if ($Path -match '\\Microsoft\\Edge\\') { 'Edge' } elseif ($Path -match '\\Google\\Chrome\\') { 'Chrome' } else { 'Other' } }
-  $bk = Join-Path $BackupDir ("Bookmarks-{0}-{1}" -f $Tag, (Get-Date -Format 'yyyyMMdd-HHmmss'))
+  # 同じ秒に何本か取る（プロフィールが 2 つ）ことがあるので、すでにあれば -2・-3 … を付けて上書きしない
+  $base = Join-Path $BackupDir ("Bookmarks-{0}-{1}" -f $Tag, (Get-Date -Format 'yyyyMMdd-HHmmss'))
+  $bk = $base; $n = 2
+  while (Test-Path -LiteralPath $bk) { $bk = "$base-$n"; $n++ }
   Copy-Item -LiteralPath $Path -Destination $bk
   return $bk
 }

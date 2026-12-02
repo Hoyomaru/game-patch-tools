@@ -459,3 +459,26 @@ Describe 'ブックマークを消す API' {
     Stop-TestServer $srv
   }
 }
+
+Describe 'レビュー（段階 2）で見つかったこと' {
+  $games = Join-Path $TestDrive 'ゲーム5'
+  New-Item -ItemType Directory -Force (Join-Path $games '架空の冒険2 v1.02 [RJ01000001]') | Out-Null
+  $data = Join-Path $TestDrive 'rev2'
+  $plain = Join-Path $TestDrive 'rev2plain\Bookmarks'
+  $edge = Join-Path $TestDrive 'rev2\Microsoft\Edge\User Data\Default\Bookmarks'
+  New-TestBookmarks $plain; New-TestBookmarks $edge -Synced
+  New-CheckData $data $plain @($games)
+  $o = Get-Content -LiteralPath (Join-Path $data 'owned-gui-settings.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+  $o.Sources = @($plain, $edge)
+  [IO.File]::WriteAllText((Join-Path $data 'owned-gui-settings.json'), (ConvertTo-Json $o), (New-Object Text.UTF8Encoding $false))
+  $srv = Start-TestServer $data 18743 -ExtraArgs @('-SkipBrowserCheck')
+  [void](Invoke-JobWait $srv '/api/check/run')
+  It '拡張機能がまだなら、ほかのファイルも含めて何も変えずに入れ方だけを返す' {
+    $r = @((Invoke-Api $srv 'POST' '/api/check/delete' @{ codes = @('RJ01000001', 'RJ01000007') }).results)
+    $r.Count | Should Be 1
+    $r[0].kind | Should Be 'needExtension'
+    Get-Content -LiteralPath $plain -Raw -Encoding UTF8 | Should Match 'RJ01000001'
+    Test-Path -LiteralPath (Join-Path $data 'owned-links.json') | Should Be $false
+  }
+  Stop-TestServer $srv
+}

@@ -63,11 +63,13 @@ export function mountCheck(root) {
   async function searchNotOwned() {
     const rows = s.data.rows.filter(r => r.status === 'notowned');
     if (!rows.length) { toast('「持っていない」作品がありません。', 'warn'); return; }
-    const w = window.open(`https://www.anime-sharing.com/search/#apf-auto=${rows.map(r => r.code).join(',')}`, '_blank', 'noopener');
+    // 先にコピーする（新しいタブを開くとこのページがフォーカスを失い、クリップボードに書けなくなるため）
     let copied = true;
     try {
       await navigator.clipboard.writeText(rows.map(r => (r.title && r.title !== '(タイトル不明)') ? `${r.code}\t${r.title.replace(/[\t\r\n]+/g, ' ')}` : r.code).join('\r\n'));
     } catch { copied = false; }
+    const w = window.open(`https://www.anime-sharing.com/search/#apf-auto=${rows.map(r => r.code).join(',')}`, '_blank');
+    if (w) w.opener = null;
     banner(`「持っていない」${rows.length} 作品を AS で順番に検索します。開いた AS のページの上に出る「自動検索」の「開始」を押してください。` +
       (copied ? '\nRJ番号で見つからない作品を作品名でも探すときは、開始の前に「RJ番号を貼り付け…」を押して Ctrl+V で貼り付け、「このリストにする」を押してください（作品名をクリップボードにコピーしてあります）。' : '\n（作品名をクリップボードにコピーできませんでした。RJ番号だけで検索します）') +
       (w ? '' : '\n新しいタブが開かなかったときは、ブラウザのポップアップの設定を確かめてください。'),
@@ -213,7 +215,7 @@ export function mountCheck(root) {
         hidden ? el('li', {}, `うち、表示の絞り込みで今は表に出ていないものが ${hidden} 作品`) : null,
         el('li', {}, '消す前にバックアップを取ります（「バックアップから戻す」で戻せます）。')),
       el('div', { class: 'buttons' },
-        el('button', { type: 'button', class: 'btn primary', onclick: () => doDelete(codes) }, '消す'),
+        el('button', { type: 'button', class: 'btn primary', onclick: e => { e.currentTarget.disabled = true; doDelete(codes); } }, '消す'),
         el('button', { type: 'button', class: 'btn', onclick: () => opBox.replaceChildren() }, 'やめる'))));
     opBox.scrollIntoView({ block: 'nearest' });
   }
@@ -231,6 +233,7 @@ export function mountCheck(root) {
   }
 
   async function doDelete(codes) {
+    if (s.busy) return;            // 二度押しで 2 回消さない
     s.busy = true; renderBar(); renderTable();
     const report = [];
     let anyChange = false;
