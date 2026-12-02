@@ -98,7 +98,7 @@ a { color: var(--accent-strong); }
 .main { min-width: 0; padding: 24px 32px 48px; }
 
 @media (max-width: 720px) {
-  .shell { grid-template-columns: 1fr; }
+  .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 8px 16px; border-right: 0; border-bottom: 1px solid var(--line); gap: 8px; }
   .brand { padding: 0 8px 0 0; }
   .nav { display: flex; flex: 1; }
@@ -175,3 +175,25 @@ label.field { display: flex; flex-direction: column; gap: 4px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 20px; margin-bottom: 16px; }
 .card h2 { font-size: 15px; margin: 0 0 4px; }
 .card .help { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+
+/* 更新の画面 */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.row-toggle { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; display: inline-flex; gap: 8px; align-items: baseline; text-align: left; flex-wrap: wrap; }
+.row-toggle .chev { color: var(--faint); width: 1em; flex: none; }
+.row-toggle .title { font-weight: 600; }
+.row-toggle .code { font-size: 12px; font-variant-numeric: tabular-nums; }
+.table.updates .ver { white-space: nowrap; }
+.table.updates tr.open > td { background: var(--accent-soft); }
+.table.updates tr.detail > td { background: var(--surface-2); padding: 12px 16px 16px 36px; }
+.table.updates tr.fixed > td { color: var(--faint); }
+.table.updates tr.fixed .row-toggle .title { font-weight: 500; }
+.tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; }
+.tag.done { background: var(--line); color: var(--muted); margin-right: 6px; }
+.detail-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px 32px; }
+@media (max-width: 900px) { .detail-grid { grid-template-columns: 1fr; } }
+.label { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.path { word-break: break-all; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.editor { display: flex; flex-direction: column; gap: 8px; max-width: 640px; }
+.editor .preview { min-height: 2.6em; word-break: break-all; }
+.error-text { color: var(--error); }

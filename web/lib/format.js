@@ -1,8 +1,16 @@
 // 表示の形を作る関数（DOM を触らない）。画面と node のテストの両方から読み込みます。
 
+// 版の書き方をそろえる：フォルダ名から読んだ数字だけの版（1.02）に v を付ける。日付（2026-11-20）と v・Ver 付きはそのまま
+export function verText(v) {
+  const s = String(v ?? '').trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d/.test(s)) return s;
+  return 'v' + s;
+}
+
 // 「手元 → AS の最新」。分からない方は —
 export function versionArrow(local, latest) {
-  return `${local || '—'} → ${latest || '—'}`;
+  return `${verText(local) || '—'} → ${verText(latest) || '—'}`;
 }
 
 // 版を直すボタンの文言

@@ -16,6 +16,15 @@ test('版の表示', async () => {
   assert.equal(f.versionArrow('v1.02', ''), 'v1.02 → —');
 });
 
+test('版の書き方をそろえる（フォルダ名から読んだ数字だけの版に v を付ける。日付はそのまま）', async () => {
+  const f = await load();
+  assert.equal(f.versionArrow('1.02', 'v1.10'), 'v1.02 → v1.10');
+  assert.equal(f.versionArrow('2026-11-01', '2026-11-20'), '2026-11-01 → 2026-11-20');
+  assert.equal(f.verText('Ver1.3'), 'Ver1.3');
+  assert.equal(f.verText('1.3a'), 'v1.3a');
+  assert.equal(f.verText(''), '');
+});
+
 test('版を直すボタンの文言', async () => {
   const f = await load();
   assert.equal(f.fixLabel('v1.10'), '版を v1.10 に');
