@@ -6,7 +6,9 @@ param(
   [int]$Port = 0,                     # 0 なら 8731〜8740 の空いているもの
   [switch]$NoBrowser,                 # 画面を開かない（テスト用）
   [int]$IdleSeconds = 90,             # 画面からの合図がこの秒数途絶えたら終わる
-  [switch]$SkipBrowserCheck           # ブックマークを直接書き換える前のブラウザの起動確認を飛ばす（テスト用）
+  [switch]$SkipBrowserCheck,          # ブックマークを直接書き換える前のブラウザの起動確認を飛ばす（テスト用）
+  [switch]$FakeDLsite,                # DLsite の検索と作品名を <DataDir>\fake-dlsite.json の答えにする（テスト用）
+  [switch]$NoRecycle                  # 重なった作品を消すとき、ごみ箱を使わない（テスト用）
 )
 $ErrorActionPreference = 'Stop'
 
@@ -117,6 +119,8 @@ Register-Route 'POST' '/api/jobs/{id}/cancel' {
 # 道順の続き（設定・更新）は owned-web-routes.ps1 に置く
 $RoutesScript = Join-Path $PSScriptRoot 'owned-web-routes.ps1'
 if (Test-Path -LiteralPath $RoutesScript) { . $RoutesScript }
+$ToolsScript = Join-Path $PSScriptRoot 'owned-web-tools.ps1'
+if (Test-Path -LiteralPath $ToolsScript) { . $ToolsScript }
 
 # ---------- 1 つの要求 ----------
 

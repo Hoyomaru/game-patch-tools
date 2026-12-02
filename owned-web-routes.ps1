@@ -248,9 +248,10 @@ Register-Route 'POST' '/api/updates/rename' {
   @{ row = $row; log = $r.Log; newName = $p.NewName }
 }
 
-Register-Route 'POST' '/api/updates/undo' {
-  param($Req)
-  $log = [string]$Req.Body.log
+Register-Route 'POST' '/api/updates/undo' { param($Req) Invoke-RenameUndo ([string]$Req.Body.log) }
+
+# フォルダ名を変えた記録で元に戻す（更新の画面・フォルダ名の画面の両方から）。更新の状態ファイルの場所も直す
+function Invoke-RenameUndo([string]$log) {
   if (-not (Test-PathUnderDirs $log @($RenameLogDir)) -or -not (Test-Path -LiteralPath $log -PathType Leaf)) { throw 'その記録は戻せません。' }
   $entries = @((Get-Content -LiteralPath $log -Raw -Encoding UTF8 | ConvertFrom-Json).entries)
   $links = Read-OwnedLinks $LinksPath

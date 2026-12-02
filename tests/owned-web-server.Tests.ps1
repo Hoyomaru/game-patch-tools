@@ -482,3 +482,77 @@ Describe 'レビュー（段階 2）で見つかったこと' {
   }
   Stop-TestServer $srv
 }
+
+Describe 'フォルダ名をそろえる API' {
+  $data = Join-Path $TestDrive 'ren'
+  $games = Join-Path $TestDrive 'ゲーム6'
+  $a = Join-Path $games '番号のない作品A'; $b = Join-Path $games '名前だけの作品B'; $c = Join-Path $games '消える作品C'
+  foreach ($d in $a, $b, $c) { New-Item -ItemType Directory -Force $d | Out-Null; Set-Content -LiteralPath (Join-Path $d 'Game.exe') 'x' }
+  Set-Content -LiteralPath (Join-Path $a 'readme.txt') '作品番号 RJ01000020 です'
+  Set-Content -LiteralPath (Join-Path $c 'readme.txt') '作品番号 RJ01000022 です'
+  New-UpdatesData $data @($games)
+  $fake = [ordered]@{
+    search = [ordered]@{ '名前だけの作品B' = @([ordered]@{ code = 'RJ01000021'; title = '名前だけの作品B' }) }
+    titles = [ordered]@{ RJ01000020 = '架空の作品A'; RJ01000021 = '架空の作品B'; RJ01000022 = '架空の作品C' }
+  }
+  [IO.File]::WriteAllText((Join-Path $data 'fake-dlsite.json'), (ConvertTo-Json -InputObject $fake -Depth 5), (New-Object Text.UTF8Encoding $false))
+  $srv = Start-TestServer $data 18744 -ExtraArgs @('-FakeDLsite')
+  function Get-RenRow($r, [string]$name) { @($r.rows | Where-Object { $_.oldName -eq $name })[0] }
+
+  It '対象を集めると、中に番号がある作品と、番号のない作品に分かれる' {
+    $j = Invoke-JobWait $srv '/api/rename/collect'
+    $j.state | Should Be 'done'
+    $j.result.searchTerms | Should Be 1
+    $r = Invoke-Api $srv 'GET' '/api/rename'
+    (Get-RenRow $r '番号のない作品A').code | Should Be 'RJ01000020'
+    (Get-RenRow $r '名前だけの作品B').state | Should Be 'nocode'
+  }
+  It 'DLsite で検索すると候補が付き、作品名を取ると変えられるになる' {
+    $j = Invoke-JobWait $srv '/api/rename/search'
+    $j.result.searched | Should Be 1
+    $b2 = Get-RenRow (Invoke-Api $srv 'GET' '/api/rename') '名前だけの作品B'
+    @($b2.choices | ForEach-Object code) -contains 'RJ01000021' | Should Be $true
+    [void](Invoke-JobWait $srv '/api/rename/titles')
+    $a2 = Get-RenRow (Invoke-Api $srv 'GET' '/api/rename') '番号のない作品A'
+    $a2.state | Should Be 'ok'
+    $a2.newName | Should Match '^RJ01000020 架空の作品A'
+  }
+  It '番号を入れると、その作品も変えられるになる。番号でなければ 400' {
+    $b2 = Get-RenRow (Invoke-Api $srv 'GET' '/api/rename') '名前だけの作品B'
+    (Send-Http $srv 'POST' "/api/rename/$($b2.id)/code" @{ text = 'なにか' }).Status | Should Be 400
+    $r = Invoke-Api $srv 'POST' "/api/rename/$($b2.id)/code" @{ text = 'RJ01000021' }
+    (Get-RenRow $r.list '名前だけの作品B').state | Should Be 'ok'
+  }
+  It '名前を変えると変わり、元のフォルダが消えていた行だけ飛ばし、記録で戻せる' {
+    $r = Invoke-Api $srv 'GET' '/api/rename'
+    Remove-Item -LiteralPath $c -Recurse -Force
+    $ids = @($r.rows | Where-Object { $_.state -eq 'ok' } | ForEach-Object id)
+    $res = Invoke-Api $srv 'POST' '/api/rename/apply' @{ ids = $ids }
+    $res.done | Should Be 2
+    @($res.failed).Count | Should Be 1
+    Test-Path -LiteralPath $a | Should Be $false
+    @(Get-ChildItem $games -Directory | Where-Object Name -like 'RJ01000020*').Count | Should Be 1
+    $u = Invoke-Api $srv 'POST' '/api/rename/undo' @{ log = $res.log }
+    $u.done | Should Be 2
+    Test-Path -LiteralPath $a | Should Be $true
+    @((Invoke-Api $srv 'GET' '/api/rename').logs).Count | Should Be 1
+  }
+  Stop-TestServer $srv
+}
+
+Describe 'フォルダ名をそろえる API：DLsite につながらない' {
+  $data = Join-Path $TestDrive 'ren2'
+  $games = Join-Path $TestDrive 'ゲーム7'
+  foreach ($n in '作品一', '作品二', '作品三', '作品四') { $d = Join-Path $games $n; New-Item -ItemType Directory -Force $d | Out-Null; Set-Content -LiteralPath (Join-Path $d 'Game.exe') 'x' }
+  New-UpdatesData $data @($games)
+  $fake = [ordered]@{ search = [ordered]@{ '作品一' = 'fail'; '作品二' = 'fail'; '作品三' = 'fail'; '作品四' = 'fail' }; titles = [ordered]@{} }
+  [IO.File]::WriteAllText((Join-Path $data 'fake-dlsite.json'), (ConvertTo-Json -InputObject $fake -Depth 5), (New-Object Text.UTF8Encoding $false))
+  $srv = Start-TestServer $data 18745 -ExtraArgs @('-FakeDLsite')
+  It '3 回続けて失敗したら止める' {
+    [void](Invoke-JobWait $srv '/api/rename/collect')
+    $j = Invoke-JobWait $srv '/api/rename/search'
+    $j.result.gaveUp | Should Be $true
+    $j.result.searched | Should Be 3
+  }
+  Stop-TestServer $srv
+}
