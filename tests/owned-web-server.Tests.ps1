@@ -133,3 +133,124 @@ Describe '設定の API' {
 
   Stop-TestServer $srv
 }
+
+$script:Head = @("作品コード`t種類`t見つけ方`t最新`tバージョン`tパッチ/翻訳`t新着/更新`tURL`tタイトル`t印`tリスト`t手元の版`t手元と比べて" -split "`t")
+function Row([string]$code, [string]$ver, [string]$local, [string]$cmp) {
+  , @("$code`tスレッド`tコード`t★`t$ver`t`t`thttps://example.invalid/$code`tタイトル $code`t`t持っている`t$local`t$cmp" -split "`t")
+}
+function Invoke-JobWait($Server, [string]$Path, $Body = @{}) {
+  $id = (Invoke-Api $Server 'POST' $Path $Body).id
+  $until = (Get-Date).AddSeconds(60)
+  while ((Get-Date) -lt $until) {
+    $j = Invoke-Api $Server 'GET' "/api/jobs/$id"
+    if ($j.state -ne 'running') { return $j }
+    Start-Sleep -Milliseconds 200
+  }
+  throw "job が 60 秒で終わりませんでした"
+}
+function New-UpdatesData([string]$Dir, [string[]]$GameDirs) {
+  New-Item -ItemType Directory -Force $Dir | Out-Null
+  $o = [ordered]@{ Sources = @(); GameDirs = $GameDirs; Depth = 2; Threshold = 0.6; BookmarkFolder = ''; ExtensionReady = $false }
+  [IO.File]::WriteAllText((Join-Path $Dir 'owned-gui-settings.json'), (ConvertTo-Json -InputObject $o), (New-Object Text.UTF8Encoding $false))
+}
+
+Describe '更新の API' {
+  $data = Join-Path $TestDrive 'updates'
+  $games = Join-Path $TestDrive 'ゲーム'
+  New-Item -ItemType Directory -Force (Join-Path $games '架空の冒険2 v1.02 [RJ01000001]') | Out-Null
+  New-UpdatesData $data @($games, (Join-Path $TestDrive 'つながっていないドライブ'))
+  $srv = Start-TestServer $data 18735
+
+  It '結果がまだないときは hasResults が false で行なし' {
+    $u = Invoke-Api $srv 'GET' '/api/updates'
+    $u.hasResults | Should Be $false
+    @($u.rows).Count | Should Be 0
+  }
+  It 'check で持っている作品を集め、apf-return つきの URL を返す' {
+    $j = Invoke-JobWait $srv '/api/updates/check'
+    $j.state | Should Be 'done'
+    $j.result.url | Should Match ('^https://www\.anime-sharing\.com/search/#apf-owned=RJ01000001~v?1\.02&apf-return=18735\.' + $srv.Token + '$')
+    $j.result.ownedCount | Should Be 1
+  }
+  It '見つからないゲームフォルダがあっても続け、missingDirs に出す' {
+    $u = Invoke-Api $srv 'GET' '/api/updates'
+    @($u.missingDirs) -contains (Join-Path $TestDrive 'つながっていないドライブ') | Should Be $true
+    $u.ownedCount | Should Be 1
+  }
+  It 'AS の結果を受けると更新の行ができる（Origin が AS でも合言葉があれば受ける）' {
+    $r = Send-Http $srv 'POST' '/api/as-results' @{ head = $script:Head; rows = @(Row 'RJ01000001' 'v1.10' 'v1.02' '新しい版あり'); done = $true } -Origin 'https://www.anime-sharing.com'
+    $r.Status | Should Be 200
+    $u = Invoke-Api $srv 'GET' '/api/updates'
+    $u.hasResults | Should Be $true
+    @($u.rows).Count | Should Be 1
+    $u.rows[0].suggested | Should Be 'v1.10'
+    $u.rows[0].code | Should Be 'RJ01000001'
+  }
+  It 'AS の結果の形が違えば 400' {
+    (Send-Http $srv 'POST' '/api/as-results' @{ head = @('作品コード'); rows = @() }).Status | Should Be 400
+  }
+  It '版を直す前に、新しい名前が見られる' {
+    $p = Invoke-Api $srv 'POST' '/api/updates/preview' @{ code = 'RJ01000001'; version = '1.10' }
+    $p.oldName | Should Be '架空の冒険2 v1.02 [RJ01000001]'
+    $p.newName | Should Be '架空の冒険2 v1.10 [RJ01000001]'
+  }
+  It '読めない版の形は 400 で理由' {
+    $r = Send-Http $srv 'POST' '/api/updates/preview' @{ code = 'RJ01000001'; version = '最新' }
+    $r.Status | Should Be 400
+    $r.Body.error | Should Match '数字と'
+  }
+  It '版を直すと名前が変わり、行は直したになり、戻すと元に戻る' {
+    $r = Invoke-Api $srv 'POST' '/api/updates/rename' @{ code = 'RJ01000001'; version = 'v1.10' }
+    Test-Path -LiteralPath (Join-Path $games '架空の冒険2 v1.10 [RJ01000001]') | Should Be $true
+    $r.row.fixed | Should Be $true
+    $u = Invoke-Api $srv 'POST' '/api/updates/undo' @{ log = $r.log }
+    $u.done | Should Be 1
+    Test-Path -LiteralPath (Join-Path $games '架空の冒険2 v1.02 [RJ01000001]') | Should Be $true
+    (Invoke-Api $srv 'GET' '/api/updates').rows[0].fixed | Should Be $false
+  }
+  It '同じ名前がもうあれば変えずに理由を返す' {
+    $dup = Join-Path $games '架空の冒険2 v1.10 [RJ01000001]'
+    New-Item -ItemType Directory $dup | Out-Null
+    $r = Send-Http $srv 'POST' '/api/updates/rename' @{ code = 'RJ01000001'; version = 'v1.10' }
+    $r.Status | Should Be 400
+    $r.Body.error | Should Be '同じ名前のものがもうあります'
+    Test-Path -LiteralPath (Join-Path $games '架空の冒険2 v1.02 [RJ01000001]') | Should Be $true
+    Remove-Item -LiteralPath $dup
+  }
+  It '記録の置き場の外の記録では戻さない' {
+    (Send-Http $srv 'POST' '/api/updates/undo' @{ log = 'C:\Windows\win.ini' }).Status | Should Be 400
+  }
+  It 'TSV の中身を読み込める' {
+    $text = (@(($script:Head -join "`t"), ((Row 'RJ01000001' 'v2.0' 'v1.02' '新しい版あり') -join "`t")) -join "`r`n")
+    (Invoke-Api $srv 'POST' '/api/updates/import' @{ text = $text }).count | Should Be 1
+    (Invoke-Api $srv 'GET' '/api/updates').rows[0].latest | Should Be 'v2.0'
+  }
+  It 'ゲームフォルダの外は開かない' {
+    (Send-Http $srv 'POST' '/api/open-folder' @{ path = 'C:\Windows' }).Status | Should Be 400
+  }
+
+  It '起動し直したあとに届いた結果でも、残した持っている作品で行を作る' {
+    Stop-TestServer $srv
+    $srv2 = Start-TestServer $data 18735
+    try {
+      [void](Invoke-Api $srv2 'POST' '/api/as-results' @{ head = $script:Head; rows = @(Row 'RJ01000001' 'v1.20' 'v1.02' '新しい版あり'); done = $true })
+      $u = Invoke-Api $srv2 'GET' '/api/updates'
+      @($u.rows).Count | Should Be 1
+      $u.rows[0].suggested | Should Be 'v1.20'
+      # 前の起動の合言葉では受けない
+      (Send-Http $srv2 'POST' '/api/as-results' @{ head = $script:Head; rows = @() } -Token $srv.Token).Status | Should Be 403
+    } finally { Stop-TestServer $srv2 }
+  }
+}
+
+Describe '更新の API：ゲームフォルダが全部見つからない' {
+  $data = Join-Path $TestDrive 'nodrive'
+  New-UpdatesData $data @((Join-Path $TestDrive 'ない1'), (Join-Path $TestDrive 'ない2'))
+  $srv = Start-TestServer $data 18736
+  It 'check は failed で理由' {
+    $j = Invoke-JobWait $srv '/api/updates/check'
+    $j.state | Should Be 'failed'
+    $j.error | Should Not BeNullOrEmpty
+  }
+  Stop-TestServer $srv
+}

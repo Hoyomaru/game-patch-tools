@@ -75,6 +75,7 @@ $JobHost = New-JobHost $CoreScripts
 # パスの {name} は $Req.Params.name で受け取れる
 
 $script:Routes = New-Object System.Collections.Generic.List[object]
+$script:JobFinishers = @{}   # 処理の種類 → 終わったあとにサーバー側で 1 回だけ呼ぶもの（param($Result) を受け、新しい Result を返す）
 function Register-Route([string]$Method, [string]$Path, [scriptblock]$Handler) {
   $re = '^' + ([regex]::Escape($Path) -replace '\\\{(\w+)}', '(?<$1>[^/]+)') + '$'
   $script:Routes.Add([pscustomobject]@{ Method = $Method; Regex = $re; Handler = $Handler })
@@ -97,6 +98,12 @@ Register-Route 'GET' '/api/jobs/{id}' {
   param($Req)
   $j = Get-OwnedJob $JobHost $Req.Params.id
   if (-not $j) { return (New-HttpResult 404 @{ error = 'その処理はありません' }) }
+  # 終わった処理の後始末（状態ファイルへの保存など）は、ファイルを取り合わないようサーバー側で 1 回だけ行う
+  if ($j.State -eq 'done' -and -not $j.Finished -and $script:JobFinishers[$j.Kind]) {
+    $j.Finished = $true
+    try { $j.Result = & $script:JobFinishers[$j.Kind] $j.Result }
+    catch { $j.Error = $_.Exception.Message; $j.State = 'failed'; $j.Result = $null }
+  }
   ConvertTo-JobDto $j
 }
 Register-Route 'POST' '/api/jobs/{id}/cancel' {

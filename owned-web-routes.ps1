@@ -104,3 +104,158 @@ Register-Route 'POST' '/api/pick-file' {
   $d.Filter = 'すべてのファイル|*.*'
   try { @{ path = $(if (Show-PickDialog $d) { $d.FileName } else { $null }) } } finally { $d.Dispose() }
 }
+
+# ---------- 更新（持っている作品の新しい版） ----------
+# 状態は as-results.json（Read-WebState / Save-WebState）。行は持っている作品（Owned）と AS の結果から毎回作る
+
+function Get-UpdateDtos($State) {
+  if (-not $State.ReceivedAt -or -not @($State.Owned).Count) { return @() }
+  $info = ConvertFrom-ASRows $State.Head $State.Rows
+  @(Get-UpdateRows $State.Owned $info | ForEach-Object { ConvertTo-UpdateDto $_ })
+}
+
+Register-Route 'GET' '/api/updates' {
+  param($Req)
+  $st = Read-WebState $StatePath
+  [ordered]@{
+    receivedAt = $st.ReceivedAt; ownedAt = $st.OwnedAt; ownedCount = @($st.Owned).Count
+    missingDirs = @($st.MissingDirs); hasResults = [bool]$st.ReceivedAt; rows = @(Get-UpdateDtos $st)
+  }
+}
+
+# 持っている作品を集める（裏の処理）。結果は終わったあとサーバー側で保存し、AS Patch Finder に渡す URL にする
+$script:OwnedJobBody = {
+  param($Job, $A)
+  $Job.Message = 'ゲームフォルダを調べています…'
+  $missing = @($A.GameDirs | Where-Object { -not (Test-Path -LiteralPath $_) })
+  $cands = Get-GameCandidates $A.GameDirs $A.Depth
+  if ($Job.CancelRequested) { throw 'cancelled' }
+  $Job.Message = '持っている作品を集めています…'
+  $links = Read-OwnedLinks $A.LinksPath
+  $owned = @(Get-OwnedWorks $A.Sources $A.Folder $A.BackupDir $cands $A.Threshold $links)
+  @{
+    Owned = @($owned | ForEach-Object { [pscustomobject]@{ Code = [string]$_.Code; Path = [string]$_.Path; Name = [string]$_.Name; Version = [string]$_.Version } })
+    Missing = $missing
+  }
+}
+
+Register-Route 'POST' '/api/updates/check' {
+  param($Req)
+  $s = Get-OwnedSettings
+  if (-not @($s.gameDirs).Count) { throw '設定で「ゲームフォルダ」を足してください。' }
+  $id = Start-OwnedJob $JobHost 'owned' $script:OwnedJobBody @{
+    Sources = @($s.sources); Folder = $s.bookmarkFolder; GameDirs = @($s.gameDirs); Depth = $s.depth; Threshold = $s.threshold
+    BackupDir = $BackupDir; LinksPath = $LinksPath
+  }
+  @{ id = $id }
+}
+
+$script:JobFinishers['owned'] = {
+  param($Result)
+  $owned = @($Result.Owned)
+  $st = Read-WebState $StatePath
+  $st.Owned = $owned
+  $st.OwnedAt = (Get-Date).ToString('s')
+  $st.MissingDirs = @($Result.Missing)
+  Save-WebState $StatePath $st
+  if (-not $owned.Count) { throw 'RJ番号がわかる持っている作品が見つかりませんでした。設定の気になるリストとゲームフォルダを確かめてください。' }
+  $parts = @($owned | ForEach-Object { if ($_.Version) { "$($_.Code)~$([uri]::EscapeDataString($_.Version))" } else { $_.Code } })
+  $url = 'https://www.anime-sharing.com/search/#apf-owned=' + ($parts -join ',') + "&apf-return=$Port.$Token"
+  if ($url.Length -gt 30000) { throw "作品が多すぎて渡せません（$($owned.Count) 作品）。" }
+  [ordered]@{ url = $url; ownedCount = $owned.Count; withVersion = @($owned | Where-Object Version).Count; missingDirs = @($Result.Missing) }
+}
+
+# AS の結果（見出しと行）を確かめてから保存する。戻り値は作品の数
+function Save-ASRows($Head, $Rows) {
+  $head = @($Head | ForEach-Object { [string]$_ })
+  $rows = @($Rows | ForEach-Object { , @($_ | ForEach-Object { [string]$_ }) })
+  $info = ConvertFrom-ASRows $head $rows
+  $st = Read-WebState $StatePath
+  $st.Head = $head; $st.Rows = $rows; $st.ReceivedAt = (Get-Date).ToString('s')
+  Save-WebState $StatePath $st
+  return $info.Count
+}
+
+Register-Route 'POST' '/api/as-results' {
+  param($Req)
+  if (-not $Req.Body -or -not $Req.Body.head) { throw 'AS Patch Finder の結果ではないようです。' }
+  @{ ok = $true; count = (Save-ASRows $Req.Body.head $Req.Body.rows) }
+}
+
+Register-Route 'POST' '/api/updates/import' {
+  param($Req)
+  $lines = @(([string]$Req.Body.text) -split "`r?`n" | Where-Object { $_.Trim() })
+  if (-not $lines.Count) { throw 'ファイルが空です。' }
+  $rows = @($lines | Select-Object -Skip 1 | ForEach-Object { , @($_ -split "`t") })
+  @{ ok = $true; count = (Save-ASRows ($lines[0] -split "`t") $rows) }
+}
+
+# 版を直す計画。戻り値: @{ State; Owned（持っている作品の 1 件）; Row（Invoke-VersionRename に渡す形）; OldName; NewName }
+function Get-VersionRenamePlan([string]$Code, [string]$Version) {
+  $st = Read-WebState $StatePath
+  $o = @($st.Owned | Where-Object { $_.Code -eq $Code }) | Select-Object -First 1
+  if (-not $o) { throw 'その作品が見つかりません。「AS で更新を調べる」をやり直してください。' }
+  $ver = ConvertTo-FolderVersionText $Version
+  $readable = '数字と . - _ で入れてください（1.10 / v1.10 / 2023-11-13 など）。'
+  if (-not $ver) { throw "版を入れてください。$readable" }
+  $isArchive = [bool](Test-Path -LiteralPath $o.Path -PathType Leaf)
+  $ext = if ($isArchive) { [IO.Path]::GetExtension($o.Path) } else { '' }
+  $oldName = Split-Path -Leaf $o.Path
+  $newName = New-VersionedName $o.Name $ver $ext
+  if ($newName -ceq $oldName) { throw 'フォルダ名は変わりません（もうその版になっています）。' }
+  if (-not (Test-VersionReadBack $newName $ver $ext)) { throw "「$ver」はフォルダ名の版として読めない形です。$readable" }
+  $row = [pscustomobject]@{ Code = $o.Code; Path = $o.Path; Name = $o.Name; IsArchive = $isArchive; Extension = $ext }
+  [pscustomobject]@{ State = $st; Owned = $o; Row = $row; OldName = $oldName; NewName = $newName }
+}
+
+# 持っている作品の 1 件の場所を変える（名前を変えた・戻したあと）
+function Set-OwnedPath($Owned, [string]$NewPath) {
+  $leaf = Split-Path -Leaf $NewPath
+  $isArchive = [bool](Test-Path -LiteralPath $NewPath -PathType Leaf)
+  $Owned.Path = $NewPath
+  $Owned.Name = $(if ($isArchive) { [IO.Path]::GetFileNameWithoutExtension($leaf) } else { $leaf })
+  $Owned.Version = [string](Get-FolderVersion $Owned.Name)
+}
+
+Register-Route 'POST' '/api/updates/preview' {
+  param($Req)
+  $p = Get-VersionRenamePlan ([string]$Req.Body.code) ([string]$Req.Body.version)
+  @{ oldName = $p.OldName; newName = $p.NewName }
+}
+
+Register-Route 'POST' '/api/updates/rename' {
+  param($Req)
+  $p = Get-VersionRenamePlan ([string]$Req.Body.code) ([string]$Req.Body.version)
+  $links = Read-OwnedLinks $LinksPath
+  $r = Invoke-VersionRename $p.Row $p.NewName $RenameLogDir $links $LinksPath
+  if (-not $r.Done) { throw $r.Reason }
+  Set-OwnedPath $p.Owned $r.NewPath
+  Save-WebState $StatePath $p.State
+  $row = @(Get-UpdateDtos $p.State | Where-Object { $_.code -eq $p.Owned.Code }) | Select-Object -First 1
+  @{ row = $row; log = $r.Log; newName = $p.NewName }
+}
+
+Register-Route 'POST' '/api/updates/undo' {
+  param($Req)
+  $log = [string]$Req.Body.log
+  if (-not (Test-PathUnderDirs $log @($RenameLogDir)) -or -not (Test-Path -LiteralPath $log -PathType Leaf)) { throw 'その記録は戻せません。' }
+  $entries = @((Get-Content -LiteralPath $log -Raw -Encoding UTF8 | ConvertFrom-Json).entries)
+  $links = Read-OwnedLinks $LinksPath
+  $r = Undo-FolderRename $log $links $LinksPath
+  $st = Read-WebState $StatePath
+  foreach ($e in $entries) {
+    if (-not (Test-Path -LiteralPath $e.old) -or (Test-Path -LiteralPath $e.new)) { continue }
+    foreach ($o in @($st.Owned | Where-Object { $_.Path -eq $e.new })) { Set-OwnedPath $o ([string]$e.old) }
+  }
+  Save-WebState $StatePath $st
+  @{ done = $r.Done; skipped = @($r.Skipped | ForEach-Object { [ordered]@{ name = $_.Name; reason = $_.Reason } }) }
+}
+
+Register-Route 'POST' '/api/open-folder' {
+  param($Req)
+  $path = [string]$Req.Body.path
+  if (-not (Test-PathUnderDirs $path @((Get-OwnedSettings).gameDirs))) { throw 'ゲームフォルダの中のものだけ開けます。' }
+  if (-not (Test-Path -LiteralPath $path)) { throw "見つかりません: $path" }
+  if (Test-Path -LiteralPath $path -PathType Leaf) { Start-Process explorer.exe "/select,`"$path`"" } else { Start-Process explorer.exe "`"$path`"" }
+  @{ ok = $true }
+}
