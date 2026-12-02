@@ -6,12 +6,12 @@ $root = Split-Path -Parent $PSScriptRoot
 $script:RestoreScript = Join-Path $root 'owned-restore.ps1'
 
 # 別プロセスを最後まで動かし、状態ファイルの中身を返す
-function Invoke-Restore([string]$Dir, [string]$Source, [string]$WaitProcess = '', [int]$TimeoutSeconds = 20) {
+function Invoke-Restore([string]$Dir, [string]$Source, [string]$WaitProcess = '', [int]$TimeoutSeconds = 20, [string[]]$Extra = @()) {
   $status = Join-Path $Dir 'restore-status.json'
-  $p = Start-Process powershell.exe -PassThru -Wait -WindowStyle Hidden -ArgumentList @(
+  $p = Start-Process powershell.exe -PassThru -Wait -WindowStyle Hidden -ArgumentList (@(
     '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script:RestoreScript`"",
     '-Source', "`"$Source`"", '-Target', "`"$(Join-Path $Dir 'Bookmarks')`"", '-BackupDir', "`"$(Join-Path $Dir 'bk')`"",
-    '-StatusPath', "`"$status`"", '-WaitProcess', "`"$WaitProcess`"", '-TimeoutSeconds', $TimeoutSeconds, '-NoUI')
+    '-StatusPath', "`"$status`"", '-WaitProcess', "`"$WaitProcess`"", '-TimeoutSeconds', $TimeoutSeconds, '-NoUI') + $Extra)
   if (-not (Test-Path -LiteralPath $status)) { return $null }
   Get-Content -LiteralPath $status -Raw -Encoding UTF8 | ConvertFrom-Json
 }
@@ -56,6 +56,22 @@ Describe 'Edge のブックマークを戻す別プロセス' {
     $s = Invoke-Restore $t.Dir (Join-Path $t.Dir 'bk\ない')
     $s.state | Should Be 'failed'
     $s.message | Should Match 'バックアップ'
+    (Get-Content -LiteralPath $t.Target -Encoding UTF8) | Should Be '今の中身'
+  }
+  It '窓のないプロセスが裏で動き続けるなら、聞いて（はい）終わらせてから戻す' {
+    $t = New-RestoreDir 'r5'
+    $ping = Start-Process ping.exe -PassThru -WindowStyle Hidden -ArgumentList '-n', '60', '127.0.0.1'
+    try { $s = Invoke-Restore $t.Dir $t.Source 'PING' 30 @('-EndBackgroundAfterSeconds', '1', '-YesToEndBackground') }
+    finally { Stop-Process -Id $ping.Id -ErrorAction SilentlyContinue }
+    $s.state | Should Be 'done'
+    $ping.HasExited | Should Be $true
+    (Get-Content -LiteralPath $t.Target -Encoding UTF8) | Should Be '戻す中身'
+  }
+  It '起動する前に「やめる」が押されていたら（状態が cancelled）、何もしない' {
+    $t = New-RestoreDir 'r6'
+    [IO.File]::WriteAllText((Join-Path $t.Dir 'restore-status.json'), '{"state":"cancelled","pid":0}', (New-Object Text.UTF8Encoding $false))
+    $s = Invoke-Restore $t.Dir $t.Source
+    $s.state | Should Be 'cancelled'
     (Get-Content -LiteralPath $t.Target -Encoding UTF8) | Should Be '今の中身'
   }
 }

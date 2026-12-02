@@ -514,8 +514,11 @@ $RestoreTimeoutSeconds = 600
 function Get-RestoreHelperProcess($St) {
   if (-not $St -or $St.state -ne 'waiting' -or -not $St.pid) { return $null }
   $p = Get-Process -Id ([int]$St.pid) -ErrorAction SilentlyContinue
-  if ($p -and $p.ProcessName -eq 'powershell') { return $p }
-  return $null
+  if (-not $p -or $p.ProcessName -ne 'powershell') { return $null }
+  # 再起動のあとなどで pid が別の PowerShell（このサーバーかもしれない）に使い回されていたら、別プロセスではない。
+  # 別プロセスは起動してから waiting を書くので、起動した時刻は状態の時刻より前になる
+  try { if ($p.StartTime -gt ([datetime]$St.at).AddSeconds(5)) { return $null } } catch { return $null }
+  return $p
 }
 
 function Read-RestoreStatus {
@@ -568,10 +571,15 @@ Register-Route 'POST' '/api/backups/restore' {
     Write-TextFileSafely $RestoreStatusPath (ConvertTo-Json -Compress -InputObject ([ordered]@{ state = 'starting'; pid = 0; source = $name; target = $target; before = ''; at = (Get-Date).ToString('s'); message = '' }))
     $wait = if ($SkipBrowserCheck) { '""' } else { 'msedge' }
     # 画面を開かないテストのときは、知らせの窓も出さない
+    try {
     Start-Process powershell.exe -WindowStyle Hidden -ArgumentList (@(
       '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "`"$(Join-Path $PSScriptRoot 'owned-restore.ps1')`"",
       '-Source', "`"$src`"", '-Target', "`"$target`"", '-BackupDir', "`"$BackupDir`"", '-StatusPath', "`"$RestoreStatusPath`"",
       '-WaitProcess', $wait, '-TimeoutSeconds', $RestoreTimeoutSeconds) + $(if ($NoBrowser) { @('-NoUI') } else { @() })) | Out-Null
+    } catch {
+      Write-TextFileSafely $RestoreStatusPath (ConvertTo-Json -Compress -InputObject ([ordered]@{ state = 'failed'; pid = 0; source = $name; target = $target; before = ''; at = (Get-Date).ToString('s'); message = $_.Exception.Message }))
+      throw "戻す処理を始められませんでした（$($_.Exception.Message)）。"
+    }
     return [ordered]@{ kind = 'edgeWaiting'; file = $target; timeoutMinutes = [int]($RestoreTimeoutSeconds / 60) }
   }
   $running = if ($SkipBrowserCheck) { @() } else { @(Get-RunningBrowser $target) }
@@ -584,6 +592,14 @@ Register-Route 'POST' '/api/backups/restore' {
 Register-Route 'POST' '/api/backups/restore-cancel' {
   param($Req)
   $st = Read-RestoreStatus
+  # 起動した直後なら、別プロセスが waiting を書くのを少し待つ。書かなければ cancelled にしておく（別プロセスは起動したとき見て、何もせず終わる）
+  $until = (Get-Date).AddSeconds(5)
+  while ((Test-RestoreStarting $st) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 200; $st = Read-RestoreStatus }
+  if (Test-RestoreStarting $st) {
+    $st.state = 'cancelled'; $st.at = (Get-Date).ToString('s'); $st.message = 'やめたので、戻していません。'
+    Write-TextFileSafely $RestoreStatusPath (ConvertTo-Json -Compress -InputObject $st)
+    return @{ ok = $true }
+  }
   $p = Get-RestoreHelperProcess $st
   if ($p) {
     Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue

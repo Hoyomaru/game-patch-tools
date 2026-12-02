@@ -71,7 +71,7 @@ export function mountBookmarks(root) {
       `バックアップ：${b.name}（${whenText(b.at)}）`,
       `戻し先：${bookmarkFileLabel(file)}`,
       isEdge(file)
-        ? 'Edge のブックマークは、Edge を全部閉じたときに戻します（この画面も Edge なので、いっしょに閉じます）。今のブックマークも念のためバックアップしてから戻します。'
+        ? 'Edge のブックマークは、Edge を全部閉じたときに戻します（この画面も Edge なので、いっしょに閉じます）。窓を全部閉じても Edge が裏で動き続けるときは、終わらせてよいか聞きます。今のブックマークも念のためバックアップしてから戻します。'
         : '今のブックマークも念のためバックアップしてから戻します。ブラウザは終了しておいてください。',
     ], [['戻す', true, true], ['やめる', false]]);
     opBox.replaceChildren();
@@ -81,7 +81,7 @@ export function mountBookmarks(root) {
       if (r.kind === 'browserRunning') banner(`ブラウザ（${r.browsers.join(' / ')}）が起動中なので戻していません。終了してから、もう一度押してください。`, 'warn', { key: 'bulk' });
       else if (r.kind === 'edgeWaiting') banner([
         'Edge を全部閉じると、ブックマークを戻します（この画面も閉じてください）。',
-        'タスクトレイに Edge のアイコンが残っているときは、そこからも終了してください。',
+        '窓を全部閉じても Edge が裏で動き続けるとき（スタートアップ ブーストなど）は、少しして「裏の Edge を終わらせて戻しますか？」と聞きます。',
         `${r.timeoutMinutes} 分たっても Edge が終わらなければ、戻さずにやめます。戻し終わると知らせが出ます。`,
       ].join('\n'), 'info', { key: 'bulk' });
       else banner(`戻しました（戻す前の分は ${r.before} に残してあります）。ブラウザを起動して確かめてください。`, 'info', { key: 'bulk' });

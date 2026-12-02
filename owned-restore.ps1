@@ -8,7 +8,9 @@ param(
   [Parameter(Mandatory)][string]$StatusPath,
   [string]$WaitProcess = 'msedge',            # このプロセスが全部終わるのを待つ（'' なら待たない）
   [int]$TimeoutSeconds = 600,
-  [switch]$NoUI                               # 知らせの窓を出さない（テスト用）
+  [int]$EndBackgroundAfterSeconds = 20,       # 窓のない Edge がこの秒数残っていたら、終わらせてよいか聞く
+  [switch]$NoUI,                              # 知らせの窓を出さない（テスト用）
+  [switch]$YesToEndBackground                 # -NoUI のとき、終わらせてよいかに「はい」と答える（テスト用）
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'owned-core.ps1')
@@ -18,21 +20,59 @@ function Write-Status([string]$State, [string]$Message = '', [string]$Before = '
   Write-TextFileSafely $StatusPath (ConvertTo-Json -InputObject $o -Compress)
 }
 
-function Show-Note([string]$Text, [string]$Icon) {
-  if ($NoUI) { return }
+# 窓なしのプロセスから出すので、ほかの窓の後ろに隠れないよう、いちばん前の見えない窓を親にする
+function Show-Box([string]$Text, [string]$Buttons, [string]$Icon) {
   Add-Type -AssemblyName System.Windows.Forms
-  [void][System.Windows.Forms.MessageBox]::Show($Text, '所持チェック', 'OK', $Icon)
+  $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false; Opacity = 0; StartPosition = 'CenterScreen' }
+  $owner.Show(); $owner.Activate()
+  try { [System.Windows.Forms.MessageBox]::Show($owner, $Text, '所持チェック', $Buttons, $Icon) } finally { $owner.Close() }
 }
 
-function Test-Waiting {
-  $WaitProcess -and @(Get-Process -Name $WaitProcess -ErrorAction SilentlyContinue).Count
+function Show-Note([string]$Text, [string]$Icon) {
+  if ($NoUI) { return }
+  [void](Show-Box $Text 'OK' $Icon)
 }
+
+# 待つプロセス（この Windows のサインインの分だけ。ほかのユーザーの Edge は見ない）
+$MySession = (Get-Process -Id $PID).SessionId
+function Get-WaitingProcess {
+  if (-not $WaitProcess) { return @() }
+  @(Get-Process -Name $WaitProcess -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $MySession })
+}
+function Test-Waiting { [bool](Get-WaitingProcess).Count }
+
+# 画面のサーバーが「やめる」で cancelled にしていたら真
+function Test-Cancelled {
+  try { (Get-Content -LiteralPath $StatusPath -Raw -Encoding UTF8 | ConvertFrom-Json).state -eq 'cancelled' } catch { $false }
+}
+
+# 窓が全部閉じているのに裏で動き続けている Edge（スタートアップ ブーストなど）を、聞いてから終わらせる。終わらせたら真
+function Stop-BackgroundIfAllowed {
+  $procs = @(Get-WaitingProcess)
+  if (-not $procs.Count -or @($procs | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }).Count) { return $false }
+  $yes = if ($NoUI) { [bool]$YesToEndBackground } else {
+    (Show-Box "Edge の窓は全部閉じましたが、Edge が裏で動き続けています（スタートアップ ブーストや、閉じても拡張機能を動かし続ける設定のため）。`n`n裏の Edge を終わらせて、ブックマークを戻しますか？`n（「いいえ」なら、Edge が終わるのをそのまま待ちます）" 'YesNo' 'Question') -eq 'Yes'
+  }
+  if (-not $yes) { return $false }
+  # 聞いている間に窓を開いていたら、終わらせない
+  $procs = @(Get-WaitingProcess)
+  if (@($procs | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }).Count) { return $false }
+  $procs | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 1
+  return $true
+}
+
+# 起動する前に画面で「やめる」が押されていたら、何もしない
+if (Test-Cancelled) { exit 0 }
 
 try {
   Write-Status 'waiting'
   if (-not (Test-Path -LiteralPath $Source -PathType Leaf)) { throw "戻すバックアップが見つかりません（$(Split-Path -Leaf $Source)）。" }
-  $until = (Get-Date).AddSeconds($TimeoutSeconds)
+  $start = Get-Date
+  $until = $start.AddSeconds($TimeoutSeconds)
+  $asked = $false
   while ($true) {
+    if (Test-Cancelled) { exit 0 }
     if (-not (Test-Waiting)) {
       # 閉じた直後にまた起動することがあるので、少しおいてもう一度確かめる
       if (-not $WaitProcess) { break }
@@ -44,6 +84,13 @@ try {
       Write-Status 'timeout' "$min 分たっても Edge が終わらなかったので、戻していません。"
       Show-Note "$min 分たっても Edge が終わらなかったので、ブックマークは戻していません。`n`nEdge は、窓を全部閉じても裏で動き続けることがあります（タスクトレイのアイコンや、設定の「スタートアップ ブースト」「Microsoft Edge が終了してもバックグラウンドの拡張機能とアプリの実行を続行する」）。それも終わらせてから、もう一度戻してください。" 'Warning'
       exit 0
+    }
+    if (-not $asked -and ((Get-Date) - $start).TotalSeconds -ge $EndBackgroundAfterSeconds -and @(Get-WaitingProcess).Count) {
+      # 窓のある Edge が残っているうちは聞かない（聞くのは、窓が全部閉じたあと 1 回だけ）
+      if (-not @(Get-WaitingProcess | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }).Count) {
+        $asked = $true
+        if (Stop-BackgroundIfAllowed) { continue }
+      }
     }
     Start-Sleep -Seconds 1
   }

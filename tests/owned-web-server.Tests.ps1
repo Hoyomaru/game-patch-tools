@@ -772,6 +772,22 @@ Describe 'バックアップから戻す：Edge（別プロセスで待って戻
     (Invoke-Api $srv 'GET' '/api/backups').restore.state | Should Be 'cancelled'
     [IO.File]::ReadAllText($edge) | Should Match 'RJ01999999'
   }
+  It '状態の pid が後から起動した別の PowerShell なら（使い回し）、待っているとみなさず、やめても止めない' {
+    $other = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60'
+    try {
+      $at = (Get-Date).AddHours(-1).ToString('s')
+      [IO.File]::WriteAllText($status, "{`"state`":`"waiting`",`"pid`":$($other.Id),`"source`":`"x`",`"target`":`"x`",`"before`":`"`",`"at`":`"$at`",`"message`":`"`"}", (New-Object Text.UTF8Encoding $false))
+      (Invoke-Api $srv 'GET' '/api/backups').restore.state | Should Be 'failed'
+      [void](Invoke-Api $srv 'POST' '/api/backups/restore-cancel')
+      Start-Sleep -Milliseconds 500
+      $other.HasExited | Should Be $false
+    } finally { Stop-Process -Id $other.Id -ErrorAction SilentlyContinue }
+  }
+  It '起動した直後（starting）に「やめる」を押しても、やめたことになる' {
+    [IO.File]::WriteAllText($status, "{`"state`":`"starting`",`"pid`":0,`"source`":`"x`",`"target`":`"x`",`"before`":`"`",`"at`":`"$((Get-Date).ToString('s'))`",`"message`":`"`"}", (New-Object Text.UTF8Encoding $false))
+    [void](Invoke-Api $srv 'POST' '/api/backups/restore-cancel')
+    (Invoke-Api $srv 'GET' '/api/backups').restore.state | Should Be 'cancelled'
+  }
   It '別プロセスがいなくなっていたら failed と出し、次の「戻す」は受ける' {
     [IO.File]::WriteAllText($status, '{"state":"waiting","pid":999999,"source":"x","target":"x","before":"","at":"2026-01-01T00:00:00","message":""}', (New-Object Text.UTF8Encoding $false))
     $r = (Invoke-Api $srv 'GET' '/api/backups').restore
