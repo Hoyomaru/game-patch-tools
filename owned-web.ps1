@@ -5,7 +5,8 @@ param(
   [string]$DataDir = $PSScriptRoot,   # 設定・記録・バックアップの置き場（WinForms 版と同じファイルを使う）
   [int]$Port = 0,                     # 0 なら 8731〜8740 の空いているもの
   [switch]$NoBrowser,                 # 画面を開かない（テスト用）
-  [int]$IdleSeconds = 90              # 画面からの合図がこの秒数途絶えたら終わる
+  [int]$IdleSeconds = 90,             # 画面からの合図がこの秒数途絶えたら終わる
+  [switch]$SkipBrowserCheck           # ブックマークを直接書き換える前のブラウザの起動確認を飛ばす（テスト用）
 )
 $ErrorActionPreference = 'Stop'
 

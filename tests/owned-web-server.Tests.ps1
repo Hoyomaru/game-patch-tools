@@ -6,11 +6,11 @@ $root = Split-Path -Parent $PSScriptRoot
 $script:ServerScript = Join-Path $root 'owned-web.ps1'
 
 # サーバーを起動し、lock ができるまで待つ。戻り値: @{ Process; Port; Token; DataDir }
-function Start-TestServer([string]$DataDir, [int]$Port, [int]$IdleSeconds = 30) {
+function Start-TestServer([string]$DataDir, [int]$Port, [int]$IdleSeconds = 30, [string[]]$ExtraArgs = @()) {
   New-Item -ItemType Directory -Force $DataDir | Out-Null
-  $p = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList @(
+  $p = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList (@(
     '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "`"$script:ServerScript`"",
-    '-DataDir', "`"$DataDir`"", '-Port', $Port, '-NoBrowser', '-IdleSeconds', $IdleSeconds)
+    '-DataDir', "`"$DataDir`"", '-Port', $Port, '-NoBrowser', '-IdleSeconds', $IdleSeconds) + $ExtraArgs)
   $lock = Join-Path $DataDir 'owned-web.lock'
   $until = (Get-Date).AddSeconds(30)
   while ((Get-Date) -lt $until) {
@@ -376,4 +376,86 @@ Describe '照らし合わせの API' {
     [void](Invoke-Api $srv 'PUT' '/api/settings' @{ bookmarkFolder = 'ブックマーク バー / 架空の棚' })
   }
   Stop-TestServer $srv
+}
+
+Describe 'ブックマークを消す API' {
+  $games = Join-Path $TestDrive 'ゲーム4'
+  foreach ($n in '架空の冒険2 v1.02 [RJ01000001]', '架空の旅路', '夜明けの物語') { New-Item -ItemType Directory -Force (Join-Path $games $n) | Out-Null }
+
+  Context 'Edge 以外で同期がオフ（ファイルを直接書き換える）' {
+    $data = Join-Path $TestDrive 'del1'
+    $bm = Join-Path $TestDrive 'plain\Bookmarks'
+    New-TestBookmarks $bm
+    New-CheckData $data $bm @($games)
+    $srv = Start-TestServer $data 18739 -ExtraArgs @('-SkipBrowserCheck')
+    [void](Invoke-JobWait $srv '/api/check/run')
+    It '選んだ作品だけ消え、バックアップができ、「たぶん」は合っていると覚える' {
+      $r = Invoke-Api $srv 'POST' '/api/check/delete' @{ codes = @('RJ01000001', 'RJ01000007') }
+      $x = @($r.results)[0]
+      $x.kind | Should Be 'done'
+      $x.removed | Should Be 2
+      Test-Path -LiteralPath $x.backup | Should Be $true
+      $text = Get-Content -LiteralPath $bm -Raw -Encoding UTF8
+      $text | Should Not Match 'RJ01000001'
+      $text | Should Not Match 'RJ01000007'
+      $text | Should Match 'RJ01000006'
+      (Get-Content -LiteralPath (Join-Path $data 'owned-links.json') -Raw -Encoding UTF8 | ConvertFrom-Json).same.RJ01000007 | Should Be (Join-Path $games '夜明けの物語')
+    }
+    Stop-TestServer $srv
+  }
+
+  Context 'Edge 以外で同期がオン' {
+    $data = Join-Path $TestDrive 'del2'
+    $bm = Join-Path $TestDrive 'synced\Bookmarks'
+    New-TestBookmarks $bm -Synced
+    New-CheckData $data $bm @($games)
+    $srv = Start-TestServer $data 18740 -ExtraArgs @('-SkipBrowserCheck')
+    [void](Invoke-JobWait $srv '/api/check/run')
+    It '書き換えずに理由を返す' {
+      $x = @((Invoke-Api $srv 'POST' '/api/check/delete' @{ codes = @('RJ01000001') }).results)[0]
+      $x.kind | Should Be 'skipped'
+      $x.reason | Should Match '同期'
+      Get-Content -LiteralPath $bm -Raw -Encoding UTF8 | Should Match 'RJ01000001'
+    }
+    Stop-TestServer $srv
+  }
+
+  Context 'Edge（拡張機能で書き換える）' {
+    $data = Join-Path $TestDrive 'del3'
+    $bm = Join-Path $TestDrive 'Microsoft\Edge\User Data\Default\Bookmarks'
+    New-TestBookmarks $bm -Synced
+    New-CheckData $data $bm @($games)
+    $srv = Start-TestServer $data 18741 -ExtraArgs @('-SkipBrowserCheck')
+    [void](Invoke-JobWait $srv '/api/check/run')
+    It '拡張機能を入れたと答えていなければ、入れ方を返して何もしない' {
+      $x = @((Invoke-Api $srv 'POST' '/api/check/delete' @{ codes = @('RJ01000001') }).results)[0]
+      $x.kind | Should Be 'needExtension'
+      $x.extensionDir | Should Match 'edge-extension$'
+    }
+    It '入れたと答えると、Edge で開く URL ができ、書き換わらなければ changed が false' {
+      [void](Invoke-Api $srv 'PUT' '/api/settings' @{ extensionReady = $true })
+      $x = @((Invoke-Api $srv 'POST' '/api/check/delete' @{ codes = @('RJ01000001') }).results)[0]
+      $x.kind | Should Be 'edge'
+      $x.steps | Should Be 1
+      (Invoke-Api $srv 'POST' "/api/bookmark-ops/$($x.id)/open" @{ step = 0 }).url | Should Match '^https://www\.dlsite\.com/maniax/#gpt-bookmarks='
+      (Invoke-Api $srv 'POST' "/api/bookmark-ops/$($x.id)/done" @{ step = 0 }).changed | Should Be $false
+      @(Get-ChildItem (Join-Path $data 'bookmark-backups')).Count | Should Be 1
+    }
+    Stop-TestServer $srv
+  }
+
+  Context 'エクスポートしたファイルだけ' {
+    $data = Join-Path $TestDrive 'del4'
+    $txt = Join-Path $TestDrive 'export.txt'
+    [IO.File]::WriteAllText($txt, "https://www.dlsite.com/maniax/work/=/product_id/RJ01000001.html 架空の冒険2", (New-Object Text.UTF8Encoding $false))
+    New-CheckData $data $txt @($games)
+    $srv = Start-TestServer $data 18742 -ExtraArgs @('-SkipBrowserCheck')
+    It '消せないことを理由つきで知らせる' {
+      $c = Invoke-Api $srv 'GET' '/api/check'
+      $c.canDelete | Should Be $false
+      $c.deleteNote | Should Match 'エクスポート'
+      (Send-Http $srv 'POST' '/api/check/delete' @{ codes = @('RJ01000001') }).Status | Should Be 400
+    }
+    Stop-TestServer $srv
+  }
 }

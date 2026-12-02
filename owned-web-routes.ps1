@@ -61,6 +61,7 @@ Register-Route 'PUT' '/api/settings' {
   if ($b.PSObject.Properties['sources']) { Set-RawProperty $o 'Sources' @(Get-CleanList $b.sources) }
   if ($b.PSObject.Properties['gameDirs']) { Set-RawProperty $o 'GameDirs' @(Get-CleanList $b.gameDirs) }
   if ($b.PSObject.Properties['bookmarkFolder']) { Set-RawProperty $o 'BookmarkFolder' ([string]$b.bookmarkFolder) }
+  if ($b.PSObject.Properties['extensionReady']) { Set-RawProperty $o 'ExtensionReady' ([bool]$b.extensionReady) }
   Write-TextFileSafely $SettingsPath (ConvertTo-Json -InputObject $o -Depth 5)
   ConvertTo-SettingsDto $o
 }
@@ -387,4 +388,73 @@ Register-Route 'POST' '/api/check/link' {
   Save-OwnedLinks $LinksPath $links
   Invoke-RecheckNow
   Get-CheckDto
+}
+
+# ---------- ブックマークを消す ----------
+# Edge のブックマークは、同期のオン・オフにかかわらず拡張機能「所持チェック ブックマーク係」で書き換える（画面が Edge で開いているので「Edge を終了してから」ができないため）。
+# Edge 以外で同期がオンのものは書き換えない。Edge 以外で同期がオフのものは、そのブラウザが起動していなければ直接書き換える
+
+$ExtensionDir = Join-Path $PSScriptRoot 'edge-extension'
+$SyncedOtherBrowserMsg = '同期がオンの Edge 以外のブラウザ（Chrome など）のブックマークは書き換えられません（同期で元に戻されるため）。ブラウザで直接操作してください。'
+$script:BookmarkOps = @{}   # id → @{ File; Profile; Urls; Before }
+
+Register-Route 'POST' '/api/check/delete' {
+  param($Req)
+  $s = Get-OwnedSettings
+  $files = @(Get-BookmarkSources $s)
+  if (-not $files.Count) { throw '自動で消せるのは、気になるリストにブラウザ（Chrome / Edge）のブックマークを足しているときだけです（Session Buddy などのエクスポートしたファイルは消せません）。' }
+  $codes = @($Req.Body.codes | ForEach-Object { ([string]$_).Trim().ToUpperInvariant() } | Where-Object { $_ } | Select-Object -Unique)
+  if (-not $codes.Count) { throw '消す作品にチェックを入れてください。' }
+  # 「たぶん持っている」を消すのは、その候補で合っていると確かめたということなので覚える
+  $maybe = @($script:Check.Results | Where-Object { $_.Status -eq 'maybe' -and $_.MatchPath -and $codes -contains $_.Code })
+  if ($maybe.Count) {
+    $links = Read-OwnedLinks $LinksPath
+    foreach ($r in $maybe) { Set-OwnedLink $links $r.Code $r.MatchPath $true }
+    Save-OwnedLinks $LinksPath $links
+  }
+  $folder = $s.bookmarkFolder
+  $results = @(foreach ($bf in $files) {
+    $edgeProfile = Get-EdgeProfileDir $bf
+    if ($edgeProfile) {
+      if (-not $s.extensionReady) { [ordered]@{ kind = 'needExtension'; file = $bf; extensionDir = $ExtensionDir }; continue }
+      $urls = @(New-BookmarkOpUrls -Op 'delete' -Folder $folder -Codes $codes -RootIndex (Get-BookmarkRootIndex $bf $folder))
+      [void](Backup-BookmarksFile $bf $BackupDir)
+      $id = [guid]::NewGuid().ToString('N').Substring(0, 12)
+      $script:BookmarkOps[$id] = @{ File = $bf; Profile = $edgeProfile; Urls = $urls; Before = @{} }
+      [ordered]@{ kind = 'edge'; id = $id; file = $bf; folder = $folder; steps = $urls.Count }
+      continue
+    }
+    if (Test-BookmarksSynced $bf) { [ordered]@{ kind = 'skipped'; file = $bf; reason = $SyncedOtherBrowserMsg }; continue }
+    $running = if ($SkipBrowserCheck) { @() } else { @(Get-RunningBrowser $bf) }
+    if ($running.Count) { [ordered]@{ kind = 'browserRunning'; file = $bf; browsers = $running }; continue }
+    $r = Remove-BookmarksByCode $bf $codes $BackupDir -Folder $folder
+    [ordered]@{ kind = 'done'; file = $bf; removed = @($r.Removed).Count; backup = [string]$r.Backup }
+  })
+  @{ results = $results }
+}
+
+function Get-BookmarkOp([string]$Id, $Step) {
+  $op = $script:BookmarkOps[$Id]
+  if (-not $op) { throw 'その操作はもうありません。もう一度「消す」を押してください。' }
+  $i = [int]$Step
+  if ($i -lt 0 -or $i -ge $op.Urls.Count) { throw '回数が違います。' }
+  return @{ Op = $op; Index = $i }
+}
+
+Register-Route 'POST' '/api/bookmark-ops/{id}/open' {
+  param($Req)
+  $x = Get-BookmarkOp $Req.Params.id $Req.Body.step
+  # 開く前の更新日時を覚える（前の回の書き出しを、この回の分と取り違えないように）
+  $x.Op.Before[$x.Index] = (Get-Item -LiteralPath $x.Op.File).LastWriteTimeUtc
+  $url = $x.Op.Urls[$x.Index]
+  if (-not $NoBrowser) { Start-Process -FilePath 'msedge.exe' -ArgumentList "--profile-directory=`"$($x.Op.Profile)`"", $url }
+  @{ url = $url }
+}
+
+Register-Route 'POST' '/api/bookmark-ops/{id}/done' {
+  param($Req)
+  $x = Get-BookmarkOp $Req.Params.id $Req.Body.step
+  $before = $x.Op.Before[$x.Index]
+  if ($null -eq $before) { throw '先に Edge で開いてください。' }
+  @{ changed = [bool](Wait-FileChanged $x.Op.File $before 10000) }
 }
