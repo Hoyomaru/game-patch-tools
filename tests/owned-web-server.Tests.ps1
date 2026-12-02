@@ -556,3 +556,42 @@ Describe 'フォルダ名をそろえる API：DLsite につながらない' {
   }
   Stop-TestServer $srv
 }
+
+Describe '重なった作品の API' {
+  $data = Join-Path $TestDrive 'dd'
+  $games = Join-Path $TestDrive 'ゲーム8'
+  $old = Join-Path $games '架空の冒険2 v1.02 [RJ01000030]'; $new = Join-Path $games '架空の冒険2 v1.10 [RJ01000030]'
+  foreach ($d in $old, $new, (Join-Path $games '別の作品 [RJ01000031]')) { New-Item -ItemType Directory -Force $d | Out-Null; Set-Content -LiteralPath (Join-Path $d 'Game.exe') 'x' }
+  New-UpdatesData $data @($games)
+  $srv = Start-TestServer $data 18746 -ExtraArgs @('-NoRecycle')
+
+  It '同じ番号の 2 つが 1 組になり、新しい版を残す提案になる' {
+    $j = Invoke-JobWait $srv '/api/dedupe/collect'
+    $j.state | Should Be 'done'
+    $d = Invoke-Api $srv 'GET' '/api/dedupe'
+    @($d.groups).Count | Should Be 1
+    $g = $d.groups[0]
+    (@($g.items | Where-Object { $_.path -eq $old })[0]).delete | Should Be $true
+    (@($g.items | Where-Object { $_.path -eq $new })[0]).delete | Should Be $false
+  }
+  It 'code で 1 作品の組だけに絞れる' {
+    @((Invoke-Api $srv 'GET' '/api/dedupe?code=RJ01000031').groups).Count | Should Be 0
+    @((Invoke-Api $srv 'GET' '/api/dedupe?code=RJ01000030').groups).Count | Should Be 1
+  }
+  It '組の全部を選ぶと断る' {
+    $g = (Invoke-Api $srv 'GET' '/api/dedupe').groups[0]
+    (Send-Http $srv 'POST' '/api/dedupe/delete' @{ deletes = @($g.items | ForEach-Object id); hard = 'yes' }).Status | Should Be 400
+    Test-Path -LiteralPath $old | Should Be $true
+  }
+  It '古い方を消すと消え、新しい方は残る' {
+    $g = (Invoke-Api $srv 'GET' '/api/dedupe').groups[0]
+    $oid = (@($g.items | Where-Object { $_.path -eq $old })[0]).id
+    $j = Invoke-JobWait $srv '/api/dedupe/delete' @{ deletes = @($oid); hard = 'yes' }
+    $j.state | Should Be 'done'
+    $j.result.done | Should Be 1
+    Test-Path -LiteralPath $old | Should Be $false
+    Test-Path -LiteralPath $new | Should Be $true
+    @((Invoke-Api $srv 'GET' '/api/dedupe').groups).Count | Should Be 0
+  }
+  Stop-TestServer $srv
+}

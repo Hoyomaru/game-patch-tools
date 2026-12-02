@@ -243,3 +243,107 @@ Register-Route 'POST' '/api/rename/undo' {
   Clear-CheckCandidates
   $r
 }
+
+# ---------- 重なった作品 ----------
+# 組はサーバーのメモリに持つ。品の id は「組の番号-品の番号」
+
+$script:Dedupe = @{ Groups = @(); Collected = $false }
+
+$script:DedupeCollectBody = {
+  param($Job, $A)
+  if ($A.Cands) { $cands = $A.Cands }
+  else { $Job.Message = 'ゲームフォルダを調べています…'; $cands = Get-GameCandidates $A.GameDirs $A.Depth }
+  if ($Job.CancelRequested) { throw 'cancelled' }
+  $Job.Message = '重なった作品を探しています…'
+  $items = @(Remove-LinkedUnits @(Get-WorkUnits $cands $A.GameDirs) $A.GameDirs | ForEach-Object { New-DedupeItem $_.Path $_.IsArchive })
+  $groups = @(Get-DuplicateGroups $items)
+  foreach ($g in $groups) { Set-DefaultKeep $g }
+  $all = @($groups | ForEach-Object { $_.Items })
+  if ($all.Count) {
+    $Job.Message = "大きさを数えています…（$($all.Count) 件）"
+    $sizes = Get-ItemSizesMany @($all | ForEach-Object Path)
+    foreach ($it in $all) { $it.Size = [long]$sizes[$it.Path] }
+  }
+  @{ Groups = $groups }
+}
+
+Register-Route 'POST' '/api/dedupe/collect' {
+  param($Req)
+  $s = Get-OwnedSettings
+  if (-not @($s.gameDirs).Count) { throw '設定で「ゲームフォルダ」を足してください。' }
+  $key = Get-CandKey $s
+  $id = Start-OwnedJob $JobHost 'dedupe-collect' $script:DedupeCollectBody @{
+    GameDirs = @($s.gameDirs); Depth = $s.depth
+    Cands = $(if ($script:Check.Cands -and $script:Check.CandKey -eq $key) { $script:Check.Cands } else { $null })
+  }
+  @{ id = $id }
+}
+
+$script:JobFinishers['dedupe-collect'] = {
+  param($Result)
+  $script:Dedupe.Groups = @($Result.Groups | Where-Object { $_ })
+  $script:Dedupe.Collected = $true
+  [ordered]@{ groups = @($script:Dedupe.Groups).Count }
+}
+
+Register-Route 'GET' '/api/dedupe' {
+  param($Req)
+  $code = ([string]$Req.Query['code']).Trim().ToUpperInvariant()
+  $groups = @(for ($g = 0; $g -lt @($script:Dedupe.Groups).Count; $g++) {
+    $grp = $script:Dedupe.Groups[$g]
+    $items = @($grp.Items)
+    if ($code -and -not @($items | Where-Object { $_.Code -eq $code }).Count) { continue }
+    [ordered]@{
+      id = $g; key = [string]$grp.Key; how = [string]$grp.How
+      items = @(for ($i = 0; $i -lt $items.Count; $i++) {
+        $it = $items[$i]
+        [ordered]@{
+          id = "$g-$i"; name = $it.Name; path = $it.Path; version = [string]$it.Version; size = [long]$it.Size
+          canRecycle = [bool]$it.CanRecycle; delete = [bool]$it.Delete; isArchive = [bool]$it.IsArchive
+          how = $(if ($grp.How -eq 'code' -and $it.Code) { '番号が一致' } else { '作品名が一致' })
+        }
+      })
+    }
+  })
+  [ordered]@{ collected = [bool]$script:Dedupe.Collected; groups = $groups }
+}
+
+Register-Route 'POST' '/api/dedupe/delete' {
+  param($Req)
+  $ids = @($Req.Body.deletes | ForEach-Object { [string]$_ })
+  if (-not $ids.Count) { throw '消すものにチェックを入れてください。' }
+  $hardOk = [string]$Req.Body.hard -eq 'yes'
+  $touched = New-Object System.Collections.Generic.List[object]
+  for ($g = 0; $g -lt @($script:Dedupe.Groups).Count; $g++) {
+    $grp = $script:Dedupe.Groups[$g]
+    $items = @($grp.Items)
+    $sel = @(for ($i = 0; $i -lt $items.Count; $i++) { if ($ids -contains "$g-$i" -and ($hardOk -or $items[$i].CanRecycle)) { $i } })
+    if ($sel.Count -ge $items.Count) { throw "「$($grp.Key)」の組の全部が選ばれています。組の中で 1 つは残します。" }
+    for ($i = 0; $i -lt $items.Count; $i++) { $items[$i].Delete = ($sel -contains $i) }
+    if ($sel.Count) { $touched.Add($grp) }
+  }
+  if (-not $touched.Count) { throw '消すものがありません（ごみ箱が使えないものを消さないことにしたときは、ほかのものにチェックを入れてください）。' }
+  $id = Start-OwnedJob $JobHost 'dedupe-delete' {
+    param($Job, $A)
+    $Job.Message = '消しています…'
+    $remover = if ($A.NoRecycle) { { param([string]$Path, [bool]$IsArchive, [bool]$Recycle) Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop } } else { $null }
+    $links = Read-OwnedLinks $A.LinksPath
+    Invoke-DedupeDelete $A.Groups $A.LogDir $links $A.LinksPath $remover
+  } @{ Groups = $touched.ToArray(); LogDir = $RenameLogDir; LinksPath = $LinksPath; NoRecycle = [bool]$NoRecycle }
+  @{ id = $id }
+}
+
+$script:JobFinishers['dedupe-delete'] = {
+  param($Result)
+  # 消えたものを組から外し、2 つ未満になった組は外す
+  foreach ($grp in @($script:Dedupe.Groups)) {
+    $grp.Items = @(@($grp.Items) | Where-Object { Test-Path -LiteralPath $_.Path })
+    foreach ($it in @($grp.Items)) { $it.Delete = $false }
+  }
+  $script:Dedupe.Groups = @(@($script:Dedupe.Groups) | Where-Object { @($_.Items).Count -ge 2 })
+  Clear-CheckCandidates
+  [ordered]@{
+    done = [int]$Result.Done; freed = [long]$Result.Freed; log = [string]$Result.Log
+    failed = @(@($Result.Failed) | ForEach-Object { [ordered]@{ name = [string]$_.Name; reason = [string]$_.Reason } })
+  }
+}
