@@ -10,3 +10,6 @@ rename-logs/
 Bookmarks*
 *.log
 dlsite-search-cache.json
+
+# ブレインストーミングの画面の見本（作業用）
+.superpowers/
