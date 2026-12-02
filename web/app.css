@@ -197,3 +197,11 @@ label.field { display: flex; flex-direction: column; gap: 4px; }
 .editor { display: flex; flex-direction: column; gap: 8px; max-width: 640px; }
 .editor .preview { min-height: 2.6em; word-break: break-all; }
 .error-text { color: var(--error); }
+
+/* 設定の画面 */
+.path-list { list-style: none; margin: 0 0 12px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); }
+.path-list li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.path-list li:last-child { border-bottom: 0; }
+.chooser { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; padding: 12px; border-radius: var(--radius); background: var(--surface-2); }
+.chooser .label { width: 100%; }
+select.input { padding-right: 28px; }
