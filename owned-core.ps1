@@ -1,4 +1,4 @@
-﻿# owned-core.ps1 — 所持チェックの処理本体（GUI 版とコマンド版の両方から読み込まれます）
+﻿# owned-core.ps1 — 所持チェックの処理本体（画面のサーバーとコマンド版の両方から読み込まれます）
 # すべてこのPCの中だけで処理します。ネットにアクセスするのは「URL をまとめて追加」で作品名を DLsite から取るときだけです（送るのは RJ 番号だけ）。
 
 Add-Type -AssemblyName System.Web
@@ -280,10 +280,6 @@ function Set-OwnedLink($Links, [string]$Code, [string]$MatchPath, [bool]$Same) {
     if ($Links.Same[$Code] -eq $MatchPath) { $Links.Same.Remove($Code) }
     $Links.Diff[$Code] = @(@($Links.Diff[$Code]) + $MatchPath | Where-Object { $_ } | Select-Object -Unique)
   }
-}
-
-function Clear-OwnedLink($Links, [string]$Code) {
-  $Links.Same.Remove($Code); $Links.Diff.Remove($Code)
 }
 
 # ---------- 3c. 持っている作品の一覧（AS で更新を確かめる用） ----------

@@ -13,3 +13,21 @@ Describe 'リポジトリに入れるファイル' {
     $ignored -join ', ' | Should Be ''
   }
 }
+
+Describe '起動ファイル' {
+  It '所持チェック.bat は Web の画面（owned-web.ps1）を起動する' {
+    Get-Content -LiteralPath (Join-Path $root '所持チェック.bat') -Raw | Should Match 'owned-web\.ps1'
+  }
+  It 'WinForms 版（owned-gui.ps1）と、試し用の起動ファイルはもうない' {
+    Test-Path -LiteralPath (Join-Path $root 'owned-gui.ps1') | Should Be $false
+    Test-Path -LiteralPath (Join-Path $root '所持チェック（新しい画面）.bat') | Should Be $false
+  }
+  It 'もうないファイルを案内しているところがない（docs の記録は除く）' {
+    $self = Join-Path $root 'tests\owned-repo.Tests.ps1'
+    $hits = @(Get-ChildItem -LiteralPath $root -Recurse -File -Include *.ps1, *.bat, *.js, *.md, *.html, *.css, *.json |
+      Where-Object { $_.FullName -notmatch '\\(docs|\.superpowers|\.impeccable|node_modules|bookmark-backups|rename-logs)\\' -and $_.FullName -ne $self } |
+      Where-Object { (Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8) -match 'owned-gui\.ps1|新しい画面）\.bat|WinForms' } |
+      ForEach-Object { $_.FullName.Substring($root.Length + 1) })
+    $hits -join ', ' | Should Be ''
+  }
+}

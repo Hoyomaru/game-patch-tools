@@ -91,7 +91,7 @@ Describe 'サーバー：合図が途絶えたら終わる' {
 Describe '設定の API' {
   $data = Join-Path $TestDrive 'settings'
   New-Item -ItemType Directory -Force $data | Out-Null
-  # WinForms 版が書いた設定（知らない項目も入っている）
+  # 前の画面が書いた設定（知らない項目も入っている）
   [IO.File]::WriteAllText((Join-Path $data 'owned-gui-settings.json'), '{"Sources":["C:\\架空\\Bookmarks"],"GameDirs":[],"Depth":3,"Threshold":0.6,"BookmarkFolder":"お気に入りバー / DL","ExtensionReady":true,"Extra":1}', (New-Object Text.UTF8Encoding $false))
   $srv = Start-TestServer $data 18734
 

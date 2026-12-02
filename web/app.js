@@ -78,14 +78,14 @@ export async function api(method, path, body) {
   }
   const data = res.headers.get('content-type')?.includes('application/json') ? await res.json() : null;
   if (res.status === 403) {
-    banner('この画面の合言葉が古くなっています。「所持チェック（新しい画面）.bat」で起動し直してください。', 'error', { key: 'token', closable: false });
+    banner('この画面の合言葉が古くなっています。「所持チェック.bat」で起動し直してください。', 'error', { key: 'token', closable: false });
   }
   if (!res.ok) throw new ApiError(data?.error || `うまくいきませんでした（${res.status}）`, res.status);
   return data;
 }
 
 function lostServer() {
-  banner('所持チェックのサーバーと連絡が取れません（終了したか、止まっています）。「所持チェック（新しい画面）.bat」で起動し直してください。', 'error', { key: 'lost', closable: false });
+  banner('所持チェックのサーバーと連絡が取れません（終了したか、止まっています）。「所持チェック.bat」で起動し直してください。', 'error', { key: 'lost', closable: false });
 }
 
 // ---------- 進み具合（裏の処理） ----------
@@ -195,6 +195,6 @@ async function route() {
   }
 }
 
-if (!token) banner('合言葉がありません。「所持チェック（新しい画面）.bat」から開いてください。', 'error', { key: 'token', closable: false });
+if (!token) banner('合言葉がありません。「所持チェック.bat」から開いてください。', 'error', { key: 'token', closable: false });
 addEventListener('hashchange', route);
 route();

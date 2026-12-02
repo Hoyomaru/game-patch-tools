@@ -1,3 +1,3 @@
 @echo off
-rem Shoji check GUI launcher
-start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "%~dp0owned-gui.ps1"
+rem Shoji check launcher (opens the web UI in an Edge app window)
+start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "%~dp0owned-web.ps1"

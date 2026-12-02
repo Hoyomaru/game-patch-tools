@@ -1,5 +1,5 @@
 // 「設定」の画面：気になるリスト・ブックマークのフォルダ・ゲームフォルダ・見る深さ・判定の厳しさ
-// 変えたらすぐ保存する（WinForms 版と同じ owned-gui-settings.json）
+// 変えたらすぐ保存する（owned-gui-settings.json）
 import { el, api, toast } from '../app.js';
 
 export function mountSettings(root) {
@@ -132,7 +132,7 @@ export function mountSettings(root) {
   function render() {
     if (!alive || !s) return;
     root.replaceChildren(
-      el('div', { class: 'page-head' }, el('h1', {}, '設定'), el('span', { class: 'meta' }, '変えるとすぐ保存します。WinForms 版の所持チェックと同じ設定です。')),
+      el('div', { class: 'page-head' }, el('h1', {}, '設定'), el('span', { class: 'meta' }, '変えるとすぐ保存します。')),
       sourcesCard(), folderCard(), gameDirsCard(), judgeCard());
   }
 

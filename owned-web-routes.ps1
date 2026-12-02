@@ -1,10 +1,10 @@
 ﻿# owned-web-routes.ps1 — 所持チェック（Web の画面）の道順のうち、設定と更新。owned-web.ps1 から読み込まれます。
 # owned-web.ps1 の Register-Route・New-HttpResult・$JobHost・$SettingsPath などを使います。
 
-# ---------- 設定（owned-gui-settings.json。WinForms 版と共用） ----------
+# ---------- 設定（owned-gui-settings.json。前の画面のときからの名前のまま） ----------
 
-$script:DepthRange = @(1, 6)          # WinForms 版の「見る深さ」と同じ範囲
-$script:ThresholdRange = @(0.3, 0.95) # WinForms 版の「判定の厳しさ」と同じ範囲
+$script:DepthRange = @(1, 6)          # 「見る深さ」の範囲
+$script:ThresholdRange = @(0.3, 0.95) # 「判定の厳しさ」の範囲
 
 # ファイルの中身（知らない項目も残すため、読んだままの形）。ないときは初回の形（見つかったブラウザのブックマークを 1 つ）
 function Read-OwnedSettingsRaw {

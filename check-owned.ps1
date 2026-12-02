@@ -1,5 +1,5 @@
 ﻿<#
-  check-owned.ps1  —  所持チェックのコマンド版（普段は GUI 版「所持チェック.bat」を使ってください）
+  check-owned.ps1  —  所持チェックのコマンド版（普段は「所持チェック.bat」の画面を使ってください）
 
   気になるリストとゲームフォルダを照らし合わせて「もう持っているか」を判定します。
   すべてこのPCの中だけで処理します。コマンド版はネットにアクセスしません。
@@ -80,7 +80,7 @@ if ($codes.Count -eq 0) { Write-Host '消すブックマークはありません
 
 foreach ($bf in $bmFiles) {
   if (-not $DryRun -and (Test-BookmarksSynced $bf)) {
-    Write-Warning "$bf は同期がオンなので消しません（ファイルを書き換えても同期で戻されます）。所持チェックの画面（owned-gui）から、拡張機能で消してください。"
+    Write-Warning "$bf は同期がオンなので消しません（ファイルを書き換えても同期で戻されます）。所持チェックの画面（所持チェック.bat）の照らし合わせから、拡張機能で消してください。"
     continue
   }
   if (-not $SkipBrowserCheck) {

@@ -102,7 +102,7 @@ test('ブックマークのファイルの呼び名', async () => {
   assert.equal(f.bookmarkFileLabel('D:\\架空\\export\\Bookmarks'), 'D:\\架空\\export\\Bookmarks');
 });
 
-test('大きさの表示（WinForms 版の Format-Bytes と同じ形）', async () => {
+test('大きさの表示（1024 で割り、KB・MB・GB）', async () => {
   const f = await load();
   assert.equal(f.sizeText(-1), '?');
   assert.equal(f.sizeText(1536), '2 KB');
