@@ -294,3 +294,86 @@ Describe 'レビューで見つかったこと' {
   }
   Stop-TestServer $srv
 }
+
+# 架空の Bookmarks（フォルダ「ブックマーク バー / 架空の棚」に DLsite の作品 4 つ）
+function New-TestBookmarks([string]$Path, [switch]$Synced) {
+  New-Item -ItemType Directory -Force (Split-Path -Parent $Path) | Out-Null
+  $u = { param($code, $name) [ordered]@{ type = 'url'; name = "$name | DLsite"; url = "https://www.dlsite.com/maniax/work/=/product_id/$code.html" } }
+  $o = [ordered]@{
+    roots = [ordered]@{
+      bookmark_bar = [ordered]@{ name = 'ブックマーク バー'; type = 'folder'; children = @(
+        [ordered]@{ name = '架空の棚'; type = 'folder'; children = @(
+          (& $u 'RJ01000001' '架空の冒険2'), (& $u 'RJ01000006' '架空の旅路'), (& $u 'RJ01000007' '夜明けの物語 外伝の章'), (& $u 'RJ01000009' 'どこにもない作品')) }) }
+      other = [ordered]@{ name = 'その他のブックマーク'; type = 'folder'; children = @() }
+    }
+    version = 1
+  }
+  if ($Synced) { $o['sync_metadata'] = 'abc' }
+  [IO.File]::WriteAllText($Path, (ConvertTo-Json -InputObject $o -Depth 20), (New-Object Text.UTF8Encoding $false))
+}
+function New-CheckData([string]$Dir, [string]$Bookmarks, [string[]]$GameDirs, [bool]$ExtensionReady = $false) {
+  New-Item -ItemType Directory -Force $Dir | Out-Null
+  $o = [ordered]@{ Sources = @($Bookmarks); GameDirs = $GameDirs; Depth = 2; Threshold = 0.6; BookmarkFolder = 'ブックマーク バー / 架空の棚'; ExtensionReady = $ExtensionReady }
+  [IO.File]::WriteAllText((Join-Path $Dir 'owned-gui-settings.json'), (ConvertTo-Json -InputObject $o), (New-Object Text.UTF8Encoding $false))
+}
+function Get-Row($Check, [string]$Code) { @($Check.rows | Where-Object { $_.code -eq $Code })[0] }
+
+Describe '照らし合わせの API' {
+  $data = Join-Path $TestDrive 'check'
+  $games = Join-Path $TestDrive 'ゲーム3'
+  foreach ($n in '架空の冒険2 v1.02 [RJ01000001]', '架空の旅路', '夜明けの物語') { New-Item -ItemType Directory -Force (Join-Path $games $n) | Out-Null }
+  $bm = Join-Path $TestDrive 'export\Bookmarks'
+  New-TestBookmarks $bm
+  New-CheckData $data $bm @($games)
+  $srv = Start-TestServer $data 18738
+
+  It 'まだ照らし合わせていなければ ran が false' { (Invoke-Api $srv 'GET' '/api/check').ran | Should Be $false }
+  It '照らし合わせると、持っている・たぶん・持っていないに分かれる' {
+    $j = Invoke-JobWait $srv '/api/check/run'
+    $j.state | Should Be 'done'
+    $j.result.wishCount | Should Be 4
+    $c = Invoke-Api $srv 'GET' '/api/check'
+    $c.ran | Should Be $true
+    (Get-Row $c 'RJ01000001').status | Should Be 'owned'
+    (Get-Row $c 'RJ01000006').status | Should Be 'owned'
+    (Get-Row $c 'RJ01000007').status | Should Be 'maybe'
+    (Get-Row $c 'RJ01000009').status | Should Be 'notowned'
+    (Get-Row $c 'RJ01000001').defaultDelete | Should Be $true
+    (Get-Row $c 'RJ01000007').defaultDelete | Should Be $false
+    (Get-Row $c 'RJ01000007').matchPath | Should Be (Join-Path $games '夜明けの物語')
+    $c.canDelete | Should Be $true
+  }
+  It '前回の候補でも同じ結果' {
+    [void](Invoke-JobWait $srv '/api/check/run' @{ reuse = $true })
+    (Get-Row (Invoke-Api $srv 'GET' '/api/check') 'RJ01000007').status | Should Be 'maybe'
+  }
+  It '「この候補で合っている」と覚えると、持っている（確かめた）になる' {
+    $c = Invoke-Api $srv 'POST' '/api/check/link' @{ code = 'RJ01000007'; same = $true }
+    (Get-Row $c 'RJ01000007').status | Should Be 'owned'
+    (Get-Row $c 'RJ01000007').confirmed | Should Be $true
+    $links = Get-Content -LiteralPath (Join-Path $data 'owned-links.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $links.same.RJ01000007 | Should Be (Join-Path $games '夜明けの物語')
+  }
+  It '「別の作品」と覚えると、その候補を使わない' {
+    $c = Invoke-Api $srv 'POST' '/api/check/link' @{ code = 'RJ01000007'; same = $false }
+    (Get-Row $c 'RJ01000007').status | Should Be 'notowned'
+  }
+  It '更新の画面で版を直したら、前回の候補を捨てて新しい名前で照らし合わせる' {
+    [void](Invoke-JobWait $srv '/api/updates/check')
+    [void](Invoke-Api $srv 'POST' '/api/as-results' @{ head = $script:Head; rows = @(Row 'RJ01000001' 'v1.10' 'v1.02' '新しい版あり'); done = $true })
+    [void](Invoke-Api $srv 'POST' '/api/updates/rename' @{ code = 'RJ01000001'; version = 'v1.10' })
+    [void](Invoke-JobWait $srv '/api/check/run' @{ reuse = $true })
+    (Get-Row (Invoke-Api $srv 'GET' '/api/check') 'RJ01000001').matchPath | Should Be (Join-Path $games '架空の冒険2 v1.10 [RJ01000001]')
+  }
+  It 'AS の結果があれば、その作品の欄に出る' {
+    (Get-Row (Invoke-Api $srv 'GET' '/api/check') 'RJ01000001').as.version | Should Be 'v1.10'
+  }
+  It '気になるリストに作品がなければ、理由つきで失敗' {
+    [void](Invoke-Api $srv 'PUT' '/api/settings' @{ bookmarkFolder = 'その他のブックマーク' })
+    $j = Invoke-JobWait $srv '/api/check/run'
+    $j.state | Should Be 'failed'
+    $j.error | Should Match 'その他のブックマーク'
+    [void](Invoke-Api $srv 'PUT' '/api/settings' @{ bookmarkFolder = 'ブックマーク バー / 架空の棚' })
+  }
+  Stop-TestServer $srv
+}

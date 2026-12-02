@@ -241,6 +241,7 @@ Register-Route 'POST' '/api/updates/rename' {
   if (-not $r.Done) { throw $r.Reason }
   Set-OwnedPath $p.Owned $r.NewPath
   $p.State.Logs[$p.Owned.Code] = [string]$r.Log
+  if (Get-Command Clear-CheckCandidates -ErrorAction SilentlyContinue) { Clear-CheckCandidates }
   Save-WebState $StatePath $p.State
   $row = @(Get-UpdateDtos $p.State | Where-Object { $_.code -eq $p.Owned.Code }) | Select-Object -First 1
   @{ row = $row; log = $r.Log; newName = $p.NewName }
@@ -259,6 +260,7 @@ Register-Route 'POST' '/api/updates/undo' {
     foreach ($o in @($st.Owned | Where-Object { $_.Path -eq $e.new })) { Set-OwnedPath $o ([string]$e.old) }
   }
   if ($r.Done) { foreach ($k in @($st.Logs.Keys)) { if ($st.Logs[$k] -eq $log) { $st.Logs.Remove($k) } } }
+  if ($r.Done -and (Get-Command Clear-CheckCandidates -ErrorAction SilentlyContinue)) { Clear-CheckCandidates }
   Save-WebState $StatePath $st
   @{ done = $r.Done; skipped = @($r.Skipped | ForEach-Object { [ordered]@{ name = $_.Name; reason = $_.Reason } }) }
 }
@@ -270,4 +272,119 @@ Register-Route 'POST' '/api/open-folder' {
   if (-not (Test-Path -LiteralPath $path)) { throw "見つかりません: $path" }
   if (Test-Path -LiteralPath $path -PathType Leaf) { Start-Process explorer.exe "/select,`"$path`"" } else { Start-Process explorer.exe "`"$path`"" }
   @{ ok = $true }
+}
+
+# ---------- 照らし合わせ（気になるリストとゲームフォルダ） ----------
+# 結果と手元の候補はサーバーのメモリに持つ（起動し直したら照らし合わせ直す）。
+# 候補は「ゲームフォルダ|深さ」が同じあいだだけ使い回す。更新の画面で名前を変えたら捨てる
+
+$script:Check = @{ Results = $null; Cands = $null; CandKey = ''; Missing = @(); RanAt = $null; WishCount = 0 }
+
+function Get-CandKey($s) { (@($s.gameDirs) -join '|') + "|$($s.depth)" }
+function Clear-CheckCandidates { $script:Check.Cands = $null; $script:Check.CandKey = '' }
+
+function Get-NoWishMessage([string]$Folder) {
+  $hint = if ($Folder) { "選んでいるブックマークのフォルダ「$Folder」が正しいか確かめてください。" } else { '別のファイルや別の形式でエクスポートしたものを試してください。' }
+  "気になるリストの中に DLsite の作品URL（RJ番号入り）が見つかりませんでした。$hint"
+}
+
+$script:CheckJobBody = {
+  param($Job, $A)
+  $Job.Message = '気になるリストを読んでいます…'
+  $wish = @(Read-Wishlist $A.Sources $A.Folder)
+  if (-not $wish.Count) { throw $A.NoWish }
+  if ($Job.CancelRequested) { throw 'cancelled' }
+  if ($A.Cands) { $cands = $A.Cands; $missing = @($A.Missing) }
+  else {
+    $Job.Message = 'ゲームフォルダを調べています…'
+    $missing = @($A.GameDirs | Where-Object { -not (Test-Path -LiteralPath $_) })
+    $cands = Get-GameCandidates $A.GameDirs $A.Depth
+  }
+  if ($Job.CancelRequested) { throw 'cancelled' }
+  $Job.Message = '照らし合わせています…'
+  $links = Read-OwnedLinks $A.LinksPath
+  $res = @(Compare-Owned $wish $cands $A.Threshold $links)
+  @{ Results = $res; Cands = $cands; Missing = $missing; WishCount = $wish.Count }
+}
+
+Register-Route 'POST' '/api/check/run' {
+  param($Req)
+  $s = Get-OwnedSettings
+  if (-not @($s.sources).Count) { throw '設定で「気になるリスト」を足してください。' }
+  if (-not @($s.gameDirs).Count) { throw '設定で「ゲームフォルダ」を足してください。' }
+  $key = Get-CandKey $s
+  $reuse = $Req.Body -and $Req.Body.reuse -and $script:Check.Cands -and $script:Check.CandKey -eq $key
+  $id = Start-OwnedJob $JobHost 'check' $script:CheckJobBody @{
+    Sources = @($s.sources); Folder = $s.bookmarkFolder; GameDirs = @($s.gameDirs); Depth = $s.depth; Threshold = $s.threshold
+    LinksPath = $LinksPath; NoWish = (Get-NoWishMessage $s.bookmarkFolder)
+    Cands = $(if ($reuse) { $script:Check.Cands } else { $null }); Missing = @($script:Check.Missing)
+  }
+  @{ id = $id; key = $key }
+}
+
+$script:JobFinishers['check'] = {
+  param($Result)
+  $s = Get-OwnedSettings
+  $script:Check.Results = @($Result.Results)
+  $script:Check.Cands = $Result.Cands
+  $script:Check.CandKey = Get-CandKey $s
+  $script:Check.Missing = @($Result.Missing)
+  $script:Check.WishCount = [int]$Result.WishCount
+  $script:Check.RanAt = (Get-Date).ToString('s')
+  [ordered]@{ wishCount = $script:Check.WishCount; candCount = @($Result.Cands | ForEach-Object { $_ }).Count; missingDirs = @($Result.Missing) }
+}
+
+# 気になるリストのうち、ブラウザの Bookmarks ファイル（消せるもの）
+function Get-BookmarkSources($s) { @(@($s.sources) | Where-Object { $_ -and (Test-Path -LiteralPath $_) -and (Test-BookmarksFile $_) }) }
+
+function Get-CheckDto {
+  $s = Get-OwnedSettings
+  $info = @{}
+  $st = Read-WebState $StatePath
+  if ($st.ReceivedAt) { try { $info = ConvertFrom-ASRows $st.Head $st.Rows } catch { $info = @{} } }
+  $canDelete = [bool](Get-BookmarkSources $s).Count
+  $rows = @(foreach ($r in @($script:Check.Results)) {
+    if (-not $r) { continue }
+    $a = $info[$r.Code]
+    [ordered]@{
+      code = $r.Code; title = $r.Title; url = $(if ([string]$r.Url -match '^https://') { $r.Url } else { '' })
+      status = $r.Status; score = [double]$r.Score; how = $r.How; confirmed = [bool]$r.Confirmed
+      match = $r.Match; matchPath = $r.MatchPath; near = $r.NearName; nearPath = $r.NearPath
+      as = $(if ($a) { [ordered]@{ found = [bool]$a.Found; kind = $a.Kind; version = $a.Version; url = $(if ([string]$a.Url -match '^https://') { $a.Url } else { '' }) } } else { $null })
+      defaultDelete = ($r.Status -eq 'owned')
+    }
+  })
+  [ordered]@{
+    ran = [bool]$script:Check.RanAt; ranAt = $script:Check.RanAt; wishCount = $script:Check.WishCount
+    candCount = @($script:Check.Cands | ForEach-Object { $_ }).Count; missingDirs = @($script:Check.Missing)
+    rows = $rows; bookmarkFolder = $s.bookmarkFolder; gameDirCount = @($s.gameDirs).Count; threshold = $s.threshold
+    canDelete = $canDelete
+    deleteNote = $(if ($canDelete) { '' } else { '自動で消せるのは、気になるリストにブラウザ（Chrome / Edge）のブックマークを足しているときだけです（Session Buddy などのエクスポートしたファイルは消せません）。' })
+  }
+}
+
+Register-Route 'GET' '/api/check' { param($Req) Get-CheckDto }
+
+# 前回の候補で照らし合わせ直す（対応を覚えたあと・消したあと）。候補がなければ止まる
+function Invoke-RecheckNow {
+  if (-not $script:Check.Cands) { throw '先に「照らし合わせる」を押してください。' }
+  $s = Get-OwnedSettings
+  $wish = @(Read-Wishlist @($s.sources) $s.bookmarkFolder)
+  $script:Check.Results = @(Compare-Owned $wish $script:Check.Cands $s.threshold (Read-OwnedLinks $LinksPath))
+  $script:Check.WishCount = $wish.Count
+  $script:Check.RanAt = (Get-Date).ToString('s')
+}
+
+Register-Route 'POST' '/api/check/link' {
+  param($Req)
+  $code = [string]$Req.Body.code
+  $r = @($script:Check.Results | Where-Object { $_.Code -eq $code }) | Select-Object -First 1
+  if (-not $r) { throw 'その作品が見つかりません。照らし合わせ直してください。' }
+  $path = if ($r.MatchPath) { $r.MatchPath } else { $r.NearPath }
+  if (-not $path) { throw 'この作品には手元の候補がありません。' }
+  $links = Read-OwnedLinks $LinksPath
+  Set-OwnedLink $links $code $path ([bool]$Req.Body.same)
+  Save-OwnedLinks $LinksPath $links
+  Invoke-RecheckNow
+  Get-CheckDto
 }
