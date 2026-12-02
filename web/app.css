@@ -154,9 +154,9 @@ label.field { display: flex; flex-direction: column; gap: 4px; }
 .toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 10; max-width: min(420px, calc(100vw - 32px)); }
 .toast { padding: 10px 14px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); display: flex; gap: 10px; align-items: flex-start; }
 .toast .text { flex: 1; white-space: pre-line; }
-.toast.ok { border-left: 4px solid var(--ok); }
-.toast.warn { border-left: 4px solid var(--warn); }
-.toast.error { border-left: 4px solid var(--error); }
+.toast.ok { background: var(--ok-soft); border-color: transparent; }
+.toast.warn { background: var(--warn-soft); border-color: transparent; }
+.toast.error { background: var(--error-soft); border-color: transparent; }
 .toast .close { background: none; border: 0; color: var(--muted); font-size: 16px; cursor: pointer; padding: 0 2px; }
 
 /* 一覧 */
