@@ -87,3 +87,49 @@ Describe 'サーバー：合図が途絶えたら終わる' {
     $srv.Process.WaitForExit(15000) | Should Be $true
   }
 }
+
+Describe '設定の API' {
+  $data = Join-Path $TestDrive 'settings'
+  New-Item -ItemType Directory -Force $data | Out-Null
+  # WinForms 版が書いた設定（知らない項目も入っている）
+  [IO.File]::WriteAllText((Join-Path $data 'owned-gui-settings.json'), '{"Sources":["C:\\架空\\Bookmarks"],"GameDirs":[],"Depth":3,"Threshold":0.6,"BookmarkFolder":"お気に入りバー / DL","ExtensionReady":true,"Extra":1}', (New-Object Text.UTF8Encoding $false))
+  $srv = Start-TestServer $data 18734
+
+  It '今の設定を読める' {
+    $s = Invoke-Api $srv 'GET' '/api/settings'
+    $s.sources[0] | Should Be 'C:\架空\Bookmarks'
+    $s.depth | Should Be 3
+    $s.bookmarkFolder | Should Be 'お気に入りバー / DL'
+    $s.extensionReady | Should Be $true
+  }
+  It '設定を保存して読み戻せる（日本語のパス）' {
+    $r = Invoke-Api $srv 'PUT' '/api/settings' @{ gameDirs = @('C:\架空\ゲーム', 'D:\架空\未プレイ') }
+    $r.gameDirs.Count | Should Be 2
+    (Invoke-Api $srv 'GET' '/api/settings').gameDirs[0] | Should Be 'C:\架空\ゲーム'
+  }
+  It '知らない項目と ExtensionReady はファイルに残る' {
+    $o = Get-Content -LiteralPath (Join-Path $data 'owned-gui-settings.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $o.Extra | Should Be 1
+    $o.ExtensionReady | Should Be $true
+    $o.Depth | Should Be 3
+  }
+  It '範囲外の判定の厳しさ・見る深さは 400' {
+    (Send-Http $srv 'PUT' '/api/settings' @{ threshold = 2 }).Status | Should Be 400
+    (Send-Http $srv 'PUT' '/api/settings' @{ depth = 0 }).Status | Should Be 400
+    (Invoke-Api $srv 'GET' '/api/settings').threshold | Should Be 0.6
+  }
+  It '空の行と重複は外す' {
+    (Invoke-Api $srv 'PUT' '/api/settings' @{ gameDirs = @('C:\架空\ゲーム', '', 'C:\架空\ゲーム') }).gameDirs.Count | Should Be 1
+  }
+  It 'ブックマークのフォルダの一覧' {
+    $bm = Join-Path $data 'Bookmarks'
+    [IO.File]::WriteAllText($bm, '{"roots":{"bookmark_bar":{"name":"ブックマーク バー","type":"folder","children":[{"name":"架空の棚","type":"folder","children":[]}]}}}', (New-Object Text.UTF8Encoding $false))
+    $r = Invoke-Api $srv 'GET' ('/api/bookmark-folders?source=' + [Uri]::EscapeDataString($bm))
+    @($r.folders) -contains 'ブックマーク バー / 架空の棚' | Should Be $true
+  }
+  It 'ないブックマークのファイルは 400' {
+    (Send-Http $srv 'GET' ('/api/bookmark-folders?source=' + [Uri]::EscapeDataString('C:\架空\ない'))).Status | Should Be 400
+  }
+
+  Stop-TestServer $srv
+}
