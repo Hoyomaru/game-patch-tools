@@ -7,7 +7,9 @@ owned-links.json
 owned-report.html
 bookmark-backups/
 rename-logs/
+# ブックマークの写し（Windows の git は大文字・小文字を区別しないので、画面の bookmarks.js は外す）
 Bookmarks*
+!web/pages/bookmarks.js
 *.log
 dlsite-search-cache.json
 
@@ -17,3 +19,5 @@ dlsite-search-cache.json
 # Web の画面の状態（前回の AS の結果など）と、起動中の印
 as-results.json
 owned-web.lock
+# Edge のブックマークを戻す別プロセスの状態（パスが入る）
+restore-status.json

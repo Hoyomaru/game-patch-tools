@@ -705,15 +705,80 @@ Describe 'レビュー（段階 3）で見つかったこと' {
     Get-Content -LiteralPath $bm2 -Raw -Encoding UTF8 | Should Match 'RJ01000041'
     Get-Content -LiteralPath $bm1 -Raw -Encoding UTF8 | Should Not Match 'RJ01000041'
   }
-  It 'バックアップから戻す：Edge のブックマークは、この画面では戻せないと知らせる' {
-    $edge = Join-Path $data 'Microsoft\Edge\User Data\Default\Bookmarks'
-    New-TestBookmarks $edge
-    $o.Sources = @($edge)
-    [IO.File]::WriteAllText((Join-Path $data 'owned-gui-settings.json'), (ConvertTo-Json $o), (New-Object Text.UTF8Encoding $false))
-    $name = (@((Invoke-Api $srv 'GET' '/api/backups').items)[0]).name
-    $r = Send-Http $srv 'POST' '/api/backups/restore' @{ name = $name }
-    $r.Status | Should Be 400
-    $r.Body.error | Should Match '所持チェック\.bat'
+  Stop-TestServer $srv
+}
+
+Describe 'バックアップから戻す：Edge（別プロセスで待って戻す）' {
+  $data = Join-Path $TestDrive 'rsE'
+  $edge = Join-Path $data 'Microsoft\Edge\User Data\Default\Bookmarks'
+  New-TestBookmarks $edge
+  New-CheckData $data $edge @((Join-Path $TestDrive 'ゲーム9'))
+  $bkDir = Join-Path $data 'bookmark-backups'
+  New-Item -ItemType Directory -Force $bkDir | Out-Null
+  $name = 'Bookmarks-Edge-20260101-000000'
+  Copy-Item -LiteralPath $edge -Destination (Join-Path $bkDir $name)
+  $status = Join-Path $data 'restore-status.json'
+  $srv = Start-TestServer $data 18750 -ExtraArgs @('-SkipBrowserCheck')
+
+  function Set-EdgeChanged { [IO.File]::WriteAllText($edge, ([IO.File]::ReadAllText($edge) -replace 'RJ01000001', 'RJ01999999'), (New-Object Text.UTF8Encoding $false)) }
+  function Wait-RestoreState([string]$Want) {
+    $until = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $until) {
+      $r = (Invoke-Api $srv 'GET' '/api/backups').restore
+      if ($r -and $r.state -eq $Want) { return $r }
+      Start-Sleep -Milliseconds 300
+    }
+    return (Invoke-Api $srv 'GET' '/api/backups').restore
+  }
+  # 本物の別プロセスを、PING が終わるまで待つ形で起動する（サーバーの代わりに）
+  function Start-WaitingHelper {
+    $p = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList @(
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $root 'owned-restore.ps1')`"",
+      '-Source', "`"$(Join-Path $bkDir $name)`"", '-Target', "`"$edge`"", '-BackupDir', "`"$bkDir`"",
+      '-StatusPath', "`"$status`"", '-WaitProcess', 'PING', '-TimeoutSeconds', '60', '-NoUI')
+    [void](Wait-RestoreState 'waiting')
+    $p
+  }
+
+  It 'Edge のブックマークは別プロセスで戻し、状態が done になる' {
+    Set-EdgeChanged
+    $r = Invoke-Api $srv 'POST' '/api/backups/restore' @{ name = $name }
+    $r.kind | Should Be 'edgeWaiting'
+    $r.timeoutMinutes | Should Be 10
+    (Wait-RestoreState 'done').state | Should Be 'done'
+    [IO.File]::ReadAllText($edge) | Should Match 'RJ01000001'
+    # テスト（-NoBrowser）では知らせの窓を出さないので、別プロセスはすぐ終わる
+    $until = (Get-Date).AddSeconds(8); $left = 1
+    while ((Get-Date) -lt $until -and $left) {
+      $left = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($status) }).Count
+      if ($left) { Start-Sleep -Milliseconds 300 }
+    }
+    $left | Should Be 0
+  }
+  It '待っている途中なら、2 つ目は断る' {
+    $ping = Start-Process ping.exe -PassThru -WindowStyle Hidden -ArgumentList '-n', '60', '127.0.0.1'
+    $h = Start-WaitingHelper
+    try {
+      $r = Send-Http $srv 'POST' '/api/backups/restore' @{ name = $name }
+      $r.Status | Should Be 400
+      $r.Body.error | Should Match '準備'
+    } finally { $script:Helper = $h; $script:Ping = $ping }
+  }
+  It 'やめると、待っている別プロセスを止めて cancelled になり、ファイルは変えない' {
+    Set-EdgeChanged
+    (Invoke-Api $srv 'POST' '/api/backups/restore-cancel').ok | Should Be $true
+    $script:Helper.WaitForExit(10000) | Should Be $true
+    Stop-Process -Id $script:Ping.Id -ErrorAction SilentlyContinue
+    (Invoke-Api $srv 'GET' '/api/backups').restore.state | Should Be 'cancelled'
+    [IO.File]::ReadAllText($edge) | Should Match 'RJ01999999'
+  }
+  It '別プロセスがいなくなっていたら failed と出し、次の「戻す」は受ける' {
+    [IO.File]::WriteAllText($status, '{"state":"waiting","pid":999999,"source":"x","target":"x","before":"","at":"2026-01-01T00:00:00","message":""}', (New-Object Text.UTF8Encoding $false))
+    $r = (Invoke-Api $srv 'GET' '/api/backups').restore
+    $r.state | Should Be 'failed'
+    $r.message | Should Match '止まりました'
+    (Invoke-Api $srv 'POST' '/api/backups/restore' @{ name = $name }).kind | Should Be 'edgeWaiting'
+    (Wait-RestoreState 'done').state | Should Be 'done'
   }
   Stop-TestServer $srv
 }

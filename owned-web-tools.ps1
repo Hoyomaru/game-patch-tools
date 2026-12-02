@@ -506,6 +506,37 @@ Register-Route 'POST' '/api/as-move/apply' {
 
 # --- バックアップから戻す ---
 
+# Edge のブックマークは、別プロセス（owned-restore.ps1）が Edge の終わるのを待って戻す。その状態は restore-status.json
+$RestoreStatusPath = Join-Path $DataDir 'restore-status.json'
+$RestoreTimeoutSeconds = 600
+
+# 状態ファイルの pid が、いまも動いている別プロセス（powershell）なら、そのプロセス
+function Get-RestoreHelperProcess($St) {
+  if (-not $St -or $St.state -ne 'waiting' -or -not $St.pid) { return $null }
+  $p = Get-Process -Id ([int]$St.pid) -ErrorAction SilentlyContinue
+  if ($p -and $p.ProcessName -eq 'powershell') { return $p }
+  return $null
+}
+
+function Read-RestoreStatus {
+  if (-not (Test-Path -LiteralPath $RestoreStatusPath)) { return $null }
+  try { Get-Content -LiteralPath $RestoreStatusPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null }
+}
+
+# 画面に出す状態。待っているはずの別プロセスがもういなければ、途中で止まったとみなす
+# 別プロセスを起動した直後（まだ waiting を書いていない）なら真。30 秒たっても書かなければ、起動できなかったとみなす
+function Test-RestoreStarting($St) {
+  $St -and $St.state -eq 'starting' -and ((Get-Date) - [datetime]$St.at).TotalSeconds -lt 30
+}
+
+function Get-RestoreStatus {
+  $st = Read-RestoreStatus
+  if ($st -and (($st.state -eq 'waiting' -and -not (Get-RestoreHelperProcess $st)) -or ($st.state -eq 'starting' -and -not (Test-RestoreStarting $st)))) {
+    $st.state = 'failed'; $st.message = '戻す処理が途中で止まりました。'
+  }
+  $st
+}
+
 Register-Route 'GET' '/api/backups' {
   param($Req)
   $items = @()
@@ -517,7 +548,7 @@ Register-Route 'GET' '/api/backups' {
     } | Sort-Object at -Descending)
   }
   $files = @(Get-BookmarkSources (Get-OwnedSettings))
-  @{ items = $items; targets = $files; dir = $BackupDir }
+  @{ items = $items; targets = $files; dir = $BackupDir; restore = (Get-RestoreStatus) }
 }
 
 Register-Route 'POST' '/api/backups/restore' {
@@ -531,13 +562,35 @@ Register-Route 'POST' '/api/backups/restore' {
     throw '同期がオンなので戻せません（ファイルを戻しても、同期で今の状態に戻されます）。Edge の「お気に入り」→「削除したお気に入りの復元」を使うか、同期をオフにしてから使ってください。'
   }
   if (Get-EdgeProfileDir $target) {
-    throw 'Edge のブックマークは、この画面からは戻せません（戻すには Edge を完全に終了する必要がありますが、この画面も Edge で開いているため）。Edge のブックマークを戻すときは、今までの画面（所持チェック.bat）で、Edge を終了してから戻してください。'
+    # この画面も Edge で開いているので、Edge が全部終わるのを別プロセスに待ってもらう
+    $st = Read-RestoreStatus
+    if ((Get-RestoreHelperProcess $st) -or (Test-RestoreStarting $st)) { throw 'Edge のブックマークを戻す準備をしています（Edge が終わるのを待っています）。やめるときは「やめる」を押してください。' }
+    Write-TextFileSafely $RestoreStatusPath (ConvertTo-Json -Compress -InputObject ([ordered]@{ state = 'starting'; pid = 0; source = $name; target = $target; before = ''; at = (Get-Date).ToString('s'); message = '' }))
+    $wait = if ($SkipBrowserCheck) { '""' } else { 'msedge' }
+    # 画面を開かないテストのときは、知らせの窓も出さない
+    Start-Process powershell.exe -WindowStyle Hidden -ArgumentList (@(
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "`"$(Join-Path $PSScriptRoot 'owned-restore.ps1')`"",
+      '-Source', "`"$src`"", '-Target', "`"$target`"", '-BackupDir', "`"$BackupDir`"", '-StatusPath', "`"$RestoreStatusPath`"",
+      '-WaitProcess', $wait, '-TimeoutSeconds', $RestoreTimeoutSeconds) + $(if ($NoBrowser) { @('-NoUI') } else { @() })) | Out-Null
+    return [ordered]@{ kind = 'edgeWaiting'; file = $target; timeoutMinutes = [int]($RestoreTimeoutSeconds / 60) }
   }
   $running = if ($SkipBrowserCheck) { @() } else { @(Get-RunningBrowser $target) }
   if ($running.Count) { return [ordered]@{ kind = 'browserRunning'; file = $target; browsers = $running } }
   $before = Backup-BookmarksFile $target $BackupDir 'before-restore'
   Copy-Item -LiteralPath $src -Destination $target -Force
   [ordered]@{ kind = 'done'; file = $target; before = (Split-Path -Leaf $before) }
+}
+
+Register-Route 'POST' '/api/backups/restore-cancel' {
+  param($Req)
+  $st = Read-RestoreStatus
+  $p = Get-RestoreHelperProcess $st
+  if ($p) {
+    Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+    $st.state = 'cancelled'; $st.at = (Get-Date).ToString('s'); $st.message = 'やめたので、戻していません。'
+    Write-TextFileSafely $RestoreStatusPath (ConvertTo-Json -Compress -InputObject $st)
+  }
+  @{ ok = $true }
 }
 
 Register-Route 'POST' '/api/backups/open-folder' {
