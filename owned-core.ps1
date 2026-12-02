@@ -338,16 +338,24 @@ function Get-OwnedWishlist([string[]]$Sources, [string]$Folder, [string]$BackupD
 function Read-ASResults([string]$Path) {
   $lines = @(Get-Content -LiteralPath $Path -Encoding UTF8)
   if ($lines.Count -eq 0) { throw 'ファイルが空です。' }
-  $head = $lines[0].TrimStart([char]0xFEFF) -split "`t"
+  $rows = @($lines | Select-Object -Skip 1 | Where-Object { $_.Trim() } | ForEach-Object { , @($_ -split "`t") })
+  return (ConvertFrom-ASRows ($lines[0] -split "`t") $rows)
+}
+
+# 見出し（列の名前の並び）と行（セルの並びの並び）から、Read-ASResults と同じ結果を作る。
+# Web の画面では AS Patch Finder から行の並びのまま受け取るので、ファイルを通さずに使う
+function ConvertFrom-ASRows([string[]]$Head, $Rows) {
+  $head = @($Head)
+  if ($head.Count) { $head[0] = ([string]$head[0]).TrimStart([char]0xFEFF) }
   $col = @{}; for ($i = 0; $i -lt $head.Count; $i++) { $col[$head[$i]] = $i }
   foreach ($need in '作品コード', '種類', '最新', 'URL') {
     if (-not $col.ContainsKey($need)) { throw "AS Patch Finder の TSV ではないようです（「$need」の列がありません）。" }
   }
   $get = { param($cells, $name) if ($col.ContainsKey($name) -and $col[$name] -lt $cells.Count) { $cells[$col[$name]] } else { '' } }
   $res = @{}
-  foreach ($line in ($lines | Select-Object -Skip 1)) {
-    if (-not $line.Trim()) { continue }
-    $cells = $line -split "`t"
+  foreach ($row in @($Rows)) {
+    $cells = @($row | ForEach-Object { [string]$_ })
+    if (-not ($cells -join '').Trim()) { continue }
     $code = (& $get $cells '作品コード').Trim().ToUpperInvariant()
     if (-not $code) { continue }
     $kind = & $get $cells '種類'
