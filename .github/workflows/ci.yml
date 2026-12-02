@@ -24,7 +24,7 @@ jobs:
         run: node --test "tests/*.test.js"
       - name: JavaScript の構文
         shell: bash
-        run: for f in *.js edge-extension/*.js; do node --check "$f"; done
+        run: for f in *.js edge-extension/*.js web/*.js web/lib/*.js web/pages/*.js; do node --check "$f"; done
       # Actions は run の中身を BOM なしの一時ファイルにして動かすので、日本語を含むこの段は PowerShell 7（pwsh）で動かす。
       # 構文は、所持チェックを実際に動かす Windows PowerShell 5.1 で調べる（渡すコマンドは ASCII だけにする）
       - name: PowerShell の構文と文字コード
