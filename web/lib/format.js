@@ -1,0 +1,42 @@
+// 表示の形を作る関数（DOM を触らない）。画面と node のテストの両方から読み込みます。
+
+// 「手元 → AS の最新」。分からない方は —
+export function versionArrow(local, latest) {
+  return `${local || '—'} → ${latest || '—'}`;
+}
+
+// 版を直すボタンの文言
+export function fixLabel(suggested) {
+  return suggested ? `版を ${suggested} に` : '版を入れる…';
+}
+
+const pad2 = n => String(n).padStart(2, '0');
+const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+
+// 「今日 9:05」「昨日 21:10」「11/20 8:00」「2025/11/20 8:00」
+export function whenText(iso, now = new Date()) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const time = `${d.getHours()}:${pad2(d.getMinutes())}`;
+  if (sameDay(d, now)) return `今日 ${time}`;
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (sameDay(d, y)) return `昨日 ${time}`;
+  const md = `${d.getMonth() + 1}/${d.getDate()}`;
+  return d.getFullYear() === now.getFullYear() ? `${md} ${time}` : `${d.getFullYear()}/${md} ${time}`;
+}
+
+// 全角半角・大文字小文字をそろえる
+export const fold = s => String(s ?? '').normalize('NFKC').toLowerCase();
+
+// 作品名・RJ 番号・フォルダ名に、絞り込みの言葉を含む行
+export function filterRows(rows, text) {
+  const q = fold(text).trim();
+  if (!q) return rows;
+  return rows.filter(r => [r.title, r.code, r.name].some(v => fold(v).includes(q)));
+}
+
+// 直した行は後ろへ（それぞれの中の順は保つ）
+export function sortRows(rows) {
+  return [...rows.filter(r => !r.fixed), ...rows.filter(r => r.fixed)];
+}

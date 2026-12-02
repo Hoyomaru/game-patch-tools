@@ -1,2 +1,36 @@
 <!doctype html>
-<html lang="ja"><head><meta charset="utf-8"><title>所持チェック</title></head><body></body></html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>所持チェック</title>
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <nav class="side" aria-label="メニュー">
+      <div class="brand">所持チェック</div>
+      <ul class="nav" id="nav">
+        <li><a href="#/updates" data-route="updates">更新</a></li>
+        <li><a href="#/settings" data-route="settings">設定</a></li>
+      </ul>
+      <div class="side-foot">
+        <button type="button" class="btn ghost small" id="theme-toggle">暗い表示にする</button>
+        <button type="button" class="btn ghost small" id="quit">終了</button>
+      </div>
+    </nav>
+    <main class="main">
+      <div id="banners" aria-live="polite"></div>
+      <div id="progress" class="progress" hidden>
+        <div class="progress-text"><span id="progress-msg"></span><span id="progress-count" class="muted"></span></div>
+        <div class="progress-bar"><div id="progress-fill"></div></div>
+        <button type="button" class="btn small" id="progress-cancel">やめる</button>
+      </div>
+      <div id="page"></div>
+    </main>
+  </div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+</body>
+</html>
