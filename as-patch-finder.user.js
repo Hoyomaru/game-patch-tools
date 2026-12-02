@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AS Patch Finder（検索結果のバージョン整理）
 // @namespace    local.patch-finder
-// @version      1.13.0
+// @version      1.14.0
 // @description  検索結果のタイトルからバージョン・作品コード・更新日を抜き出し、作品ごとにまとめて最新版をハイライトします。作品コードのリストを順番に自動検索して、見つかったスレッドのURLを集めることもできます。持っている作品・気になる作品の印をASのページに、検索結果を DLsite の作品ページに出します。
 // @icon         https://www.anime-sharing.com/styles/io/images/favicon.png
 // @homepageURL  https://github.com/Hoyomaru/game-patch-tools
@@ -18,6 +18,7 @@
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @connect      www.dlsite.com
+// @connect      127.0.0.1
 // @run-at       document-idle
 // ==/UserScript==
 
@@ -368,6 +369,22 @@
       if (m[2]) versions[c] = m[2].trim();
     }
     return { codes, versions };
+  }
+
+  // 所持チェック（Web の画面）から開いたときの「結果の送り先」：「…&apf-return=<port>.<合言葉>」
+  // 戻り値: { list: 作品のリストの部分, ret: { port, token } | null }（port・合言葉の形が違えば null）
+  function splitReturn(hashBody) {
+    const s = String(hashBody || '');
+    const i = s.indexOf('&apf-return=');
+    if (i < 0) return { list: s, ret: null };
+    const m = s.slice(i + '&apf-return='.length).match(/^(\d{4,5})\.([0-9a-f]{32,})$/);
+    const port = m ? Number(m[1]) : 0;
+    return { list: s.slice(0, i), ret: m && port >= 1024 && port <= 65535 ? { port, token: m[2] } : null };
+  }
+
+  // 所持チェックへ送る中身（TSV と同じ見出しと行）
+  function returnPayload(head, rows, done) {
+    return { head, rows, done: !!done };
   }
 
   // 今の検索対象（queue）に入っていない作品のコード。検索結果か作品名が保存されているもの。
@@ -948,7 +965,7 @@
   async function runAuto() {
     if (running) return;
     if (lockHeldByOther()) { autoMsg('別のタブで検索中です。そちらを止めるか閉じてから開始してください。'); return; }
-    running = true; stopReq = false;
+    running = true; stopReq = false; returnFailed = false;
     takeLock();
     renderPanel();
     let floods = 0;
@@ -960,7 +977,8 @@
         const code = nextCode();
         if (!code) {
           const errors = auto.queue.filter(c => auto.results[c]?.error).length;
-          autoMsg(errors ? `すべて検索しました（エラー ${errors}件。「開始」でもう一度試せます）。` : 'すべて検索しました。');
+          autoMsg((errors ? `すべて検索しました（エラー ${errors}件。「開始」でもう一度試せます）。` : 'すべて検索しました。') +
+            (await sendToOwned(true)));
           break;
         }
         autoMsg(`${code} を検索中…`);
@@ -1012,6 +1030,7 @@
         tried.add(code);   // 「多すぎる」で待った作品はここに来ないので、もう一度検索される
         saveAuto();
         refreshPanel();
+        sendToOwned(false);
         if (nextCode()) await wait(auto.interval * 1000, '次の検索まで待機中');
       }
     } finally {
@@ -1020,6 +1039,30 @@
       if (stopReq) autoMsg('一時停止しました。「開始」で続きから再開します。');
       renderPanel();
     }
+  }
+
+  // ---- 所持チェック（Web の画面）へ直接送る ----
+  //   #apf-owned=…&apf-return=<port>.<合言葉> で開いたときだけ。届かなくても検索は続け、結果はパネルと TSV に残る
+  const RETURN_TTL_MS = 24 * 60 * 60 * 1000;
+  let returnFailed = false;
+  function sendToOwned(done) {
+    const r = auto.returnTo;
+    if (!r || auto.list !== 'owned' || Date.now() - r.at > RETURN_TTL_MS || typeof GM_xmlhttpRequest !== 'function') return Promise.resolve('');
+    const fail = '（所持チェックには届きませんでした。所持チェックを起動し直したときは、所持チェックの「AS で更新を調べる」から開き直してください。結果はこのパネルと TSV に残っています）';
+    return new Promise(res => GM_xmlhttpRequest({
+      method: 'POST',
+      url: `http://127.0.0.1:${r.port}/api/as-results`,
+      headers: { 'Content-Type': 'application/json', 'X-Owned-Token': r.token },
+      data: JSON.stringify(returnPayload(TSV_HEAD, exportRows(false), done)),
+      timeout: 15000,
+      onload: x => {
+        if (x.status === 200) { res(done ? '（所持チェックに送りました）' : ''); return; }
+        if (!returnFailed && !done) autoMsg(fail);
+        returnFailed = true; res(fail);
+      },
+      onerror: () => { if (!returnFailed && !done) autoMsg(fail); returnFailed = true; res(fail); },
+      ontimeout: () => { if (!returnFailed && !done) autoMsg(fail); returnFailed = true; res(fail); },
+    }));
   }
 
   // ---- 書き出し ----
@@ -1411,7 +1454,10 @@
     if (m) {
       history.replaceState(null, '', location.pathname + location.search + '#apf-auto');
       if (m[1] === 'owned') {
-        const o = parseOwnedList(decodeURIComponent(m[2]));
+        const sp = splitReturn(decodeURIComponent(m[2]));
+        // 所持チェック（Web の画面）から開いたときは、検索の結果をそちらへ直接送る（24 時間だけ）
+        auto.returnTo = sp.ret ? Object.assign({ at: Date.now() }, sp.ret) : null;
+        const o = parseOwnedList(sp.list);
         if (o.codes.length) {
           const n = running ? 0 : setFolderVersions(o.codes, o.versions);
           setQueue(o.codes, 'owned');

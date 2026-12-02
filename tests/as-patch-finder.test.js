@@ -13,7 +13,7 @@ const start = src.indexOf('// ---------- 解析 ----------');
 const end = src.indexOf('// ---------- 表示 ----------');
 assert.ok(start >= 0 && end > start, '解析／表示の印が見つかりません');
 const apf = new Function(src.slice(start, end) +
-  '\nreturn { parseVersion, parseDates, cmpVersion, newer, decidedBy, rankThreads, diffResults, mergeChanges, cutCode, orphanCodes, titleKeyword, titleMatches, codeOf, isRequest, orderGroup, parseRevisions, revDateOf, markActive, parseLocalVersion, compareLocal, parseOwnedList };')();
+  '\nreturn { parseVersion, parseDates, cmpVersion, newer, decidedBy, rankThreads, diffResults, mergeChanges, cutCode, orphanCodes, titleKeyword, titleMatches, codeOf, isRequest, orderGroup, parseRevisions, revDateOf, markActive, parseLocalVersion, compareLocal, parseOwnedList, splitReturn, returnPayload };')();
 
 const T = (title, extra = {}) => Object.assign({ title, url: 'https://example.invalid/' + encodeURIComponent(title), hasCode: true, posted: 0, kind: 'thread' }, extra);
 const info = (title, posted = 0) => {
@@ -277,4 +277,23 @@ test('所持チェックから渡される持っている作品のリスト', ()
     versions: { RJ01234567: '1.02', VJ012345: '23.11.13' },
   });
   assert.deepEqual(apf.parseOwnedList(''), { codes: [], versions: {} });
+});
+
+test('apf-return を分ける', () => {
+  const t = 'a'.repeat(64);
+  assert.deepEqual(apf.splitReturn(`RJ01234567~1.02,RJ07654321&apf-return=8731.${t}`), { list: 'RJ01234567~1.02,RJ07654321', ret: { port: 8731, token: t } });
+  assert.deepEqual(apf.splitReturn('RJ01234567'), { list: 'RJ01234567', ret: null });
+  assert.equal(apf.splitReturn(`RJ01&apf-return=80.${t}`).ret, null);
+  assert.equal(apf.splitReturn(`RJ01&apf-return=70000.${t}`).ret, null);
+  assert.equal(apf.splitReturn('RJ01&apf-return=8731.xyz').ret, null);
+  assert.equal(apf.splitReturn(`RJ01&apf-return=8731.${'a'.repeat(31)}`).ret, null);
+});
+
+test('parseOwnedList は apf-return を作品と読まない', () => {
+  assert.deepEqual(apf.parseOwnedList(apf.splitReturn(`RJ01234567&apf-return=8731.${'a'.repeat(64)}`).list).codes, ['RJ01234567']);
+});
+
+test('所持チェックへ送る中身', () => {
+  assert.deepEqual(apf.returnPayload(['作品コード'], [['RJ01234567']], true), { head: ['作品コード'], rows: [['RJ01234567']], done: true });
+  assert.equal(apf.returnPayload([], [], 0).done, false);
 });
