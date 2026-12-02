@@ -237,7 +237,32 @@ function Save-OwnedLinks([string]$Path, $Links) {
   $same = [ordered]@{}; foreach ($k in @($Links.Same.Keys | Sort-Object)) { $same[$k] = $Links.Same[$k] }
   $diff = [ordered]@{}; foreach ($k in @($Links.Diff.Keys | Sort-Object)) { if (@($Links.Diff[$k]).Count) { $diff[$k] = @($Links.Diff[$k]) } }
   $json = [ordered]@{ same = $same; diff = $diff } | ConvertTo-Json -Depth 5
-  [IO.File]::WriteAllText($Path, $json, (New-Object Text.UTF8Encoding $false))
+  Write-TextFileSafely $Path $json
+}
+
+# 文字列を UTF-8（BOM なし）でファイルに書く。いったん横の .tmp に書いてから差し替えるので、
+# 書いている途中で止まっても元のファイルは壊れない。書けなければ例外を投げる（呼ぶ側で知らせる）
+function Write-TextFileSafely([string]$Path, [string]$Text) {
+  $tmp = "$Path.tmp"
+  try {
+    [IO.File]::WriteAllText($tmp, $Text, (New-Object Text.UTF8Encoding $false))
+    if (Test-Path -LiteralPath $Path) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) }
+    else { [IO.File]::Move($tmp, $Path) }
+  } catch {
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+    throw
+  }
+}
+
+# 読めなかったファイルを、次の保存で上書きされる前に「<名前>.broken-<日時>.<拡張子>」として横に写しておく。
+# 戻り値: 写した先のパス。元のファイルが無ければ $null
+function Save-BrokenCopy([string]$Path) {
+  if (-not (Test-Path -LiteralPath $Path)) { return $null }
+  $name = [IO.Path]::GetFileNameWithoutExtension($Path)
+  $ext = [IO.Path]::GetExtension($Path)
+  $dest = Join-Path (Split-Path -Parent $Path) ('{0}.broken-{1}{2}' -f $name, (Get-Date -Format 'yyyyMMdd-HHmmss-fff'), $ext)
+  Copy-Item -LiteralPath $Path -Destination $dest -ErrorAction Stop
+  return $dest
 }
 
 # 作品（RJ番号）と手元のパスの対応を覚える。$Same なら「同じ作品」、そうでなければ「別の作品」

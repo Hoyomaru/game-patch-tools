@@ -245,6 +245,14 @@ AS Patch Finder のバージョンの読み取りや最新の判定を変えた�
 node --test tests/
 ```
 
+所持チェック（`owned-*.ps1`）を変えたら、Pester のテストで確かめます（Windows に最初から入っている Pester 3.4 で動きます）。
+
+```
+powershell.exe -NoProfile -Command "Invoke-Pester -Script tests -EnableExit"
+```
+
+GitHub に push すると、CI（`.github/workflows/ci.yml`、Windows）で上の 2 つと、`*.ps1` の構文・文字コード（UTF-8 BOM 付きか）のチェックが走ります。
+
 ### AS Patch Finder の更新の出し方
 
 スクリプトの `@version` を上げてから push すると、Tampermonkey が自動で取り込みます。

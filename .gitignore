@@ -1,6 +1,9 @@
 # 個人の設定・結果・ブックマークのバックアップは絶対にアップロードしない
 owned-gui-settings.json
 owned-links.json
+# 読めなかったときに横へ残す写しと、保存の途中の一時ファイル
+*.broken-*.json
+*.json.tmp
 owned-report.html
 bookmark-backups/
 rename-logs/

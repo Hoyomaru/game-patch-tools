@@ -20,8 +20,26 @@ $LinksPath    = Join-Path $PSScriptRoot 'owned-links.json'
 $RenameLogDir = Join-Path $PSScriptRoot 'rename-logs'
 $SearchCachePath = Join-Path $PSScriptRoot 'dlsite-search-cache.json'
 
-# 「たぶん持っている」を自分で確かめた対応（読めなければ空から始める）
-try { $script:Links = Read-OwnedLinks $LinksPath } catch { $script:Links = @{ Same = @{}; Diff = @{} } }
+# 起動してから画面が出たときに知らせること（読み込みの失敗など）
+$script:StartupWarnings = New-Object System.Collections.Generic.List[string]
+
+# 読めなかった設定ファイルを横に写し、知らせる文を作る（そのままだと次の保存で上書きされて消えるため）
+function Get-BrokenFileMessage([string]$Path, [string]$What, [string]$Reason) {
+  $kept = $null
+  try { $kept = Save-BrokenCopy $Path } catch { }
+  $msg = "$What（$(Split-Path -Leaf $Path)）を読めなかったため、空の状態で始めます。`n理由: $Reason"
+  if ($kept) { $msg += "`n`n元のファイルは次の名前で残しました。中身を直して元の名前に戻せば、元どおりになります。`n$kept" }
+  else { $msg += "`n`n元のファイルを残せませんでした。このあと保存すると上書きされます。" }
+  return $msg
+}
+
+# 「たぶん持っている」を自分で確かめた対応（読めなければ空から始め、元のファイルは横に残して知らせる）
+try { $script:Links = Read-OwnedLinks $LinksPath }
+catch {
+  $reason = $_.Exception.Message
+  $script:Links = @{ Same = @{}; Diff = @{} }
+  $script:StartupWarnings.Add((Get-BrokenFileMessage $LinksPath '「確かめた結果」' $reason))
+}
 # 読み込んだ AS Patch Finder の検索結果（TSV）。@{ RJ番号 = 結果 }
 $script:ASInfo = $null
 
@@ -1478,7 +1496,12 @@ function Delete-Checked {
   # （「持っている作品の更新をASで確認」で、消したあとも持っている作品として扱うため）
   if ($maybeN) {
     foreach ($r in $maybeRows) { if ($r.MatchPath) { Set-OwnedLink $script:Links $r.Code $r.MatchPath $true } }
-    try { Save-OwnedLinks $LinksPath $script:Links } catch { }
+    try { Save-OwnedLinks $LinksPath $script:Links }
+    catch {
+      $q = "「確かめた結果」を保存できませんでした。`n$LinksPath`n理由: $($_.Exception.Message)`n`n" +
+        "このまま消すと、「たぶん持っている」$maybeN 作品を合っていると確かめたことを、次の起動で覚えていません。`n`nブックマークを消すのを続けますか？"
+      if (-not (Ask-YesNo $q '保存できませんでした')) { return }
+    }
   }
 
   $report = New-Object System.Collections.Generic.List[string]
@@ -1535,7 +1558,14 @@ function Save-Settings {
     BookmarkFolder = (Get-SelectedFolder)
     ExtensionReady = [bool]$script:ExtensionReady
   }
-  try { [IO.File]::WriteAllText($SettingsPath, ($o | ConvertTo-Json), (New-Object Text.UTF8Encoding $false)) } catch { }
+  try { Write-TextFileSafely $SettingsPath ($o | ConvertTo-Json) }
+  catch {
+    # 数字を変えるたびに呼ばれるので、知らせるのは起動中に 1 回だけ
+    if (-not $script:SettingsSaveWarned) {
+      $script:SettingsSaveWarned = $true
+      Show-Error ("設定を保存できませんでした（次の起動では今の設定になりません。このあとは知らせません）。`n$SettingsPath`n理由: " + $_.Exception.Message)
+    }
+  }
 }
 
 function Load-Settings {
@@ -1551,8 +1581,10 @@ function Load-Settings {
       Refresh-Folders ([string]$o.BookmarkFolder)
       return
     } catch {
-      # 設定ファイルが壊れていたら、途中まで入れたものを消して初回と同じにする（重複させない）
+      # 設定ファイルが壊れていたら、途中まで入れたものを消して初回と同じにする（重複させない）。元のファイルは横に残して知らせる
+      $reason = $_.Exception.Message
       $src.List.Items.Clear(); $gd.List.Items.Clear()
+      $script:StartupWarnings.Add((Get-BrokenFileMessage $SettingsPath '設定' $reason))
     }
   }
   # 初回：見つかったブラウザのブックマークを最初から入れておく
@@ -1567,4 +1599,5 @@ $numTh.Add_ValueChanged({ Save-Settings })
 
 # ---------- 起動 ----------
 
+$form.Add_Shown({ if ($script:StartupWarnings.Count) { Show-Error ($script:StartupWarnings -join "`n`n――――――――`n`n") } })
 [void]$form.ShowDialog()
