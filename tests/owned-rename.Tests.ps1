@@ -95,7 +95,8 @@ Describe 'New-RenameName' {
   It 'フルパスが240文字を超えるなら作品名を切り詰める' {
     $parent = 'E:\' + ('x' * 200)
     $n = New-RenameName 'RJ01234567' ('あ' * 100) 'old_v1.0' $false $parent
-    (Join-Path $parent $n).Length | Should Not BeGreaterThan 240
+    # Join-Path はドライブが無いと失敗する（E: の無い CI など）ので、長さを測るだけの [IO.Path]::Combine を使う
+    ([IO.Path]::Combine($parent, $n)).Length | Should Not BeGreaterThan 240
     $n | Should Match '^RJ01234567 あ+ v1\.0$'
   }
 }
