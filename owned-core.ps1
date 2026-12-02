@@ -15,6 +15,12 @@ function Normalize-Title([string]$s) {
   $s = $s -replace '\[[^\]]*\]|【[^】]*】|\([^)]*\)|〔[^〕]*〕', ' '
   $s = $s -replace '(?:\bver(?:sion)?\.?\s*|\bv)\d+(?:[._\-]\d+)*[a-z]?', ' '
   $s = $s -replace '(体験版|trial|demo|完全版|製品版|dl版|パッケージ版|日本語版|english|translation|patch)', ' '
+  # ローマ数字だけの語（ii〜ix）を数字にして、「作品Ⅱ」「作品II」「作品2」をそろえる（Ⅱ は上の FormKC で II になっている）。
+  # 前後に英字が続くもの（mix・via など）は語の一部なので変えない。i・v・x だけの語は普通の英字と見分けられないので変えない
+  $s = [regex]::Replace($s, '(?<![a-z])(viii|vii|iii|ii|ix|iv|vi)(?![a-z])', {
+      param($m)
+      switch ($m.Value) { 'ii' { '2' } 'iii' { '3' } 'iv' { '4' } 'vi' { '6' } 'vii' { '7' } 'viii' { '8' } 'ix' { '9' } }
+    })
   $s = $s -replace '[^\p{L}\p{N}]', ''
   return $s
 }
