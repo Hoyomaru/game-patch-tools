@@ -111,7 +111,13 @@ Register-Route 'POST' '/api/pick-file' {
 function Get-UpdateDtos($State) {
   if (-not $State.ReceivedAt -or -not @($State.Owned).Count) { return @() }
   $info = ConvertFrom-ASRows $State.Head $State.Rows
-  @(Get-UpdateRows $State.Owned $info | ForEach-Object { ConvertTo-UpdateDto $_ })
+  @(Get-UpdateRows $State.Owned $info | ForEach-Object { ConvertTo-UpdateDto $_ ([string]$State.Logs[$_.Code]) })
+}
+
+# AS に渡してから 24 時間たつまでで、まだ調べ終わっていなければ「調べている途中」
+function Test-Checking($State) {
+  if (-not $State.CheckStartedAt -or $State.Done) { return $false }
+  try { return (((Get-Date) - [datetime]$State.CheckStartedAt).TotalHours -lt 24) } catch { return $false }
 }
 
 Register-Route 'GET' '/api/updates' {
@@ -120,6 +126,7 @@ Register-Route 'GET' '/api/updates' {
   [ordered]@{
     receivedAt = $st.ReceivedAt; ownedAt = $st.OwnedAt; ownedCount = @($st.Owned).Count
     missingDirs = @($st.MissingDirs); hasResults = [bool]$st.ReceivedAt; rows = @(Get-UpdateDtos $st)
+    checking = (Test-Checking $st); done = [bool]$st.Done; doneAt = $st.DoneAt; checkStartedAt = $st.CheckStartedAt
   }
 }
 
@@ -157,6 +164,7 @@ $script:JobFinishers['owned'] = {
   $st.Owned = $owned
   $st.OwnedAt = (Get-Date).ToString('s')
   $st.MissingDirs = @($Result.Missing)
+  if ($owned.Count) { $st.CheckStartedAt = (Get-Date).ToString('s'); $st.Done = $false; $st.DoneAt = $null }
   Save-WebState $StatePath $st
   if (-not $owned.Count) { throw 'RJ番号がわかる持っている作品が見つかりませんでした。設定の気になるリストとゲームフォルダを確かめてください。' }
   $parts = @($owned | ForEach-Object { if ($_.Version) { "$($_.Code)~$([uri]::EscapeDataString($_.Version))" } else { $_.Code } })
@@ -166,12 +174,14 @@ $script:JobFinishers['owned'] = {
 }
 
 # AS の結果（見出しと行）を確かめてから保存する。戻り値は作品の数
-function Save-ASRows($Head, $Rows) {
+# $Done: AS Patch Finder が全部調べ終えたとき（TSV の読み込みも、調べ終えたものとして扱う）
+function Save-ASRows($Head, $Rows, [bool]$Done) {
   $head = @($Head | ForEach-Object { [string]$_ })
   $rows = @($Rows | ForEach-Object { , @($_ | ForEach-Object { [string]$_ }) })
   $info = ConvertFrom-ASRows $head $rows
   $st = Read-WebState $StatePath
   $st.Head = $head; $st.Rows = $rows; $st.ReceivedAt = (Get-Date).ToString('s')
+  if ($Done) { $st.Done = $true; $st.DoneAt = $st.ReceivedAt }
   Save-WebState $StatePath $st
   return $info.Count
 }
@@ -179,7 +189,7 @@ function Save-ASRows($Head, $Rows) {
 Register-Route 'POST' '/api/as-results' {
   param($Req)
   if (-not $Req.Body -or -not $Req.Body.head) { throw 'AS Patch Finder の結果ではないようです。' }
-  @{ ok = $true; count = (Save-ASRows $Req.Body.head $Req.Body.rows) }
+  @{ ok = $true; count = (Save-ASRows $Req.Body.head $Req.Body.rows ([bool]$Req.Body.done)) }
 }
 
 Register-Route 'POST' '/api/updates/import' {
@@ -187,7 +197,7 @@ Register-Route 'POST' '/api/updates/import' {
   $lines = @(([string]$Req.Body.text) -split "`r?`n" | Where-Object { $_.Trim() })
   if (-not $lines.Count) { throw 'ファイルが空です。' }
   $rows = @($lines | Select-Object -Skip 1 | ForEach-Object { , @($_ -split "`t") })
-  @{ ok = $true; count = (Save-ASRows ($lines[0] -split "`t") $rows) }
+  @{ ok = $true; count = (Save-ASRows ($lines[0] -split "`t") $rows $true) }
 }
 
 # 版を直す計画。戻り値: @{ State; Owned（持っている作品の 1 件）; Row（Invoke-VersionRename に渡す形）; OldName; NewName }
@@ -230,6 +240,7 @@ Register-Route 'POST' '/api/updates/rename' {
   $r = Invoke-VersionRename $p.Row $p.NewName $RenameLogDir $links $LinksPath
   if (-not $r.Done) { throw $r.Reason }
   Set-OwnedPath $p.Owned $r.NewPath
+  $p.State.Logs[$p.Owned.Code] = [string]$r.Log
   Save-WebState $StatePath $p.State
   $row = @(Get-UpdateDtos $p.State | Where-Object { $_.code -eq $p.Owned.Code }) | Select-Object -First 1
   @{ row = $row; log = $r.Log; newName = $p.NewName }
@@ -247,6 +258,7 @@ Register-Route 'POST' '/api/updates/undo' {
     if (-not (Test-Path -LiteralPath $e.old) -or (Test-Path -LiteralPath $e.new)) { continue }
     foreach ($o in @($st.Owned | Where-Object { $_.Path -eq $e.new })) { Set-OwnedPath $o ([string]$e.old) }
   }
+  if ($r.Done) { foreach ($k in @($st.Logs.Keys)) { if ($st.Logs[$k] -eq $log) { $st.Logs.Remove($k) } } }
   Save-WebState $StatePath $st
   @{ done = $r.Done; skipped = @($r.Skipped | ForEach-Object { [ordered]@{ name = $_.Name; reason = $_.Reason } }) }
 }

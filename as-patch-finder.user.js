@@ -387,6 +387,11 @@
     return { head, rows, done: !!done };
   }
 
+  // 所持チェックに届かなかったときに、ほかの知らせのあとへ付け続ける一言
+  function returnNote(failed) {
+    return failed ? '（所持チェックに届きませんでした。所持チェックを起動し直したときは、所持チェックの「AS で更新を調べる」から開き直してください。結果はこのパネルと TSV に残っています）' : '';
+  }
+
   // 今の検索対象（queue）に入っていない作品のコード。検索結果か作品名が保存されているもの。
   // リストを入れ替えても前の結果は残るので、ブラウザの保存領域に溜まりすぎたときに消せるようにする
   function orphanCodes(results, queue, titles = {}) {
@@ -796,6 +801,7 @@
 
   let auto = loadAuto();
   let running = false, stopReq = false, panel = null, panelView = 'unmarked', lockTimer = null;
+  let returnFailed = false;   // 今回の検索で、所持チェックに結果が届かなかったか
 
   function loadAuto() {
     let a;
@@ -1044,25 +1050,22 @@
   // ---- 所持チェック（Web の画面）へ直接送る ----
   //   #apf-owned=…&apf-return=<port>.<合言葉> で開いたときだけ。届かなくても検索は続け、結果はパネルと TSV に残る
   const RETURN_TTL_MS = 24 * 60 * 60 * 1000;
-  let returnFailed = false;
+  // 届かなかったら returnFailed を立てる。知らせは autoMsg が毎回後ろに付ける（returnNote）
   function sendToOwned(done) {
     const r = auto.returnTo;
     if (!r || auto.list !== 'owned' || Date.now() - r.at > RETURN_TTL_MS || typeof GM_xmlhttpRequest !== 'function') return Promise.resolve('');
-    const fail = '（所持チェックには届きませんでした。所持チェックを起動し直したときは、所持チェックの「AS で更新を調べる」から開き直してください。結果はこのパネルと TSV に残っています）';
-    return new Promise(res => GM_xmlhttpRequest({
+    const failed = () => { const first = !returnFailed; returnFailed = true; if (first && !done) autoMsg(msgText); res0(''); };
+    let res0 = () => {};
+    return new Promise(res => { res0 = res; GM_xmlhttpRequest({
       method: 'POST',
       url: `http://127.0.0.1:${r.port}/api/as-results`,
       headers: { 'Content-Type': 'application/json', 'X-Owned-Token': r.token },
       data: JSON.stringify(returnPayload(TSV_HEAD, exportRows(false), done)),
       timeout: 15000,
-      onload: x => {
-        if (x.status === 200) { res(done ? '（所持チェックに送りました）' : ''); return; }
-        if (!returnFailed && !done) autoMsg(fail);
-        returnFailed = true; res(fail);
-      },
-      onerror: () => { if (!returnFailed && !done) autoMsg(fail); returnFailed = true; res(fail); },
-      ontimeout: () => { if (!returnFailed && !done) autoMsg(fail); returnFailed = true; res(fail); },
-    }));
+      onload: x => { if (x.status === 200) res(done && !returnFailed ? '（所持チェックに送りました）' : ''); else failed(); },
+      onerror: failed,
+      ontimeout: failed,
+    }); });
   }
 
   // ---- 書き出し ----
@@ -1162,7 +1165,7 @@
   function autoMsg(t) {
     msgText = t;
     const m = panel?.querySelector('.apf-msg');
-    if (m) m.textContent = t;
+    if (m) m.textContent = t + returnNote(returnFailed);
   }
 
   // 件数の集計（パネルの見出しと、検索中の部分更新で使う）
@@ -1313,7 +1316,7 @@
           saveAuto(); autoMsg(`${orphans.length}件の古い結果を消しました。`); renderPanel();
         } }, `リストにない作品の結果を消す（${orphans.length}件）`) : null,
         el('label', {}, '表示 ', view)),
-      el('div', { class: 'apf-msg' }, msgText),
+      el('div', { class: 'apf-msg' }, msgText + returnNote(returnFailed)),
       el('div', { class: 'apf-res' }, resultTable()));
   }
 

@@ -132,3 +132,12 @@ Describe 'ConvertTo-UpdateDto' {
     $d.isArchive | Should Be $false
   }
 }
+
+Describe 'ConvertTo-UpdateDto のスレッドの URL' {
+  It 'https 以外の URL は渡さない（javascript: など）' {
+    $r = New-Row; $r.Url = 'javascript:alert(1)'
+    (ConvertTo-UpdateDto $r).url | Should Be ''
+    $r.Url = 'https://www.anime-sharing.com/threads/x.1/'
+    (ConvertTo-UpdateDto $r).url | Should Be 'https://www.anime-sharing.com/threads/x.1/'
+  }
+}

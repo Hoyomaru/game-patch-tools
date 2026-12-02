@@ -67,9 +67,11 @@ function Test-PathUnderDirs([string]$Path, [string[]]$Dirs) {
 # ---------- 状態ファイル（as-results.json） ----------
 # ReceivedAt: AS の結果を受け取った日時 / Head・Rows: AS Patch Finder の見出しと行（TSV と同じ項目）
 # Owned: 持っている作品（Get-OwnedWorks の Code・Path・Name・Version）/ OwnedAt: それを集めた日時 / MissingDirs: そのとき見つからなかったゲームフォルダ
+# CheckStartedAt: 「AS で更新を調べる」で AS に渡した日時 / Done・DoneAt: AS Patch Finder が全部調べ終えたか・その日時
+# Logs: 版を直した作品の RJ番号 → 戻すための記録（rename-logs の中のファイル）
 
 function New-WebState {
-  [pscustomobject]@{ ReceivedAt = $null; Head = @(); Rows = @(); Owned = @(); OwnedAt = $null; MissingDirs = @() }
+  [pscustomobject]@{ ReceivedAt = $null; Head = @(); Rows = @(); Owned = @(); OwnedAt = $null; MissingDirs = @(); CheckStartedAt = $null; Done = $false; DoneAt = $null; Logs = @{} }
 }
 
 # ないときは空の形。壊れていたら横に写して（次の保存で消えないように）空の形
@@ -78,7 +80,9 @@ function Read-WebState([string]$Path) {
   if (-not (Test-Path -LiteralPath $Path)) { return $s }
   try {
     $o = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
-    foreach ($k in 'ReceivedAt', 'OwnedAt') { if ($o.$k) { $s.$k = [string]$o.$k } }
+    foreach ($k in 'ReceivedAt', 'OwnedAt', 'CheckStartedAt', 'DoneAt') { if ($o.$k) { $s.$k = [string]$o.$k } }
+    $s.Done = [bool]$o.Done
+    if ($o.Logs) { foreach ($p in $o.Logs.PSObject.Properties) { $s.Logs[$p.Name] = [string]$p.Value } }
     foreach ($k in 'Head', 'MissingDirs') { if ($null -ne $o.$k) { $s.$k = @($o.$k | ForEach-Object { [string]$_ }) } }
     if ($null -ne $o.Rows) { $s.Rows = @($o.Rows | ForEach-Object { , @($_ | ForEach-Object { [string]$_ }) }) }
     if ($null -ne $o.Owned) {
@@ -94,17 +98,21 @@ function Read-WebState([string]$Path) {
 function Save-WebState([string]$Path, $State) {
   $o = [ordered]@{
     ReceivedAt = $State.ReceivedAt; OwnedAt = $State.OwnedAt
+    CheckStartedAt = $State.CheckStartedAt; Done = [bool]$State.Done; DoneAt = $State.DoneAt; Logs = $(if ($State.Logs) { $State.Logs } else { @{} })
     Head = @($State.Head); Rows = @($State.Rows); Owned = @($State.Owned); MissingDirs = @($State.MissingDirs)
   }
   Write-TextFileSafely $Path (ConvertTo-Json -InputObject $o -Depth 10)
 }
 
 # Get-UpdateRows の 1 行を、画面に渡す形（JSON）にする。suggested は「版を ○○ に」に入れる版
-function ConvertTo-UpdateDto($Row) {
+# $UndoLog: この作品の版を直したときの記録（「戻す」に使う）。スレッドの URL は https のものだけ渡す（javascript: などを画面のリンクにしない）
+function ConvertTo-UpdateDto($Row, [string]$UndoLog = '') {
+  $url = [string]$Row.Url
+  if ($url -notmatch '^https://') { $url = '' }
   @{
     code = [string]$Row.Code; title = [string]$Row.Title; name = [string]$Row.Name; path = [string]$Row.Path
     isArchive = [bool]$Row.IsArchive; localVer = [string]$Row.LocalVer; folderVer = [string]$Row.FolderVer
-    latest = [string]$Row.Latest; url = [string]$Row.Url; fixed = [bool]$Row.Fixed
+    latest = [string]$Row.Latest; url = $url; fixed = [bool]$Row.Fixed; undoLog = $UndoLog
     suggested = $(if ($Row.Latest) { ConvertTo-FolderVersionText ([string]$Row.Latest) } else { '' })
   }
 }

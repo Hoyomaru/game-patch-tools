@@ -254,3 +254,43 @@ Describe '更新の API：ゲームフォルダが全部見つからない' {
   }
   Stop-TestServer $srv
 }
+
+Describe 'レビューで見つかったこと' {
+  $data = Join-Path $TestDrive 'review'
+  $games = Join-Path $TestDrive 'ゲーム2'
+  New-Item -ItemType Directory -Force (Join-Path $games '架空の冒険2 v1.02 [RJ01000001]') | Out-Null
+  New-UpdatesData $data @($games)
+  $srv = Start-TestServer $data 18737 -IdleSeconds 3
+
+  It '画面のファイルに CSP（ほかのサイトに埋め込ませない）が付く' {
+    $req = [Net.HttpWebRequest]::Create("http://127.0.0.1:18737/")
+    $res = $req.GetResponse(); $csp = $res.Headers['Content-Security-Policy']; $res.Close()
+    $csp | Should Match "default-src 'self'"
+    $csp | Should Match "frame-ancestors 'none'"
+  }
+  It '合図でなくても、要求があるあいだはサーバーが止まらない（フォルダを選ぶ窓を開いている間など）' {
+    [void](Invoke-Api $srv 'GET' '/api/ping')
+    foreach ($i in 1..5) { Start-Sleep -Milliseconds 1000; [void](Invoke-Api $srv 'GET' '/api/settings') }
+    $srv.Process.HasExited | Should Be $false
+  }
+  It 'check を始めると調べている途中になり、AS から done が届くと調べ終わりになる' {
+    $j = Invoke-JobWait $srv '/api/updates/check'
+    $u = Invoke-Api $srv 'GET' '/api/updates'
+    $u.checking | Should Be $true
+    $u.done | Should Be $false
+    [void](Invoke-Api $srv 'POST' '/api/as-results' @{ head = $script:Head; rows = @(Row 'RJ01000001' 'v1.10' 'v1.02' '新しい版あり'); done = $false })
+    (Invoke-Api $srv 'GET' '/api/updates').checking | Should Be $true
+    [void](Invoke-Api $srv 'POST' '/api/as-results' @{ head = $script:Head; rows = @(Row 'RJ01000001' 'v1.10' 'v1.02' '新しい版あり'); done = $true })
+    $u = Invoke-Api $srv 'GET' '/api/updates'
+    $u.checking | Should Be $false
+    $u.done | Should Be $true
+    $u.doneAt | Should Not BeNullOrEmpty
+  }
+  It '版を直したあと、画面を開き直しても「戻す」のための記録が行に残り、戻すと消える' {
+    $r = Invoke-Api $srv 'POST' '/api/updates/rename' @{ code = 'RJ01000001'; version = 'v1.10' }
+    (Invoke-Api $srv 'GET' '/api/updates').rows[0].undoLog | Should Be $r.log
+    [void](Invoke-Api $srv 'POST' '/api/updates/undo' @{ log = $r.log })
+    (Invoke-Api $srv 'GET' '/api/updates').rows[0].undoLog | Should Be ''
+  }
+  Stop-TestServer $srv
+}

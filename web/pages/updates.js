@@ -1,19 +1,18 @@
 // 「更新」の画面：持っている作品のうち、AS に手元より新しい版があるもの
 import { el, api, runJob, toast, banner, clearBanner, isJobBusy } from '../app.js';
-import { verText, versionArrow, fixLabel, whenText, filterRows, sortRows } from '../lib/format.js';
+import { verText, versionArrow, fixLabel, whenText, filterRows, sortRows, updatesView } from '../lib/format.js';
 
 const POLL_MS = 5000;
-const POLL_LIMIT_MS = 30 * 60 * 1000;
 const dlsiteUrl = code => `https://www.dlsite.com/maniax/work/=/product_id/${encodeURIComponent(code)}.html`;
 
 export function mountUpdates(root) {
   const s = {
     data: null,          // GET /api/updates の中身
+    view: '',            // updatesView の出し分け
     filter: '',
     open: null,          // 詳しい欄を開いている作品の code
     edit: null,          // 版を直している作品の code
-    logs: new Map(),     // 今回直した作品の code → 戻すための記録
-    poll: null, pollUntil: 0, lastReceived: null,
+    poll: null, lastReceived: null,
     alive: true,
   };
 
@@ -21,6 +20,9 @@ export function mountUpdates(root) {
     try {
       s.data = await api('GET', '/api/updates');
       render();
+      showMissing();
+      // AS で調べている途中なら（別の画面から戻ってきたときも）、届くのを待ち続ける
+      if (s.data.checking) startPolling(); else clearInterval(s.poll);
     } catch (e) {
       root.replaceChildren(el('div', { class: 'empty' }, el('p', {}, e.message)));
     }
@@ -45,22 +47,31 @@ export function mountUpdates(root) {
     banner(`持っている ${result.ownedCount} 作品（フォルダ名に版があるもの ${result.withVersion} 作品）を AS Patch Finder に渡しました。\n開いた AS のページで「開始」を押してください。検索が進むと、結果がここに届きます。`,
       'info', { key: 'waiting' });
     await load();
-    startPolling();
   }
 
+  // 調べている途中は結果が届くのを待つ。サーバーが「調べ終わった」と言うまで続ける（サーバーは 24 時間で途中扱いをやめる）
   function startPolling() {
+    if (s.poll) return;
     s.lastReceived = s.data?.receivedAt ?? null;
-    s.pollUntil = Date.now() + POLL_LIMIT_MS;
-    clearInterval(s.poll);
     s.poll = setInterval(async () => {
-      if (!s.alive || Date.now() > s.pollUntil) { clearInterval(s.poll); return; }
+      if (!s.alive) { clearInterval(s.poll); s.poll = null; return; }
       if (s.edit) return;                      // 版を入れている途中は描き直さない
       try {
         const d = await api('GET', '/api/updates');
-        if (d.receivedAt && d.receivedAt !== s.lastReceived) {
+        const changed = d.receivedAt && d.receivedAt !== s.lastReceived;
+        if (changed) {
           s.lastReceived = d.receivedAt;
           s.data = d;
-          render();
+          refresh();
+        }
+        if (!d.checking) {
+          clearInterval(s.poll); s.poll = null;
+          s.data = d; refresh();
+          if (d.done) {
+            const n = (d.rows || []).filter(r => !r.fixed).length;
+            banner(`調べ終わりました（${whenText(d.doneAt)}）。新しい版がある作品は ${n} です。`, 'info', { key: 'waiting' });
+          } else clearBanner('waiting');
+        } else if (changed) {
           banner(`AS から結果が届きました（${whenText(d.receivedAt)}）。検索が続いている間は、届くたびに新しくなります。`, 'info', { key: 'waiting' });
         }
       } catch { /* 帯は api が出す */ }
@@ -85,16 +96,15 @@ export function mountUpdates(root) {
 
   async function rename(code, version) {
     const r = await api('POST', '/api/updates/rename', { code, version });
-    s.logs.set(code, r.log);
     s.edit = null;
     toast(`名前を変えました：${r.newName}`, 'ok');
     await load();
   }
 
-  async function undo(code) {
+  async function undo(row) {
     try {
-      const r = await api('POST', '/api/updates/undo', { log: s.logs.get(code) });
-      if (r.done) { s.logs.delete(code); toast('名前を元に戻しました。', 'ok'); }
+      const r = await api('POST', '/api/updates/undo', { log: row.undoLog });
+      if (r.done) toast('名前を元に戻しました。', 'ok');
       else toast(`戻せませんでした：${r.skipped.map(x => x.reason).join('、') || '理由が分かりません'}`, 'error');
       await load();
     } catch (e) { toast(e.message, 'error'); }
@@ -107,21 +117,24 @@ export function mountUpdates(root) {
   // ---------- 描く ----------
 
   function head() {
+    return el('div', { class: 'page-head' }, headTitle, headMeta, el('span', { class: 'grow' }),
+      s.view === 'list' ? search : null,
+      el('button', { type: 'button', class: 'btn primary', onclick: check }, 'AS で更新を調べる'));
+  }
+
+  // 見出しの文字だけを今のデータに合わせる（絞り込みの欄は作り直さない：入力中に描き直しても続けて打てるように）
+  const headTitle = el('h1');
+  const headMeta = el('span', { class: 'meta' });
+  const search = el('input', { class: 'input search', type: 'search', placeholder: '作品名・RJ 番号で絞り込む', 'aria-label': '作品名・RJ 番号で絞り込む' });
+  search.addEventListener('input', () => { s.filter = search.value; renderTable(); });
+  function updateHead() {
     const d = s.data;
-    const rows = d.rows || [];
-    const todo = rows.filter(r => !r.fixed).length;
-    const search = el('input', { class: 'input search', type: 'search', placeholder: '作品名・RJ 番号で絞り込む', 'aria-label': '作品名・RJ 番号で絞り込む', value: s.filter });
-    search.addEventListener('input', () => { s.filter = search.value; renderTable(); });
-    const meta = [
+    const todo = (d.rows || []).filter(r => !r.fixed).length;
+    headTitle.textContent = s.view === 'list' || s.view === 'none' ? `新しい版がある作品 ${todo}` : '更新';
+    headMeta.textContent = [
       d.receivedAt ? `AS で調べた ${whenText(d.receivedAt)}` : null,
       d.ownedCount ? `持っている作品 ${d.ownedCount}` : null,
     ].filter(Boolean).join('　・　');
-    return el('div', { class: 'page-head' },
-      el('h1', {}, d.hasResults ? `新しい版がある作品 ${todo}` : '更新'),
-      meta ? el('span', { class: 'meta' }, meta) : null,
-      el('span', { class: 'grow' }),
-      d.hasResults && rows.length ? search : null,
-      el('button', { type: 'button', class: 'btn primary', onclick: check }, 'AS で更新を調べる'));
   }
 
   function emptyState() {
@@ -136,20 +149,42 @@ export function mountUpdates(root) {
 
   let tableBox = null;
 
-  function render() {
-    if (!s.alive) return;
+  // 結果はあるが、持っている作品をまだ集めていない（TSV を先に読み込んだなど）
+  function needOwnedState() {
+    return el('div', { class: 'empty' },
+      el('p', {}, 'AS の結果はありますが、手元の持っている作品をまだ集めていません。「AS で更新を調べる」を押すと、ゲームフォルダを調べて新しい版がある作品を出します。'),
+      el('button', { type: 'button', class: 'btn primary', onclick: check }, 'AS で更新を調べる'));
+  }
+
+  // 見つからないゲームフォルダの帯（画面を開いたとき・調べ直したときだけ。届くたびには出し直さない）
+  function showMissing() {
     const d = s.data;
     if (d.missingDirs?.length) {
       banner(`見つからないゲームフォルダ ${d.missingDirs.length} か所を飛ばしました。ドライブがつながっているか確かめてください。\n${d.missingDirs.join('\n')}`, 'warn', { key: 'missing' });
     } else clearBanner('missing');
+  }
+
+  function render() {
+    if (!s.alive) return;
+    s.view = updatesView(s.data);
+    updateHead();
     tableBox = el('div');
     const parts = [head()];
-    if (!d.hasResults) parts.push(emptyState());
+    if (s.view === 'start') parts.push(emptyState());
+    else if (s.view === 'needOwned') parts.push(needOwnedState());
     else parts.push(tableBox, el('p', { class: 'faint', style: 'margin-top:12px;font-size:13px' },
       'AS から結果が届かないときは、AS Patch Finder で保存した結果を ',
       el('button', { type: 'button', class: 'btn link', onclick: () => fileInput.click() }, 'TSV で読み込めます'), '。'));
     root.replaceChildren(...parts, fileInput);
-    if (d.hasResults) renderTable();
+    if (s.view === 'list' || s.view === 'none') renderTable();
+  }
+
+  // 届いた結果で描き直す。出し分けが変わらなければ、見出しの文字と一覧だけ
+  function refresh() {
+    if (!s.alive) return;
+    if (updatesView(s.data) !== s.view) { render(); return; }
+    updateHead();
+    renderTable();
   }
 
   function renderTable() {
@@ -180,7 +215,7 @@ export function mountUpdates(root) {
       el('span', { class: 'title' }, r.title || r.name), el('span', { class: 'code faint' }, r.code));
     const actions = r.fixed
       ? [el('span', { class: 'tag done' }, '直した'),
-         s.logs.has(r.code) ? el('button', { type: 'button', class: 'btn small', onclick: () => undo(r.code) }, '戻す') : null]
+         r.undoLog ? el('button', { type: 'button', class: 'btn small', onclick: () => undo(r) }, '戻す') : null]
       : [r.url ? el('a', { class: 'btn small', href: r.url, target: '_blank', rel: 'noopener noreferrer' }, 'スレッド') : null,
          el('button', { type: 'button', class: 'btn small primary', onclick: () => { s.open = r.code; s.edit = r.code; renderTable(); } }, fixLabel(r.suggested))];
     const tr = el('tr', { class: [r.fixed ? 'fixed' : '', isOpen ? 'open' : ''].join(' ').trim() || null },

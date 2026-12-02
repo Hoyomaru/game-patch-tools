@@ -124,6 +124,9 @@ function Send-Response($Ctx, [int]$Status, [byte[]]$Bytes, [string]$Type, [switc
   $res.StatusCode = $Status
   $res.ContentType = $Type
   $res.Headers['X-Content-Type-Options'] = 'nosniff'
+  # ほかのサイトに埋め込ませない・この画面のファイル以外のスクリプトを動かさない（style 属性は画面の部品が使う）
+  $res.Headers['Content-Security-Policy'] = "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+  $res.Headers['Referrer-Policy'] = 'no-referrer'
   if ($NoCache) { $res.Headers['Cache-Control'] = 'no-store' }
   $res.ContentLength64 = $Bytes.Length
   if ($Bytes.Length) { $res.OutputStream.Write($Bytes, 0, $Bytes.Length) }
@@ -187,6 +190,8 @@ try {
     if ($task.Wait(200)) {
       $ctx = $task.Result
       try { Invoke-Request $ctx } catch { try { Send-Json $ctx 500 @{ error = $_.Exception.Message } } catch { } }
+      # 要求を受けたら、画面が開いているとみなす（フォルダを選ぶ窓の間は合図を処理できず、待たせていた合図がまとめて届くため）
+      if ($script:PingSeen) { $script:LastPing = Get-Date }
       if (-not $script:Running) { break }
       $task = $listener.GetContextAsync()
     }

@@ -62,3 +62,12 @@ test('直した行は後ろに並べる（元の順は保つ）', async () => {
   const rows = [{ code: 'A', fixed: true }, { code: 'B', fixed: false }, { code: 'C', fixed: false }];
   assert.deepEqual(f.sortRows(rows).map(r => r.code), ['B', 'C', 'A']);
 });
+
+test('更新の画面の出し分け', async () => {
+  const f = await load();
+  assert.equal(f.updatesView({ hasResults: false, ownedCount: 0, rows: [] }), 'start');
+  // TSV を先に読み込んだなど、AS の結果はあるが持っている作品をまだ集めていない
+  assert.equal(f.updatesView({ hasResults: true, ownedCount: 0, rows: [] }), 'needOwned');
+  assert.equal(f.updatesView({ hasResults: true, ownedCount: 5, rows: [] }), 'none');
+  assert.equal(f.updatesView({ hasResults: true, ownedCount: 5, rows: [{ code: 'RJ01000001' }] }), 'list');
+});

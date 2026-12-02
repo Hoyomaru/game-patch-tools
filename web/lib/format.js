@@ -48,3 +48,12 @@ export function filterRows(rows, text) {
 export function sortRows(rows) {
   return [...rows.filter(r => !r.fixed), ...rows.filter(r => r.fixed)];
 }
+
+// 更新の画面に何を出すか
+//   start: AS の結果がまだない / needOwned: 結果はあるが持っている作品をまだ集めていない（TSV を先に読み込んだなど）
+//   none: 新しい版がある作品はない / list: 一覧
+export function updatesView(d) {
+  if (!d?.hasResults) return 'start';
+  if (!d.ownedCount) return 'needOwned';
+  return d.rows?.length ? 'list' : 'none';
+}
