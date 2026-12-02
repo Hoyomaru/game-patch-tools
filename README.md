@@ -239,10 +239,10 @@ PowerShell 5.1 は BOM のない ps1 を日本語の文字コード（CP932）�
 
 ### テスト
 
-AS Patch Finder のバージョンの読み取りや最新の判定を変えたら、次のコマンドで確かめます（Node.js 18 以上。追加のインストールは不要）。
+AS Patch Finder のバージョンの読み取りや最新の判定を変えたら、次のコマンドで確かめます（Node.js 22 以上。追加のインストールは不要。22・24 はフォルダを渡すと読めないので、ファイルを glob で渡します）。
 
 ```
-node --test tests/
+node --test "tests/*.test.js"
 ```
 
 所持チェック（`owned-*.ps1`）を変えたら、Pester のテストで確かめます（Windows に最初から入っている Pester 3.4 で動きます）。

@@ -1,5 +1,5 @@
 // 拡張機能「所持チェック ブックマーク係」の判定部分（edge-extension/ops.js）のテスト。
-// 実行: node --test tests/
+// 実行: node --test "tests/*.test.js"（Node.js 22 以上。22・24 はフォルダを渡すと読めないので、ファイルを glob で渡す）
 // 作品名はすべて架空のものです。
 'use strict';
 const test = require('node:test');

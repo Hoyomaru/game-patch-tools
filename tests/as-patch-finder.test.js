@@ -1,5 +1,5 @@
 // AS Patch Finder の「解析」部分（画面を触らない処理）のテスト。
-// 実行: node --test tests/
+// 実行: node --test "tests/*.test.js"（Node.js 22 以上。22・24 はフォルダを渡すと読めないので、ファイルを glob で渡す）
 // タイトルはすべて架空のものです。
 'use strict';
 const test = require('node:test');

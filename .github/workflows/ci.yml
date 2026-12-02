@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: '24.x'
       - name: JavaScript のテスト
-        run: node --test tests/
+        run: node --test "tests/*.test.js"
       - name: JavaScript の構文
         shell: bash
         run: for f in *.js edge-extension/*.js; do node --check "$f"; done
