@@ -347,3 +347,179 @@ $script:JobFinishers['dedupe-delete'] = {
     failed = @(@($Result.Failed) | ForEach-Object { [ordered]@{ name = [string]$_.Name; reason = [string]$_.Reason } })
   }
 }
+
+# ---------- ブックマークを書き換える（まとめて追加・まとめる・バックアップから戻す） ----------
+
+# 書き込み先：気になるリストの Bookmarks ファイルが 1 つならそれ、複数なら $Target（その中にあるもの）
+function Resolve-BookmarkTarget([string]$Target) {
+  $files = @(Get-BookmarkSources (Get-OwnedSettings))
+  if (-not $files.Count) { throw '気になるリストに、ブラウザ（Chrome / Edge）のブックマークを足してください。' }
+  if ($Target) {
+    $hit = @($files | Where-Object { $_ -ieq $Target })
+    if (-not $hit.Count) { throw 'その書き込み先は、気になるリストのブックマークではありません。' }
+    return $hit[0]
+  }
+  if ($files.Count -eq 1) { return $files[0] }
+  throw 'ブックマークが複数あるので、書き込み先を選んでください。'
+}
+
+# 1 つのファイルへの書き換え。消すと同じ決まり。$EdgeUrls は拡張機能に渡す URL、$Direct は直接書き換える処理（@{ Count; Backup } を返す）
+function Invoke-BookmarkWrite([string]$File, [string]$Folder, [string[]]$EdgeUrls, [scriptblock]$Direct) {
+  $s = Get-OwnedSettings
+  $edgeProfile = Get-EdgeProfileDir $File
+  if ($edgeProfile) {
+    if (-not $s.extensionReady) { return [ordered]@{ kind = 'needExtension'; file = $File; extensionDir = $ExtensionDir } }
+    return (New-BookmarkOp $File $edgeProfile $EdgeUrls $Folder)
+  }
+  if (Test-BookmarksSynced $File) { return [ordered]@{ kind = 'skipped'; file = $File; reason = $SyncedOtherBrowserMsg } }
+  $running = if ($SkipBrowserCheck) { @() } else { @(Get-RunningBrowser $File) }
+  if ($running.Count) { return [ordered]@{ kind = 'browserRunning'; file = $File; browsers = $running } }
+  $r = & $Direct
+  [ordered]@{ kind = 'done'; file = $File; count = [int]$r.Count; backup = [string]$r.Backup }
+}
+
+$script:Plans = @{}   # 下見の id → @{ Kind; File; Folder; Items / Codes / Sub }
+
+# --- まとめて追加 ---
+
+$script:BulkPreviewBody = {
+  param($Job, $A)
+  $items = @(Read-WishlistFromText $A.Text)
+  if (-not $items.Count) { throw 'DLsite の作品URL（RJ番号入り）が見つかりませんでした。' }
+  $titleError = ''; $failed = 0
+  if ($A.FetchTitles) {
+    $need = @($items | Where-Object { -not $_.Title } | ForEach-Object Code)
+    if ($need.Count) {
+      $Job.Message = "作品名を取っています…（送るのは RJ 番号だけ・$($need.Count) 件）"
+      if ($A.Fake) { $titles = @{}; foreach ($c in $need) { if ($A.Fake.Titles[$c]) { $titles[$c] = $A.Fake.Titles[$c] } } }
+      else { $titles = Get-DLsiteTitles $need; $failed = [int]$global:DLsiteFailedCount; $titleError = [string]$global:DLsiteLastError }
+      foreach ($it in $items) { if (-not $it.Title -and $titles[$it.Code]) { $it.Title = $titles[$it.Code] } }
+    }
+  }
+  $ownedN = 0; $missing = @()
+  if ($A.SkipOwned -and @($A.GameDirs).Count) {
+    $Job.Message = 'ゲームフォルダと照らし合わせています…'
+    $missing = @($A.GameDirs | Where-Object { -not (Test-Path -LiteralPath $_) })
+    $cands = if ($A.Cands) { $A.Cands } else { Get-GameCandidates $A.GameDirs $A.Depth }
+    $owned = @{}
+    Compare-Owned $items $cands $A.Threshold (Read-OwnedLinks $A.LinksPath) | Where-Object Status -eq 'owned' | ForEach-Object { $owned[$_.Code] = 1 }
+    $ownedN = $owned.Count
+    $items = @($items | Where-Object { -not $owned[$_.Code] })
+  }
+  $plan = Add-BookmarksToFolder $A.File $A.Folder $items $A.BackupDir -DryRun
+  $added = @($plan.Added)
+  @{ Items = $items; Added = $added.Count; Skipped = [int]$plan.Skipped; Owned = $ownedN; NoTitle = @($added | Where-Object { $_ -match '^(?:RJ|VJ|BJ|RE)\d+$' }).Count
+     TitleFailed = $failed; TitleError = $titleError; Missing = $missing }
+}
+
+Register-Route 'POST' '/api/bulk-add/preview' {
+  param($Req)
+  $s = Get-OwnedSettings
+  if (-not $s.bookmarkFolder) { throw '先に設定で「ブックマークのフォルダ」（追加先）を選んでください。' }
+  $file = Resolve-BookmarkTarget ([string]$Req.Body.target)
+  $key = Get-CandKey $s
+  $id = Start-OwnedJob $JobHost 'bulk-preview' $script:BulkPreviewBody @{
+    Text = [string]$Req.Body.text; FetchTitles = [bool]$Req.Body.fetchTitles; SkipOwned = [bool]$Req.Body.skipOwned
+    File = $file; Folder = $s.bookmarkFolder; BackupDir = $BackupDir; LinksPath = $LinksPath
+    GameDirs = @($s.gameDirs); Depth = $s.depth; Threshold = $s.threshold; Fake = (Read-FakeDLsite)
+    Cands = $(if ($script:Check.Cands -and $script:Check.CandKey -eq $key) { $script:Check.Cands } else { $null })
+  }
+  @{ id = $id }
+}
+
+$script:JobFinishers['bulk-preview'] = {
+  param($Result)
+  $s = Get-OwnedSettings
+  $planId = [guid]::NewGuid().ToString('N').Substring(0, 12)
+  $script:Plans[$planId] = @{ Kind = 'add'; File = (Resolve-BookmarkTarget ''); Folder = $s.bookmarkFolder; Items = @($Result.Items) }
+  [ordered]@{
+    planId = $planId; folder = $s.bookmarkFolder; added = [int]$Result.Added; skippedInFolder = [int]$Result.Skipped; owned = [int]$Result.Owned
+    noTitle = [int]$Result.NoTitle; titleFailed = [int]$Result.TitleFailed; titleError = [string]$Result.TitleError; missingDirs = @($Result.Missing)
+  }
+}
+
+function Get-Plan([string]$Id, [string]$Kind) {
+  $p = $script:Plans[$Id]
+  if (-not $p -or $p.Kind -ne $Kind) { throw 'その下見はもうありません。もう一度、下見からやり直してください。' }
+  return $p
+}
+
+Register-Route 'POST' '/api/bulk-add/apply' {
+  param($Req)
+  $p = Get-Plan ([string]$Req.Body.planId) 'add'
+  $send = @($p.Items | ForEach-Object { [pscustomobject]@{ Code = $_.Code; Url = $_.Url; Title = $(if ($_.Title -and $_.Title -ne '(タイトル不明)') { $_.Title } else { $_.Code }) } })
+  $urls = @(New-BookmarkOpUrls -Op 'add' -Folder $p.Folder -Items $send -RootIndex (Get-BookmarkRootIndex $p.File $p.Folder))
+  $r = Invoke-BookmarkWrite $p.File $p.Folder $urls { $x = Add-BookmarksToFolder $p.File $p.Folder $p.Items $BackupDir; @{ Count = @($x.Added).Count; Backup = $x.Backup } }
+  if ($r.kind -in 'done', 'edge') { $script:Plans.Remove([string]$Req.Body.planId) }
+  @{ results = @($r) }
+}
+
+# --- AS で見つかった作品をまとめる ---
+
+Register-Route 'POST' '/api/as-move/preview' {
+  param($Req)
+  $s = Get-OwnedSettings
+  if (-not $script:Check.Results) { throw '先に「照らし合わせる」を押してください。' }
+  if (-not $s.bookmarkFolder) { throw '先に設定で「ブックマークのフォルダ」を選んでください（その中にサブフォルダを作ります）。' }
+  $name = ([string]$Req.Body.name).Trim()
+  if (-not $name) { throw 'まとめる先のフォルダ名を入れてください。' }
+  $file = Resolve-BookmarkTarget ([string]$Req.Body.target)
+  $info = Get-ASInfoForCheck
+  # 持っている作品は消す対象なので除く。「見送り」の印を付けた作品も除く
+  $rows = @($script:Check.Results | Where-Object { $_.Status -ne 'owned' -and $info[$_.Code] -and $info[$_.Code].Found })
+  $skipN = @($rows | Where-Object { $info[$_.Code].Mark -eq '見送り' }).Count
+  $codes = @($rows | Where-Object { $info[$_.Code].Mark -ne '見送り' } | ForEach-Object Code)
+  if (-not $codes.Count) { throw 'まとめる作品がありません（AS で見つかった「持っていない」「たぶん」の作品がありません。AS の結果を読み込んだか確かめてください）。' }
+  $plan = Move-BookmarksToSubfolder $file $s.bookmarkFolder $name $codes $BackupDir -DryRun
+  if (-not @($plan.Moved).Count) { throw "まとめるものはありません（どれもすでに「$name」の中にあります）。" }
+  $planId = [guid]::NewGuid().ToString('N').Substring(0, 12)
+  $script:Plans[$planId] = @{ Kind = 'move'; File = $file; Folder = $s.bookmarkFolder; Codes = $codes; Sub = $name }
+  [ordered]@{ planId = $planId; folder = $s.bookmarkFolder; name = $name; moved = @($plan.Moved).Count; created = [bool]$plan.Created; skippedMark = $skipN }
+}
+
+Register-Route 'POST' '/api/as-move/apply' {
+  param($Req)
+  $p = Get-Plan ([string]$Req.Body.planId) 'move'
+  $urls = @(New-BookmarkOpUrls -Op 'move' -Folder $p.Folder -Codes $p.Codes -Sub $p.Sub -RootIndex (Get-BookmarkRootIndex $p.File $p.Folder))
+  $r = Invoke-BookmarkWrite $p.File $p.Folder $urls { $x = Move-BookmarksToSubfolder $p.File $p.Folder $p.Sub $p.Codes $BackupDir; @{ Count = @($x.Moved).Count; Backup = $x.Backup } }
+  if ($r.kind -in 'done', 'edge') { $script:Plans.Remove([string]$Req.Body.planId) }
+  @{ results = @($r) }
+}
+
+# --- バックアップから戻す ---
+
+Register-Route 'GET' '/api/backups' {
+  param($Req)
+  $items = @()
+  if (Test-Path -LiteralPath $BackupDir) {
+    $items = @(Get-ChildItem -LiteralPath $BackupDir -Filter 'Bookmarks-*' -File | Where-Object { $_.Name -notlike '*.tmp' } | Sort-Object LastWriteTime -Descending | ForEach-Object {
+      [ordered]@{ name = $_.Name; at = $_.LastWriteTime.ToString('s'); browser = $(if ($_.Name -match '^Bookmarks-([^-]+)-') { $Matches[1] } else { '' }); size = $_.Length }
+    })
+  }
+  $files = @(Get-BookmarkSources (Get-OwnedSettings))
+  @{ items = $items; targets = $files; dir = $BackupDir }
+}
+
+Register-Route 'POST' '/api/backups/restore' {
+  param($Req)
+  $name = [string]$Req.Body.name
+  $src = Join-Path $BackupDir $name
+  if (-not $name -or $name -match '[\\/]' -or -not (Test-PathUnderDirs $src @($BackupDir)) -or -not (Test-Path -LiteralPath $src -PathType Leaf)) { throw 'そのバックアップは見つかりません。' }
+  if (-not (Test-BookmarksFile $src)) { throw 'このファイルはブックマークのバックアップではないようです。' }
+  $target = Resolve-BookmarkTarget ([string]$Req.Body.target)
+  if (Test-BookmarksSynced $target) {
+    throw '同期がオンなので戻せません（ファイルを戻しても、同期で今の状態に戻されます）。Edge の「お気に入り」→「削除したお気に入りの復元」を使うか、同期をオフにしてから使ってください。'
+  }
+  $running = if ($SkipBrowserCheck) { @() } else { @(Get-RunningBrowser $target) }
+  if ($running.Count) { return [ordered]@{ kind = 'browserRunning'; file = $target; browsers = $running } }
+  $before = Backup-BookmarksFile $target $BackupDir 'before-restore'
+  Copy-Item -LiteralPath $src -Destination $target -Force
+  [ordered]@{ kind = 'done'; file = $target; before = (Split-Path -Leaf $before) }
+}
+
+Register-Route 'POST' '/api/backups/open-folder' {
+  param($Req)
+  New-Item -ItemType Directory -Force $BackupDir | Out-Null
+  Start-Process explorer.exe "`"$BackupDir`""
+  @{ ok = $true }
+}

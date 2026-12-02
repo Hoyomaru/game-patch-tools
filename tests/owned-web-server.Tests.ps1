@@ -595,3 +595,71 @@ Describe '重なった作品の API' {
   }
   Stop-TestServer $srv
 }
+
+Describe 'ブックマークを書き換える 3 つの API' {
+  $data = Join-Path $TestDrive 'bmw'
+  $games = Join-Path $TestDrive 'ゲーム9'
+  New-Item -ItemType Directory -Force (Join-Path $games '架空の冒険2 v1.02 [RJ01000001]') | Out-Null
+  $bm = Join-Path $TestDrive 'bmwplain\Bookmarks'
+  New-TestBookmarks $bm
+  New-CheckData $data $bm @($games)
+  $srv = Start-TestServer $data 18747 -ExtraArgs @('-SkipBrowserCheck', '-FakeDLsite')
+  [IO.File]::WriteAllText((Join-Path $data 'fake-dlsite.json'), '{"search":{},"titles":{}}', (New-Object Text.UTF8Encoding $false))
+
+  It 'まとめて追加の下見：フォルダにある・持っている・作品名なしを数え、残りだけ足す' {
+    $text = "https://www.dlsite.com/maniax/work/=/product_id/RJ01000001.html`nhttps://www.dlsite.com/maniax/work/=/product_id/RJ01000006.html`nhttps://www.dlsite.com/maniax/work/=/product_id/RJ01000040.html"
+    $j = Invoke-JobWait $srv '/api/bulk-add/preview' @{ text = $text; fetchTitles = $false; skipOwned = $true }
+    $j.state | Should Be 'done'
+    $j.result.added | Should Be 1
+    $j.result.skippedInFolder | Should Be 1
+    $j.result.owned | Should Be 1
+    $j.result.noTitle | Should Be 1
+    $x = @((Invoke-Api $srv 'POST' '/api/bulk-add/apply' @{ planId = $j.result.planId }).results)[0]
+    $x.kind | Should Be 'done'
+    $x.count | Should Be 1
+    Get-Content -LiteralPath $bm -Raw -Encoding UTF8 | Should Match 'RJ01000040'
+  }
+  It 'AS で見つかった作品をまとめる：読み込んだ AS の結果で見つかった作品を、サブフォルダへ移す' {
+    [void](Invoke-JobWait $srv '/api/check/run')
+    $tsv = (@(($script:Head -join "`t"), ((Row 'RJ01000009' 'v1.0' '' '') -join "`t")) -join "`r`n")
+    (Invoke-Api $srv 'POST' '/api/check/as-import' @{ text = $tsv }).count | Should Be 1
+    $p = Invoke-Api $srv 'POST' '/api/as-move/preview' @{ name = 'ASで見つかった' }
+    $p.moved | Should Be 1
+    $p.created | Should Be $true
+    $x = @((Invoke-Api $srv 'POST' '/api/as-move/apply' @{ planId = $p.planId }).results)[0]
+    $x.kind | Should Be 'done'
+    $o = Get-Content -LiteralPath $bm -Raw -Encoding UTF8 | ConvertFrom-Json
+    $shelf = @($o.roots.bookmark_bar.children | Where-Object name -eq '架空の棚')[0]
+    $sub = @($shelf.children | Where-Object name -eq 'ASで見つかった')[0]
+    @($sub.children | Where-Object { $_.url -match 'RJ01000009' }).Count | Should Be 1
+  }
+  It 'バックアップの一覧から戻すと、戻す前の分も取ってから上書きする' {
+    $list = @((Invoke-Api $srv 'GET' '/api/backups').items)
+    $list.Count -ge 2 | Should Be $true
+    $oldest = $list[-1]
+    $r = Invoke-Api $srv 'POST' '/api/backups/restore' @{ name = $oldest.name }
+    $r.kind | Should Be 'done'
+    @(Get-ChildItem (Join-Path $data 'bookmark-backups') -Filter 'Bookmarks-before-restore-*').Count | Should Be 1
+    Get-Content -LiteralPath $bm -Raw -Encoding UTF8 | Should Not Match 'RJ01000040'
+  }
+  It 'バックアップの外の名前は断る' {
+    (Send-Http $srv 'POST' '/api/backups/restore' @{ name = '..\..\Bookmarks' }).Status | Should Be 400
+  }
+  Stop-TestServer $srv
+}
+
+Describe 'バックアップから戻す：同期がオン' {
+  $data = Join-Path $TestDrive 'bmw2'
+  $bm = Join-Path $TestDrive 'bmw2synced\Bookmarks'
+  New-TestBookmarks $bm -Synced
+  New-CheckData $data $bm @((Join-Path $TestDrive 'ゲーム9'))
+  New-Item -ItemType Directory -Force (Join-Path $data 'bookmark-backups') | Out-Null
+  Copy-Item -LiteralPath $bm -Destination (Join-Path $data 'bookmark-backups\Bookmarks-Other-20260101-000000')
+  $srv = Start-TestServer $data 18748 -ExtraArgs @('-SkipBrowserCheck')
+  It '戻さずに理由を返す' {
+    $r = Send-Http $srv 'POST' '/api/backups/restore' @{ name = 'Bookmarks-Other-20260101-000000' }
+    $r.Status | Should Be 400
+    $r.Body.error | Should Match '同期'
+  }
+  Stop-TestServer $srv
+}

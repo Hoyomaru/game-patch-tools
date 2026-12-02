@@ -341,9 +341,7 @@ function Get-BookmarkSources($s) { @(@($s.sources) | Where-Object { $_ -and (Tes
 
 function Get-CheckDto {
   $s = Get-OwnedSettings
-  $info = @{}
-  $st = Read-WebState $StatePath
-  if ($st.ReceivedAt) { try { $info = ConvertFrom-ASRows $st.Head $st.Rows } catch { $info = @{} } }
+  $info = Get-ASInfoForCheck
   $canDelete = [bool](Get-BookmarkSources $s).Count
   $rows = @(foreach ($r in @($script:Check.Results)) {
     if (-not $r) { continue }
@@ -366,6 +364,29 @@ function Get-CheckDto {
 }
 
 Register-Route 'GET' '/api/check' { param($Req) Get-CheckDto }
+
+# 照らし合わせで使う AS の結果：更新で受け取ったものに、読み込んだ「気になる」の結果を重ねる
+function Get-ASInfoForCheck {
+  $info = @{}
+  $st = Read-WebState $StatePath
+  if ($st.ReceivedAt) { try { $info = ConvertFrom-ASRows $st.Head $st.Rows } catch { $info = @{} } }
+  if ($st.WishReceivedAt) { try { $w = ConvertFrom-ASRows $st.WishHead $st.WishRows; foreach ($k in $w.Keys) { $info[$k] = $w[$k] } } catch { } }
+  return $info
+}
+
+# 「持っていない作品を AS で検索」の結果（AS Patch Finder で保存した TSV）を読み込む。更新の結果とは別に残す
+Register-Route 'POST' '/api/check/as-import' {
+  param($Req)
+  $lines = @(([string]$Req.Body.text) -split "`r?`n" | Where-Object { $_.Trim() })
+  if (-not $lines.Count) { throw 'ファイルが空です。' }
+  $head = @($lines[0] -split "`t")
+  $rows = @($lines | Select-Object -Skip 1 | ForEach-Object { , @($_ -split "`t") })
+  $info = ConvertFrom-ASRows $head $rows
+  $st = Read-WebState $StatePath
+  $st.WishHead = $head; $st.WishRows = $rows; $st.WishReceivedAt = (Get-Date).ToString('s')
+  Save-WebState $StatePath $st
+  @{ ok = $true; count = $info.Count }
+}
 
 # 前回の候補で照らし合わせ直す（対応を覚えたあと・消したあと）。候補がなければ止まる
 function Invoke-RecheckNow {
@@ -422,10 +443,7 @@ Register-Route 'POST' '/api/check/delete' {
     if ($edgeProfile) {
 
       $urls = @(New-BookmarkOpUrls -Op 'delete' -Folder $folder -Codes $codes -RootIndex (Get-BookmarkRootIndex $bf $folder))
-      [void](Backup-BookmarksFile $bf $BackupDir)
-      $id = [guid]::NewGuid().ToString('N').Substring(0, 12)
-      $script:BookmarkOps[$id] = @{ File = $bf; Profile = $edgeProfile; Urls = $urls; Before = @{} }
-      [ordered]@{ kind = 'edge'; id = $id; file = $bf; folder = $folder; steps = $urls.Count }
+      New-BookmarkOp $bf $edgeProfile $urls $folder
       continue
     }
     if (Test-BookmarksSynced $bf) { [ordered]@{ kind = 'skipped'; file = $bf; reason = $SyncedOtherBrowserMsg }; continue }
@@ -435,6 +453,14 @@ Register-Route 'POST' '/api/check/delete' {
     [ordered]@{ kind = 'done'; file = $bf; removed = @($r.Removed).Count; backup = [string]$r.Backup }
   })
   @{ results = $results }
+}
+
+# 拡張機能で書き換える操作を作る（バックアップを取ってから）。戻り値は画面に返す形
+function New-BookmarkOp([string]$File, [string]$EdgeProfile, [string[]]$Urls, [string]$Folder) {
+  [void](Backup-BookmarksFile $File $BackupDir)
+  $id = [guid]::NewGuid().ToString('N').Substring(0, 12)
+  $script:BookmarkOps[$id] = @{ File = $File; Profile = $EdgeProfile; Urls = @($Urls); Before = @{} }
+  [ordered]@{ kind = 'edge'; id = $id; file = $File; folder = $Folder; steps = @($Urls).Count }
 }
 
 function Get-BookmarkOp([string]$Id, $Step) {

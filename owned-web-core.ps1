@@ -71,7 +71,8 @@ function Test-PathUnderDirs([string]$Path, [string[]]$Dirs) {
 # Logs: 版を直した作品の RJ番号 → 戻すための記録（rename-logs の中のファイル）
 
 function New-WebState {
-  [pscustomobject]@{ ReceivedAt = $null; Head = @(); Rows = @(); Owned = @(); OwnedAt = $null; MissingDirs = @(); CheckStartedAt = $null; Done = $false; DoneAt = $null; Logs = @{} }
+  [pscustomobject]@{ ReceivedAt = $null; Head = @(); Rows = @(); Owned = @(); OwnedAt = $null; MissingDirs = @(); CheckStartedAt = $null; Done = $false; DoneAt = $null; Logs = @{}
+    WishHead = @(); WishRows = @(); WishReceivedAt = $null }
 }
 
 # ないときは空の形。壊れていたら横に写して（次の保存で消えないように）空の形
@@ -80,7 +81,9 @@ function Read-WebState([string]$Path) {
   if (-not (Test-Path -LiteralPath $Path)) { return $s }
   try {
     $o = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
-    foreach ($k in 'ReceivedAt', 'OwnedAt', 'CheckStartedAt', 'DoneAt') { if ($o.$k) { $s.$k = [string]$o.$k } }
+    foreach ($k in 'ReceivedAt', 'OwnedAt', 'CheckStartedAt', 'DoneAt', 'WishReceivedAt') { if ($o.$k) { $s.$k = [string]$o.$k } }
+    if ($null -ne $o.WishHead) { $s.WishHead = @($o.WishHead | ForEach-Object { [string]$_ }) }
+    if ($null -ne $o.WishRows) { $s.WishRows = @($o.WishRows | ForEach-Object { , @($_ | ForEach-Object { [string]$_ }) }) }
     $s.Done = [bool]$o.Done
     if ($o.Logs) { foreach ($p in $o.Logs.PSObject.Properties) { $s.Logs[$p.Name] = [string]$p.Value } }
     foreach ($k in 'Head', 'MissingDirs') { if ($null -ne $o.$k) { $s.$k = @($o.$k | ForEach-Object { [string]$_ }) } }
@@ -99,6 +102,7 @@ function Save-WebState([string]$Path, $State) {
   $o = [ordered]@{
     ReceivedAt = $State.ReceivedAt; OwnedAt = $State.OwnedAt
     CheckStartedAt = $State.CheckStartedAt; Done = [bool]$State.Done; DoneAt = $State.DoneAt; Logs = $(if ($State.Logs) { $State.Logs } else { @{} })
+    WishReceivedAt = $State.WishReceivedAt; WishHead = @($State.WishHead); WishRows = @($State.WishRows)
     Head = @($State.Head); Rows = @($State.Rows); Owned = @($State.Owned); MissingDirs = @($State.MissingDirs)
   }
   Write-TextFileSafely $Path (ConvertTo-Json -InputObject $o -Depth 10)
