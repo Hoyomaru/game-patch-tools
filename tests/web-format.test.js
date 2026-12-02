@@ -71,3 +71,33 @@ test('更新の画面の出し分け', async () => {
   assert.equal(f.updatesView({ hasResults: true, ownedCount: 5, rows: [] }), 'none');
   assert.equal(f.updatesView({ hasResults: true, ownedCount: 5, rows: [{ code: 'RJ01000001' }] }), 'list');
 });
+
+test('照らし合わせの判定と似かたの言葉', async () => {
+  const f = await load();
+  assert.equal(f.statusLabel('owned'), '持っている');
+  assert.equal(f.statusLabel('maybe'), 'たぶん持っている');
+  assert.equal(f.statusLabel('notowned'), '持っていない');
+  assert.equal(f.scoreWord(1, 0.6), '一致');
+  assert.equal(f.scoreWord(0.9, 0.6), '高い');
+  assert.equal(f.scoreWord(0.7, 0.6), '中');
+  assert.equal(f.scoreWord(0.45, 0.6), '低い');
+  assert.equal(f.scoreWord(0, 0.6), '');
+});
+
+test('判定ごとの数', async () => {
+  const f = await load();
+  assert.deepEqual(f.checkSummary([{ status: 'owned' }, { status: 'maybe' }, { status: 'owned' }]), { owned: 2, maybe: 1, notowned: 0 });
+});
+
+test('照らし合わせの並べ方（持っている → たぶん → 持っていない、同じ判定は似ている順）', async () => {
+  const f = await load();
+  const rows = [{ code: 'A', status: 'notowned', score: 0.5 }, { code: 'B', status: 'maybe', score: 0.7 }, { code: 'C', status: 'owned', score: 1 }, { code: 'D', status: 'maybe', score: 0.9 }];
+  assert.deepEqual(f.sortCheckRows(rows).map(r => r.code), ['C', 'D', 'B', 'A']);
+});
+
+test('ブックマークのファイルの呼び名', async () => {
+  const f = await load();
+  assert.equal(f.bookmarkFileLabel('C:\\Users\\x\\AppData\\Local\\Microsoft\\Edge\\User Data\\Default\\Bookmarks'), 'Edge（Default）');
+  assert.equal(f.bookmarkFileLabel('C:\\Users\\x\\AppData\\Local\\Google\\Chrome\\User Data\\Profile 2\\Bookmarks'), 'Chrome（Profile 2）');
+  assert.equal(f.bookmarkFileLabel('D:\\架空\\export\\Bookmarks'), 'D:\\架空\\export\\Bookmarks');
+});

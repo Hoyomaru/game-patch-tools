@@ -205,3 +205,27 @@ label.field { display: flex; flex-direction: column; gap: 4px; }
 .chooser { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; padding: 12px; border-radius: var(--radius); background: var(--surface-2); }
 .chooser .label { width: 100%; }
 select.input { padding-right: 28px; }
+
+/* 照らし合わせの画面 */
+.grow { flex: 1; }
+.settings-line { color: var(--muted); font-size: 13px; margin: -8px 0 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.chip { font: inherit; font-size: 13px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); font-weight: 600; }
+.tag.status { white-space: nowrap; }
+.tag.status.owned { background: var(--ok-soft); color: var(--ok); }
+.tag.status.maybe { background: var(--warn-soft); color: var(--warn); }
+.tag.status.notowned { background: var(--line); color: var(--muted); }
+.table.check .cand { word-break: break-all; }
+.table.check .near-label { font-size: 12px; }
+.table.check .score, .table.check .as { white-space: nowrap; font-size: 13px; color: var(--muted); }
+.table.check .del { text-align: center; width: 56px; }
+.table.check .del input { width: 18px; height: 18px; cursor: pointer; }
+.table.check tr.open > td { background: var(--accent-soft); }
+.table.check tr.detail > td { background: var(--surface-2); padding: 12px 16px 16px 36px; }
+.delete-bar-box { position: sticky; bottom: 0; padding-top: 12px; }
+.delete-bar { display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line-strong); box-shadow: var(--shadow); }
+.panel-confirm { padding: 16px 20px; margin-bottom: 12px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--accent); }
+.panel-confirm h2 { font-size: 15px; margin: 0 0 8px; }
+.panel-confirm p, .panel-confirm ul { margin: 0 0 8px; }
+.panel-confirm ul { padding-left: 20px; }

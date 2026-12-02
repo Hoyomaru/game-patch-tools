@@ -168,6 +168,7 @@ api('GET', '/api/ping').catch(() => {});
 
 const pages = {
   updates: () => import('./pages/updates.js').then(m => m.mountUpdates),
+  check: () => import('./pages/check.js').then(m => m.mountCheck),
   settings: () => import('./pages/settings.js').then(m => m.mountSettings),
 };
 let unmount = null;

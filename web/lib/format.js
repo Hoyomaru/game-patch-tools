@@ -57,3 +57,35 @@ export function updatesView(d) {
   if (!d.ownedCount) return 'needOwned';
   return d.rows?.length ? 'list' : 'none';
 }
+
+// ---------- 照らし合わせ ----------
+
+const STATUS = { owned: '持っている', maybe: 'たぶん持っている', notowned: '持っていない' };
+export const statusLabel = s => STATUS[s] || '';
+
+// 似かたを言葉に：一致（RJ番号・作品名が同じ）／高い／中（判定の厳しさ以上）／低い
+export function scoreWord(score, threshold) {
+  const v = Number(score) || 0;
+  if (v <= 0) return '';
+  if (v >= 0.999) return '一致';
+  if (v >= 0.85) return '高い';
+  if (v >= threshold) return '中';
+  return '低い';
+}
+
+export function checkSummary(rows) {
+  const n = { owned: 0, maybe: 0, notowned: 0 };
+  for (const r of rows) if (r.status in n) n[r.status]++;
+  return n;
+}
+
+const ORDER = { owned: 0, maybe: 1, notowned: 2 };
+export function sortCheckRows(rows) {
+  return [...rows].sort((a, b) => (ORDER[a.status] - ORDER[b.status]) || ((b.score || 0) - (a.score || 0)));
+}
+
+// ブックマークのファイルの呼び名（Edge・Chrome はプロフィールの名前、ほかはパスのまま）
+export function bookmarkFileLabel(path) {
+  const m = String(path || '').match(/\\(Microsoft\\Edge|Google\\Chrome)\\User Data\\([^\\]+)\\Bookmarks$/i);
+  return m ? `${/Edge/i.test(m[1]) ? 'Edge' : 'Chrome'}（${m[2]}）` : String(path || '');
+}
