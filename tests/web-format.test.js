@@ -101,3 +101,19 @@ test('ブックマークのファイルの呼び名', async () => {
   assert.equal(f.bookmarkFileLabel('C:\\Users\\x\\AppData\\Local\\Google\\Chrome\\User Data\\Profile 2\\Bookmarks'), 'Chrome（Profile 2）');
   assert.equal(f.bookmarkFileLabel('D:\\架空\\export\\Bookmarks'), 'D:\\架空\\export\\Bookmarks');
 });
+
+test('大きさの表示（WinForms 版の Format-Bytes と同じ形）', async () => {
+  const f = await load();
+  assert.equal(f.sizeText(-1), '?');
+  assert.equal(f.sizeText(1536), '2 KB');
+  assert.equal(f.sizeText(5 * 1024 * 1024), '5 MB');
+  assert.equal(f.sizeText(1.25 * 1024 * 1024 * 1024), '1.3 GB');
+});
+
+test('重なった作品：組の最後の 1 つは消すにできない', async () => {
+  const f = await load();
+  const g = { items: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] };
+  assert.equal(f.canMarkDelete(g, new Set(['a']), 'b'), true);
+  assert.equal(f.canMarkDelete(g, new Set(['a', 'b']), 'c'), false);
+  assert.equal(f.canMarkDelete(g, new Set(['a', 'b']), 'a'), true);   // もう付いているものは外せる
+});

@@ -229,3 +229,16 @@ select.input { padding-right: 28px; }
 .panel-confirm h2 { font-size: 15px; margin: 0 0 8px; }
 .panel-confirm p, .panel-confirm ul { margin: 0 0 8px; }
 .panel-confirm ul { padding-left: 20px; }
+
+/* フォルダ名・重なった作品・ブックマークの画面 */
+.panel-confirm p { white-space: pre-line; word-break: break-all; }
+.muted-row > td { color: var(--muted); }
+.table.rename td, .table.dedupe td { font-size: 13px; }
+.table.rename .path, .table.dedupe .path { word-break: break-all; }
+.table.rename select.input { max-width: 260px; font-size: 13px; padding: 4px 8px; }
+.table.dedupe tr.marked > td { background: var(--error-soft); }
+.card.group h2 { margin-bottom: 8px; }
+label.check { display: flex; gap: 6px; align-items: center; }
+textarea.input { resize: vertical; }
+.table.rename td:nth-child(4) { min-width: 220px; }
+.table.rename th, .table.dedupe th { white-space: nowrap; }

@@ -492,9 +492,11 @@ Register-Route 'GET' '/api/backups' {
   param($Req)
   $items = @()
   if (Test-Path -LiteralPath $BackupDir) {
-    $items = @(Get-ChildItem -LiteralPath $BackupDir -Filter 'Bookmarks-*' -File | Where-Object { $_.Name -notlike '*.tmp' } | Sort-Object LastWriteTime -Descending | ForEach-Object {
-      [ordered]@{ name = $_.Name; at = $_.LastWriteTime.ToString('s'); browser = $(if ($_.Name -match '^Bookmarks-([^-]+)-') { $Matches[1] } else { '' }); size = $_.Length }
-    })
+    $items = @(Get-ChildItem -LiteralPath $BackupDir -Filter 'Bookmarks-*' -File | Where-Object { $_.Name -notlike '*.tmp' } | ForEach-Object {
+      # 日時は名前から（コピーしたファイルの更新日時は元のファイルのままなので）
+      $at = if ($_.Name -match '(\d{8})-(\d{6})') { [datetime]::ParseExact($Matches[1] + $Matches[2], 'yyyyMMddHHmmss', $null).ToString('s') } else { $_.LastWriteTime.ToString('s') }
+      [pscustomobject][ordered]@{ name = $_.Name; at = $at; browser = $(if ($_.Name -match '^Bookmarks-([^-]+)-') { $Matches[1] } else { '' }); size = $_.Length }
+    } | Sort-Object at -Descending)
   }
   $files = @(Get-BookmarkSources (Get-OwnedSettings))
   @{ items = $items; targets = $files; dir = $BackupDir }

@@ -89,3 +89,21 @@ export function bookmarkFileLabel(path) {
   const m = String(path || '').match(/\\(Microsoft\\Edge|Google\\Chrome)\\User Data\\([^\\]+)\\Bookmarks$/i);
   return m ? `${/Edge/i.test(m[1]) ? 'Edge' : 'Chrome'}（${m[2]}）` : String(path || '');
 }
+
+// ---------- 重なった作品 ----------
+
+// 大きさを「1.2 GB」「850 MB」「12 KB」の形に（分からなければ ?）
+export function sizeText(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v) || v < 0) return '?';
+  const KB = 1024, MB = KB * 1024, GB = MB * 1024;
+  if (v >= GB) return `${(v / GB).toFixed(1)} GB`;
+  if (v >= MB) return `${Math.round(v / MB)} MB`;
+  return `${Math.ceil(v / KB)} KB`;
+}
+
+// その品に「消す」を付けてよいか（組の中で 1 つは残す）。もう付いているものは外せる
+export function canMarkDelete(group, marked, id) {
+  if (marked.has(id)) return true;
+  return group.items.filter(it => it.id !== id && !marked.has(it.id)).length >= 1;
+}

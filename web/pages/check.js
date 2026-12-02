@@ -1,6 +1,7 @@
 // 「照らし合わせ」の画面：気になるリストとゲームフォルダを照らし合わせ、持っている作品のブックマークを消す
 import { el, api, runJob, toast, banner, clearBanner, isJobBusy } from '../app.js';
-import { statusLabel, scoreWord, checkSummary, sortCheckRows, filterRows, whenText, bookmarkFileLabel } from '../lib/format.js';
+import { statusLabel, scoreWord, checkSummary, sortCheckRows, filterRows, whenText } from '../lib/format.js';
+import { runBookmarkWrite, makeAsk } from '../ui/bookmark-ops.js';
 
 const dlsiteUrl = code => `https://www.dlsite.com/maniax/work/=/product_id/${encodeURIComponent(code)}.html`;
 
@@ -108,7 +109,8 @@ export function mountCheck(root) {
     }, `${statusLabel(key)} ${n[key]}`);
     return el('div', { class: 'chips' }, chip('owned'), chip('maybe'), chip('notowned'),
       el('span', { class: 'grow' }),
-      el('button', { type: 'button', class: 'btn', onclick: searchNotOwned, disabled: !n.notowned }, '持っていない作品を AS で検索'));
+      el('button', { type: 'button', class: 'btn', onclick: searchNotOwned, disabled: !n.notowned }, '持っていない作品を AS で検索'),
+      el('button', { type: 'button', class: 'btn', onclick: asMoveForm }, 'AS で見つかった作品をまとめる…'));
   }
 
   function render() {
@@ -121,7 +123,7 @@ export function mountCheck(root) {
       return;
     }
     tableBox = el('div'); barBox = el('div', { class: 'delete-bar-box' }); opBox = el('div');
-    root.replaceChildren(head(), settingsLine(), chips(), opBox, tableBox, barBox);
+    root.replaceChildren(head(), settingsLine(), chips(), opBox, tableBox, barBox, asFile);
     renderTable();
     renderBar();
   }
@@ -220,67 +222,58 @@ export function mountCheck(root) {
     opBox.scrollIntoView({ block: 'nearest' });
   }
 
-  // ページの中の、答えを待つ欄。押されたボタンの値を返す
-  function ask(title, lines, choices) {
-    return new Promise(resolve => {
-      opBox.replaceChildren(el('div', { class: 'panel-confirm', role: 'group', 'aria-label': title },
-        el('h2', {}, title),
-        ...lines.map(t => el('p', {}, t)),
-        el('div', { class: 'buttons' }, ...choices.map(([label, value, primary]) =>
-          el('button', { type: 'button', class: primary ? 'btn primary' : 'btn', onclick: () => resolve(value) }, label)))));
-      opBox.scrollIntoView({ block: 'nearest' });
-    });
-  }
-
   async function doDelete(codes) {
     if (s.busy) return;            // 二度押しで 2 回消さない
     s.busy = true; renderBar(); renderTable();
-    const report = [];
-    let anyChange = false;
-    try {
-      let res = (await api('POST', '/api/check/delete', { codes })).results;
-      const need = res.find(x => x.kind === 'needExtension');
-      if (need) {
-        const ok = await ask('Edge の拡張機能を入れてください（最初の 1 回だけ）', [
-          'Edge のブックマークは、Edge の拡張機能「所持チェック ブックマーク係」に書き換えてもらいます（所持チェックが直接書き換えると、同期で元に戻されてしまうため）。',
-          '1. Edge のアドレス欄に edge://extensions と入れて開く　2. 左の「開発者モード」をオンにする　3. 「展開して読み込み」を押し、次のフォルダを選ぶ',
-          need.extensionDir,
-        ], [['入れました', true, true], ['やめる', false]]);
-        if (!ok) { opBox.replaceChildren(); return; }
-        await api('PUT', '/api/settings', { extensionReady: true });
-        res = (await api('POST', '/api/check/delete', { codes })).results;
-      }
-      for (const x of res) {
-        const name = bookmarkFileLabel(x.file);
-        if (x.kind === 'done') { report.push(`${name}：${x.removed} 件消しました（バックアップ：${x.backup.split(/[\\/]/).pop()}）`); if (x.removed) anyChange = true; }
-        else if (x.kind === 'skipped') report.push(`${name}：${x.reason}`);
-        else if (x.kind === 'browserRunning') report.push(`${name}：ブラウザ（${x.browsers.join(' / ')}）が起動中なので消していません。終了してから、もう一度消してください。`);
-        else if (x.kind === 'edge') {
-          let changed = false, stopped = false;
-          for (let i = 0; i < x.steps; i++) {
-            await api('POST', `/api/bookmark-ops/${x.id}/open`, { step: i });
-            const part = x.steps > 1 ? `（${i + 1} / ${x.steps} 回目）` : '';
-            const go = await ask(`Edge で DLsite のページを開きました${part}`, [
-              'ページの右下に出る内容を確かめて「実行する」を押し、結果が出たら「済んだ」を押してください。',
-              'ページに何も出ないときは、拡張機能が入っているか確かめてください。',
-            ], [['済んだ', true, true], ['やめる', false]]);
-            if (!go) { stopped = true; break; }
-            opBox.replaceChildren(el('div', { class: 'panel-confirm' }, el('p', {}, 'Edge がブックマークを書き出すのを待っています…')));
-            if ((await api('POST', `/api/bookmark-ops/${x.id}/done`, { step: i })).changed) changed = true;
-          }
-          if (changed) { anyChange = true; report.push(`${name}：Edge の拡張機能で消しました${stopped ? '（途中でやめたので、一部だけ）' : ''}（消した数は Edge のページに出ています）`); }
-          else report.push(`${name}：${stopped ? 'やめたので、消していません' : 'ブックマークのファイルが書き換わっていません。「実行する」を押していなければ、何も変わっていません。'}`);
-        }
-      }
-    } catch (e) {
-      report.push(e.message);
-    } finally {
-      s.busy = false;
-      opBox.replaceChildren();
-    }
+    const { report, anyChange } = await runBookmarkWrite(() => api('POST', '/api/check/delete', { codes }), opBox, '消しました');
+    s.busy = false;
     if (report.length) banner(report.join('\n'), anyChange ? 'info' : 'warn', { key: 'delete-report' });
     // ブックマークだけ読み直す（ゲームフォルダは変わっていないので、前回の候補を使う）
     if (!(await run(true, true))) render();
+  }
+
+  // ---------- AS で見つかった作品をフォルダにまとめる ----------
+  // 「持っていない作品を AS で検索」の結果（AS Patch Finder で保存した TSV）を読み込み、見つかった作品をサブフォルダへ移す
+
+  const asFile = el('input', { type: 'file', accept: '.tsv,text/tab-separated-values,text/plain', hidden: true });
+  asFile.addEventListener('change', async () => {
+    const f = asFile.files?.[0];
+    asFile.value = '';
+    if (!f) return;
+    try {
+      const r = await api('POST', '/api/check/as-import', { text: await f.text() });
+      toast(`${f.name} を読み込みました（${r.count} 作品）。`, 'ok');
+      setData(await api('GET', '/api/check'), s.data);
+      render();
+    } catch (e) { toast(e.message, 'error'); }
+  });
+
+  function asMoveForm() {
+    const input = el('input', { class: 'input', type: 'text', value: 'ASで見つかった', 'aria-label': 'まとめる先のフォルダ名', style: 'width:220px' });
+    const go = async () => {
+      try {
+        const p = await api('POST', '/api/as-move/preview', { name: input.value });
+        const ask = makeAsk(opBox);
+        const ok = await ask(`「${p.folder} / ${p.name}」に ${p.moved} 作品のブックマークを移します`, [
+          p.created ? 'フォルダはまだないので作ります。' : '',
+          p.skippedMark ? `「見送り」の印を付けた ${p.skippedMark} 作品は移しません。` : '',
+          '移す前にバックアップを取ります。',
+        ].filter(Boolean), [['移す', true, true], ['やめる', false]]);
+        if (!ok) { opBox.replaceChildren(); return; }
+        const { report, anyChange } = await runBookmarkWrite(() => api('POST', '/api/as-move/apply', { planId: p.planId }), opBox, '移しました');
+        if (report.length) banner(report.join('\n'), anyChange ? 'info' : 'warn', { key: 'move-report' });
+      } catch (e) { toast(e.message, 'error'); }
+    };
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    opBox.replaceChildren(el('div', { class: 'panel-confirm' },
+      el('h2', {}, 'AS で見つかった作品をフォルダにまとめる'),
+      el('p', {}, 'AS で見つかった「持っていない」「たぶん」の作品のブックマークを、ブックマークのフォルダの中のサブフォルダに移します（気になるリストからは外れません）。AS の欄が空なら、先に AS Patch Finder で保存した結果を読み込んでください。'),
+      el('div', { class: 'buttons' },
+        el('label', { class: 'field' }, el('span', { class: 'label' }, 'まとめる先のフォルダ名'), input),
+        el('button', { type: 'button', class: 'btn primary', style: 'align-self:flex-end', onclick: go }, '下見して移す…'),
+        el('button', { type: 'button', class: 'btn', style: 'align-self:flex-end', onclick: () => asFile.click() }, 'AS の結果（TSV）を読み込む…'),
+        el('button', { type: 'button', class: 'btn ghost', style: 'align-self:flex-end', onclick: () => opBox.replaceChildren() }, '閉じる'))));
+    input.focus();
   }
 
   load();

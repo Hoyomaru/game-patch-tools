@@ -169,6 +169,9 @@ api('GET', '/api/ping').catch(() => {});
 const pages = {
   updates: () => import('./pages/updates.js').then(m => m.mountUpdates),
   check: () => import('./pages/check.js').then(m => m.mountCheck),
+  rename: () => import('./pages/rename.js').then(m => m.mountRename),
+  dedupe: () => import('./pages/dedupe.js').then(m => m.mountDedupe),
+  bookmarks: () => import('./pages/bookmarks.js').then(m => m.mountBookmarks),
   settings: () => import('./pages/settings.js').then(m => m.mountSettings),
 };
 let unmount = null;

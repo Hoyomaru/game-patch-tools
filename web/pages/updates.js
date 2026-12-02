@@ -238,7 +238,11 @@ export function mountUpdates(root) {
       el('div', {},
         el('div', { class: 'label' }, '版'),
         el('div', { class: 'num' }, `フォルダ名 ${verText(r.folderVer) || 'なし'}　・　AS の最新 ${r.latest || '不明'}`),
-        r.fixed ? el('p', { class: 'faint', style: 'margin:4px 0 0' }, 'フォルダ名の版は AS の最新と同じです。') : null));
+        r.fixed ? el('p', { class: 'faint', style: 'margin:4px 0 0' }, 'フォルダ名の版は AS の最新と同じです。') : null,
+        el('div', { class: 'label', style: 'margin-top:12px' }, '新しい版を別のフォルダに落としたとき'),
+        el('div', { class: 'buttons', style: 'margin-top:4px' },
+          el('a', { class: 'btn small', href: `#/dedupe?code=${encodeURIComponent(r.code)}` }, '古いほうを片付ける…'),
+          el('a', { class: 'btn small', href: '#/rename' }, '新しいほうの名前をそろえる…'))));
   }
 
   function editor(r) {
