@@ -13,3 +13,7 @@ dlsite-search-cache.json
 
 # ブレインストーミングの画面の見本（作業用）
 .superpowers/
+
+# Web の画面の状態（前回の AS の結果など）と、起動中の印
+as-results.json
+owned-web.lock

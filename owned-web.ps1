@@ -1,0 +1,197 @@
+﻿# owned-web.ps1 — 所持チェック（Web の画面）のサーバー。「所持チェック（新しい画面）.bat」をダブルクリックで起動します。
+# この PC の中（http://127.0.0.1）だけで待ち受け、起動のたびに作る合言葉がない操作は断ります。
+# 画面は Edge のアプリ窓で開きます。画面からの合図が途絶えたら自分で終わります。
+param(
+  [string]$DataDir = $PSScriptRoot,   # 設定・記録・バックアップの置き場（WinForms 版と同じファイルを使う）
+  [int]$Port = 0,                     # 0 なら 8731〜8740 の空いているもの
+  [switch]$NoBrowser,                 # 画面を開かない（テスト用）
+  [int]$IdleSeconds = 90              # 画面からの合図がこの秒数途絶えたら終わる
+)
+$ErrorActionPreference = 'Stop'
+
+$CoreScripts = @('owned-core.ps1', 'owned-identify.ps1', 'owned-stores.ps1', 'owned-rename.ps1', 'owned-dedupe.ps1', 'owned-updates.ps1', 'owned-web-core.ps1') |
+  ForEach-Object { Join-Path $PSScriptRoot $_ }
+foreach ($s in $CoreScripts) { . $s }
+. (Join-Path $PSScriptRoot 'owned-jobs.ps1')
+
+$WebRoot      = Join-Path $PSScriptRoot 'web'
+$LockPath     = Join-Path $DataDir 'owned-web.lock'
+$SettingsPath = Join-Path $DataDir 'owned-gui-settings.json'
+$StatePath    = Join-Path $DataDir 'as-results.json'
+$LinksPath    = Join-Path $DataDir 'owned-links.json'
+$RenameLogDir = Join-Path $DataDir 'rename-logs'
+$BackupDir    = Join-Path $DataDir 'bookmark-backups'
+
+# ---------- 画面を開く ----------
+
+function Open-AppWindow([string]$Url) {
+  if ($NoBrowser) { return }
+  try { Start-Process 'msedge.exe' "--app=$Url" } catch { Start-Process $Url }
+}
+
+# ---------- 二重起動の防止 ----------
+# lock の port が合言葉つきの ping に答えたら、そちらの画面を開いて終わる
+
+function Test-RunningServer {
+  if (-not (Test-Path -LiteralPath $LockPath)) { return $null }
+  try {
+    $l = Get-Content -LiteralPath $LockPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $req = [Net.HttpWebRequest]::Create("http://127.0.0.1:$([int]$l.port)/api/ping")
+    $req.Timeout = 3000
+    $req.Headers.Add('X-Owned-Token', [string]$l.token)
+    $res = $req.GetResponse()
+    $ok = [int]$res.StatusCode -eq 200
+    $res.Close()
+    if ($ok) { return $l }
+  } catch { }
+  return $null
+}
+
+$running = Test-RunningServer
+if ($running) {
+  Open-AppWindow "http://127.0.0.1:$([int]$running.port)/#token=$($running.token)"
+  exit 0
+}
+
+# ---------- 待ち受け ----------
+
+$listener = $null
+$candidates = if ($Port) { @($Port) } else { 8731..8740 }
+foreach ($p in $candidates) {
+  $l = New-Object Net.HttpListener
+  $l.Prefixes.Add("http://127.0.0.1:$p/")
+  try { $l.Start(); $listener = $l; $Port = $p; break } catch { $l.Close() }
+}
+if (-not $listener) { throw "待ち受けられる port がありません（$($candidates -join ', ')）" }
+
+$Token = New-WebToken
+New-Item -ItemType Directory -Force $DataDir | Out-Null
+Write-TextFileSafely $LockPath (ConvertTo-Json -InputObject ([ordered]@{ port = $Port; token = $Token; pid = $PID }) -Compress)
+
+$JobHost = New-JobHost $CoreScripts
+
+# ---------- 道順 ----------
+# Register-Route 'GET' '/api/x' { param($Req) ... } — 戻り値を JSON で返す。throw の文言は 400 の { error } になる。
+# パスの {name} は $Req.Params.name で受け取れる
+
+$script:Routes = New-Object System.Collections.Generic.List[object]
+function Register-Route([string]$Method, [string]$Path, [scriptblock]$Handler) {
+  $re = '^' + ([regex]::Escape($Path) -replace '\\\{(\w+)}', '(?<$1>[^/]+)') + '$'
+  $script:Routes.Add([pscustomobject]@{ Method = $Method; Regex = $re; Handler = $Handler })
+}
+
+# 応答の印（ハンドラーが 200 以外を返したいとき）
+function New-HttpResult([int]$Status, $Body) { [pscustomobject]@{ __http = $true; Status = $Status; Body = $Body } }
+
+function ConvertTo-JobDto($j) {
+  [ordered]@{ id = $j.Id; kind = $j.Kind; state = $j.State; message = $j.Message; done = $j.Done; total = $j.Total; result = $j.Result; error = $j.Error }
+}
+
+$script:LastPing = Get-Date
+$script:PingSeen = $false
+$script:Running = $true
+
+Register-Route 'GET' '/api/ping' { param($Req) $script:LastPing = Get-Date; $script:PingSeen = $true; @{ ok = $true } }
+Register-Route 'POST' '/api/quit' { param($Req) $script:Running = $false; @{ ok = $true } }
+Register-Route 'GET' '/api/jobs/{id}' {
+  param($Req)
+  $j = Get-OwnedJob $JobHost $Req.Params.id
+  if (-not $j) { return (New-HttpResult 404 @{ error = 'その処理はありません' }) }
+  ConvertTo-JobDto $j
+}
+Register-Route 'POST' '/api/jobs/{id}/cancel' {
+  param($Req)
+  if (-not (Get-OwnedJob $JobHost $Req.Params.id)) { return (New-HttpResult 404 @{ error = 'その処理はありません' }) }
+  Stop-OwnedJob $JobHost $Req.Params.id
+  @{ ok = $true }
+}
+
+# 道順の続き（設定・更新）は owned-web-routes.ps1 に置く
+$RoutesScript = Join-Path $PSScriptRoot 'owned-web-routes.ps1'
+if (Test-Path -LiteralPath $RoutesScript) { . $RoutesScript }
+
+# ---------- 1 つの要求 ----------
+
+function Send-Response($Ctx, [int]$Status, [byte[]]$Bytes, [string]$Type, [switch]$NoCache) {
+  $res = $Ctx.Response
+  $res.StatusCode = $Status
+  $res.ContentType = $Type
+  $res.Headers['X-Content-Type-Options'] = 'nosniff'
+  if ($NoCache) { $res.Headers['Cache-Control'] = 'no-store' }
+  $res.ContentLength64 = $Bytes.Length
+  if ($Bytes.Length) { $res.OutputStream.Write($Bytes, 0, $Bytes.Length) }
+  $res.OutputStream.Close()
+}
+
+function Send-Json($Ctx, [int]$Status, $Body) {
+  $json = ConvertTo-Json -InputObject $Body -Depth 10 -Compress
+  if ($null -eq $json) { $json = 'null' }
+  Send-Response $Ctx $Status ([Text.Encoding]::UTF8.GetBytes($json)) 'application/json; charset=utf-8' -NoCache
+}
+
+function Invoke-Request($Ctx) {
+  $r = $Ctx.Request
+  $path = $r.Url.AbsolutePath
+  $check = Test-WebRequest ([string]$r.Headers['Host']) ([string]$r.Headers['Origin']) ([string]$r.Headers['X-Owned-Token']) $path $r.HttpMethod $Port $Token
+  if (-not $check.Ok) { Send-Json $Ctx $check.Status @{ error = $check.Reason }; return }
+
+  if (-not $path.StartsWith('/api/')) {
+    $file = Resolve-WebFile $WebRoot $path
+    if (-not $file) { Send-Response $Ctx 404 ([Text.Encoding]::UTF8.GetBytes('見つかりません')) 'text/plain; charset=utf-8'; return }
+    Send-Response $Ctx 200 ([IO.File]::ReadAllBytes($file)) (Get-WebContentType $file) -NoCache
+    return
+  }
+
+  foreach ($route in $script:Routes) {
+    if ($route.Method -ne $r.HttpMethod) { continue }
+    $m = [regex]::Match($path, $route.Regex)
+    if (-not $m.Success) { continue }
+    $params = @{}
+    foreach ($g in $m.Groups) { if ($g.Name -notmatch '^\d+$') { $params[$g.Name] = [Uri]::UnescapeDataString($g.Value) } }
+    $body = $null
+    if ($r.HasEntityBody) {
+      $sr = New-Object IO.StreamReader($r.InputStream, [Text.Encoding]::UTF8)
+      $text = $sr.ReadToEnd(); $sr.Close()
+      if ($text.Trim()) {
+        try { $body = $text | ConvertFrom-Json } catch { Send-Json $Ctx 400 @{ error = '送られた中身を読めません' }; return }
+      }
+    }
+    $query = @{}
+    foreach ($k in $r.QueryString.AllKeys) { if ($k) { $query[$k] = $r.QueryString[$k] } }
+    $req = [pscustomobject]@{ Method = $r.HttpMethod; Path = $path; Params = $params; Query = $query; Body = $body }
+    try {
+      $out = & $route.Handler $req
+      if ($out -is [psobject] -and $out.PSObject.Properties['__http']) { Send-Json $Ctx $out.Status $out.Body }
+      else { Send-Json $Ctx 200 $out }
+    } catch {
+      Send-Json $Ctx 400 @{ error = $_.Exception.Message }
+    }
+    return
+  }
+  Send-Json $Ctx 404 @{ error = 'その操作はありません' }
+}
+
+# ---------- 動かす ----------
+
+Open-AppWindow "http://127.0.0.1:$Port/#token=$Token"
+try {
+  $task = $listener.GetContextAsync()
+  while ($script:Running) {
+    if ($task.Wait(200)) {
+      $ctx = $task.Result
+      try { Invoke-Request $ctx } catch { try { Send-Json $ctx 500 @{ error = $_.Exception.Message } } catch { } }
+      if (-not $script:Running) { break }
+      $task = $listener.GetContextAsync()
+    }
+    # 最初の合図までは長めに待つ（Edge が開くまで時間がかかることがある）
+    $limit = if ($script:PingSeen) { $IdleSeconds } else { [Math]::Max(120, $IdleSeconds) }
+    if (((Get-Date) - $script:LastPing).TotalSeconds -gt $limit) { break }
+  }
+} finally {
+  try { $listener.Stop(); $listener.Close() } catch { }
+  try { Close-JobHost $JobHost } catch { }
+  try {
+    $l = Get-Content -LiteralPath $LockPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ([int]$l.pid -eq $PID) { Remove-Item -LiteralPath $LockPath -Force }
+  } catch { }
+}
