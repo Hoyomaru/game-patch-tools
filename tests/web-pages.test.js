@@ -21,3 +21,10 @@ test('ブックマークの書き換えを待つ欄（opBox）は、画面を開
     assert.deepEqual(reassigned.map(([n]) => `${f}:${n}`), [], `${f}: opBox を作り直している`);
   }
 });
+
+test('更新の画面：版を書き換えるのは、下見して確かめた版だけ', () => {
+  // 打ち込んでから下見（300ms あと）までの間に Enter を押すと、まだ確かめていない版で名前を変えていた
+  const src = fs.readFileSync(path.join(pagesDir, 'updates.js'), 'utf8');
+  assert.ok(!/rename\(r\.code,\s*input\.value\)/.test(src), 'updates.js: 欄の今の値で名前を変えている');
+  assert.ok(/addEventListener\('input',\s*\(\)\s*=>\s*\{\s*invalidate\(\)/.test(src), 'updates.js: 打ち込んだらすぐ「名前を変える」を押せなくする');
+});
