@@ -33,6 +33,25 @@ function Get-WorkNameKey([string]$Name) {
 
 function Test-PatchName([string]$Name) { return [bool]($Name -match $script:PatchNameRe) }
 
+# 体験版・言語など「版の種類」を表す語。Normalize-Title はこれらを外して名前をそろえるので、
+# 名前が同じでも中身が違う（体験版と製品版、English と日本語）ものを見分けるために、元の名前から別に読む
+$script:EditionRe = '体験版|完全版|製品版|dl版|パッケージ版|日本語版|英語版|中国語版|韓国語版|簡体|繁体|简体|繁體|中文|(?<![a-z])(?:trial|demo|english|eng|chinese|korean|translated|translation)(?![a-z])'
+$script:TrialRe = '体験版|(?<![a-z])(?:trial|demo)(?![a-z])'
+
+# 版の種類の印（見つかった語を小文字・重なりなし・並べ替えて「,」でつないだもの）。なければ ''
+function Get-WorkEdition([string]$Name) {
+  if (-not $Name) { return '' }
+  $s = $Name.Normalize([Text.NormalizationForm]::FormKC).ToLowerInvariant()
+  $words = @([regex]::Matches($s, $script:EditionRe) | ForEach-Object { $_.Value } | Sort-Object -Unique)
+  return ($words -join ',')
+}
+
+# 体験版（trial・demo を含む）なら真
+function Test-TrialName([string]$Name) {
+  if (-not $Name) { return $false }
+  return [bool]($Name.Normalize([Text.NormalizationForm]::FormKC).ToLowerInvariant() -match $script:TrialRe)
+}
+
 # ---------- 2. 組を作る ----------
 
 # 片付けの一覧の1行
@@ -92,14 +111,17 @@ function Get-DuplicateGroups($Items) {
 # ---------- 3. 残すものを決める ----------
 
 # 版を比べるための形。日付版なら @{ Kind = 'date'; Date }、番号なら @{ Kind = 'num'; Nums; Tail }。読めなければ $null
+# 日付版とみなすのは「4 桁の年.月.日」か「2 桁の年.2 桁の月.2 桁の日」（23.11.13）で、本当にある日付のときだけ。
+# 10.2.5 のような番号を日付と読まないよう、2 桁の年では月・日も 2 桁に限る。ない日付（23.02.30）は丸めずに番号とみなす
 function ConvertTo-WorkVersion([string]$V) {
   if (-not $V) { return $null }
   $parts = @($V -split '[._\-]')
-  if ($parts.Count -eq 3 -and ($parts -join '') -match '^\d+$' -and $parts[0].Length -in 2, 4) {
+  if ($parts.Count -eq 3 -and ($parts -join '') -match '^\d+$' -and
+      ($parts[0].Length -eq 4 -or ($parts[0].Length -eq 2 -and $parts[1].Length -eq 2 -and $parts[2].Length -eq 2))) {
     $y = [int]$parts[0]; if ($parts[0].Length -eq 2) { $y += 2000 }
     $m = [int]$parts[1]; $d = [int]$parts[2]
-    if ($m -ge 1 -and $m -le 12 -and $d -ge 1 -and $d -le 31) {
-      try { return @{ Kind = 'date'; Date = (New-Object DateTime($y, $m, [Math]::Min($d, [DateTime]::DaysInMonth($y, $m)))) } } catch { }
+    if ($m -ge 1 -and $m -le 12 -and $d -ge 1 -and $d -le [DateTime]::DaysInMonth($y, $m)) {
+      return @{ Kind = 'date'; Date = (New-Object DateTime($y, $m, $d)) }
     }
   }
   $nums = New-Object System.Collections.Generic.List[long]
@@ -127,24 +149,35 @@ function Compare-WorkVersion([string]$A, [string]$B) {
   return [Math]::Sign([string]::CompareOrdinal($va.Tail, $vb.Tail))
 }
 
+# 残すもの（$Keep）に比べて、$It が「古いか同じ版」だと確かに言えるなら真。
+# 版を比べられない（片方だけ版がある・番号と日付版）ときは、どちらが新しいかわからないので偽。どちらも版がなければ同じとみなす
+function Test-NotNewerThan($It, $Keep) {
+  if (-not $It.Version -and -not $Keep.Version) { return $true }
+  $c = Compare-WorkVersion $Keep.Version $It.Version
+  return ($null -ne $c -and $c -ge 0)
+}
+
 # 組の中で1つを残すもの（Keep = $true）に決め、最初の「消す」（Delete）を付ける。
-# 残すもの：版が新しい（組の全部の版が互いに比べられるときだけ）→ フォルダ → 更新日時が新しい
-# 最初から「消す」を付けるのは、番号の組で、残すものと番号も整えた名前も同じものだけ。
-# 名前だけで当たったもの・名前の違うもの（前編/後編、特典など）は、別のものかもしれないので付けない（一覧で選んでもらう）
+# 残すもの：体験版より製品版 → 版が新しい（その中の版が互いに比べられるときだけ）→ フォルダ → 更新日時が新しい
+# 最初から「消す」を付けるのは、同じものだと確かに言えるものだけ：番号の組で、残すものと
+#   番号・整えた名前・版の種類（体験版・English など）が同じで、版が古いか同じ（比べられること）。
+# 名前だけで当たったもの・名前の違うもの（前編/後編、特典など）・体験版や言語の違うもの・版を比べられないものは、
+# 別のものかもしれないので付けない（一覧で選んでもらう）
 function Set-DefaultKeep($Group) {
   $items = @($Group.Items)
   if ($items.Count -eq 0) { return }
-  $cands = $items
+  $cands = @($items | Where-Object { -not (Test-TrialName $_.Name) })
+  if (-not $cands.Count) { $cands = $items }
   $comparable = $true
-  for ($i = 0; $i -lt $items.Count -and $comparable; $i++) {
-    for ($j = $i + 1; $j -lt $items.Count; $j++) {
-      if ($null -eq (Compare-WorkVersion $items[$i].Version $items[$j].Version)) { $comparable = $false; break }
+  for ($i = 0; $i -lt $cands.Count -and $comparable; $i++) {
+    for ($j = $i + 1; $j -lt $cands.Count; $j++) {
+      if ($null -eq (Compare-WorkVersion $cands[$i].Version $cands[$j].Version)) { $comparable = $false; break }
     }
   }
-  if ($comparable) {
-    $best = $items[0]
-    foreach ($it in $items) { if ((Compare-WorkVersion $it.Version $best.Version) -gt 0) { $best = $it } }
-    $cands = @($items | Where-Object { (Compare-WorkVersion $_.Version $best.Version) -eq 0 })
+  if ($comparable -and $cands.Count -gt 1) {
+    $best = $cands[0]
+    foreach ($it in $cands) { if ((Compare-WorkVersion $it.Version $best.Version) -gt 0) { $best = $it } }
+    $cands = @($cands | Where-Object { (Compare-WorkVersion $_.Version $best.Version) -eq 0 })
   }
   $folders = @($cands | Where-Object { -not $_.IsArchive })
   if ($folders.Count) { $cands = $folders }
@@ -152,7 +185,8 @@ function Set-DefaultKeep($Group) {
   foreach ($it in $cands) { if ($it.Modified -gt $keep.Modified) { $keep = $it } }
   foreach ($it in $items) {
     $it.Keep = [object]::ReferenceEquals($it, $keep)
-    $it.Delete = (-not $it.Keep) -and $Group.How -eq 'code' -and $it.Code -and $it.Code -eq $keep.Code -and $it.NameKey -eq $keep.NameKey
+    $it.Delete = (-not $it.Keep) -and $Group.How -eq 'code' -and $it.Code -and $it.Code -eq $keep.Code -and
+      $it.NameKey -eq $keep.NameKey -and (Get-WorkEdition $it.Name) -eq (Get-WorkEdition $keep.Name) -and (Test-NotNewerThan $it $keep)
   }
 }
 
