@@ -120,3 +120,30 @@ function ConvertTo-UpdateDto($Row, [string]$UndoLog = '') {
     suggested = $(if ($Row.Latest) { ConvertTo-FolderVersionText ([string]$Row.Latest) } else { '' })
   }
 }
+
+# ---------- 要求の値を型どおりに読む ----------
+# [int]$null は 0、[int[]] の @($null) は @(0)、[bool]'false' は真になるので、画面以外から来た値や
+# 書き間違えた値が、黙って「0 行目」「はい」として通ってしまう。型が違えば理由つきで断る（400 になる）
+
+# 整数。JSON の整数か、数字だけの文字。ほかは断る
+function ConvertTo-StrictInt($Value, [string]$Name) {
+  if ($Value -is [int] -or $Value -is [long]) { return [int]$Value }
+  if ($Value -is [double] -or $Value -is [decimal]) { if ($Value -eq [math]::Truncate($Value)) { return [int]$Value } }
+  if ($Value -is [string] -and $Value -match '^\s*-?\d{1,9}\s*$') { return [int]$Value }
+  throw "送られた $Name が整数ではありません。"
+}
+
+# 整数の並び。ない（$null）なら空。1 つでも整数でなければ断る
+function ConvertTo-StrictIntList($Value, [string]$Name) {
+  if ($null -eq $Value) { return ,([int[]]@()) }
+  $out = New-Object System.Collections.Generic.List[int]
+  foreach ($v in @($Value)) { $out.Add((ConvertTo-StrictInt $v $Name)) }
+  return ,($out.ToArray())
+}
+
+# 真偽。JSON の true・false だけ。ないときは -Default（渡さなければ断る）
+function ConvertTo-StrictBool($Value, [string]$Name, $Default = $null) {
+  if ($Value -is [bool]) { return $Value }
+  if ($null -eq $Value -and $null -ne $Default) { return [bool]$Default }
+  throw "送られた $Name が真偽（true / false）ではありません。"
+}
