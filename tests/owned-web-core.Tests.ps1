@@ -141,3 +141,31 @@ Describe 'ConvertTo-UpdateDto のスレッドの URL' {
     (ConvertTo-UpdateDto $r).url | Should Be 'https://www.anime-sharing.com/threads/x.1/'
   }
 }
+
+Describe '要求の値を型どおりに読む' {
+  It '整数：JSON の整数と数字だけの文字は読む' {
+    ConvertTo-StrictInt ('{"v":3}' | ConvertFrom-Json).v 'v' | Should Be 3
+    ConvertTo-StrictInt '12' 'v' | Should Be 12
+  }
+  It '整数：ない・小数・数字でない・真偽は断る（0 にしない）' {
+    { ConvertTo-StrictInt $null 'step' } | Should Throw 'step'
+    { ConvertTo-StrictInt 1.5 'step' } | Should Throw 'step'
+    { ConvertTo-StrictInt 'abc' 'step' } | Should Throw 'step'
+    { ConvertTo-StrictInt $true 'step' } | Should Throw 'step'
+  }
+  It '整数の並び：ないときは空、1 つでも整数でなければ断る（@(0) にしない）' {
+    $none = ConvertTo-StrictIntList $null 'ids'
+    $none.Count | Should Be 0
+    ,$none | Should BeOfType [int[]]
+    (ConvertTo-StrictIntList ('{"v":[0,2]}' | ConvertFrom-Json).v 'ids') -join ',' | Should Be '0,2'
+    { ConvertTo-StrictIntList @(1, 'x') 'ids' } | Should Throw 'ids'
+    { ConvertTo-StrictIntList @($null) 'ids' } | Should Throw 'ids'
+  }
+  It '真偽：JSON の true・false だけ読み、文字の "false" を真にしない' {
+    ConvertTo-StrictBool ('{"v":false}' | ConvertFrom-Json).v 'same' | Should Be $false
+    ConvertTo-StrictBool $true 'same' | Should Be $true
+    { ConvertTo-StrictBool 'false' 'same' } | Should Throw 'same'
+    { ConvertTo-StrictBool $null 'same' } | Should Throw 'same'
+    ConvertTo-StrictBool $null 'reuse' -Default $false | Should Be $false
+  }
+}

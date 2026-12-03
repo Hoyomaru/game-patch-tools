@@ -230,7 +230,7 @@ Register-Route 'POST' '/api/rename/apply' {
   param($Req)
   Assert-Gen ([string]$Req.Body.gen) $script:Rename.Gen
   Assert-NotBusy
-  $ids = @($Req.Body.ids | ForEach-Object { [int]$_ })
+  $ids = ConvertTo-StrictIntList $Req.Body.ids 'ids'
   if (-not $ids.Count) { throw '名前を変えるフォルダにチェックを入れてください。' }
   for ($i = 0; $i -lt @($script:Rename.Targets).Count; $i++) {
     $t = $script:Rename.Targets[$i]
@@ -437,7 +437,7 @@ Register-Route 'POST' '/api/bulk-add/preview' {
   $file = Resolve-BookmarkTarget ([string]$Req.Body.target)
   $key = Get-CandKey $s
   $id = Start-OwnedJob $JobHost 'bulk-preview' $script:BulkPreviewBody @{
-    Text = [string]$Req.Body.text; FetchTitles = [bool]$Req.Body.fetchTitles; SkipOwned = [bool]$Req.Body.skipOwned
+    Text = [string]$Req.Body.text; FetchTitles = (ConvertTo-StrictBool $Req.Body.fetchTitles 'fetchTitles' -Default $false); SkipOwned = (ConvertTo-StrictBool $Req.Body.skipOwned 'skipOwned' -Default $false)
     File = $file; Folder = $s.bookmarkFolder; BackupDir = $BackupDir; LinksPath = $LinksPath
     GameDirs = @($s.gameDirs); Depth = $s.depth; Threshold = $s.threshold; Fake = (Read-FakeDLsite)
     Cands = $(if ($script:Check.Cands -and $script:Check.CandKey -eq $key) { $script:Check.Cands } else { $null })

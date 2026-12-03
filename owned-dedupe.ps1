@@ -3,7 +3,9 @@
 # 同じ作品のフォルダ・アーカイブが2つ以上あるものを組にし、1つ残してほかを消せるようにします。
 
 # ゲーム本体ではないもの（パッチ・翻訳・特典・アップデート・サントラなど）。同じ番号でも重なりではないので、組に入れない
-$script:PatchNameRe = '(?i)patch|translation|翻訳|パッチ|日本語化|英語化|特典|おまけ|bonus|(?<![a-z])ost(?![a-z])|soundtrack|サントラ|画集|設定資料|update|アップデート|差分|(?<![a-z])dlc(?![a-z])|追加'
+# 英語の語は単語のときだけ（Patchwork・Dispatch・Updated を外さない）。EngPatch・MTLtranslation のような言語の頭は付いてよい
+$script:PatchNameRe = '(?i)翻訳|パッチ|日本語化|英語化|特典|おまけ|サントラ|画集|設定資料|アップデート|差分|追加|' +
+  '(?<![a-z])(?:eng?|jpn?|jp|mtl|chs|cht|kor)?(?:patch(?:es)?|translations?|bonus(?:es)?|soundtracks?|updates?|ost|dlc)(?![a-z])'
 # 分割アーカイブ（RJ01234567.part2 など）。1つだけ消すと全体が壊れるので、組に入れない
 $script:SplitArchiveRe = '(?i)\.part\d+$'
 # 名前で組にするときの、整えた名前の短さの基準（これより短いものは名前では組にしない）

@@ -1,17 +1,24 @@
 // 「設定」の画面：気になるリスト・ブックマークのフォルダ・ゲームフォルダ・見る深さ・判定の厳しさ
 // 変えたらすぐ保存する（owned-gui-settings.json）
 import { el, api, toast } from '../app.js';
+import { serial } from '../lib/serial.js';
 
 export function mountSettings(root) {
   let s = null;          // GET /api/settings の中身
   let alive = true;
 
-  async function save(patch, okText = '保存しました') {
-    try {
-      s = await api('PUT', '/api/settings', patch);
-      toast(okText, 'ok');
-      render();
-    } catch (e) { toast(e.message, 'error'); render(); }
+  // 保存は 1 つずつ順に送る。patch に関数を渡すと、送る直前の最新の設定（cur）から中身を作る。
+  // 一覧（気になるリスト・ゲームフォルダ）を足す・外すときは関数で渡す：手元の古い s から一覧を作ると、
+  // 先の保存が終わる前の 2 つ目の保存（フォルダを選ぶ窓を続けて開いたときなど）で、先に足したものが消える
+  const inOrder = serial();
+  function save(patch, okText = '保存しました') {
+    return inOrder(async () => {
+      try {
+        s = await api('PUT', '/api/settings', typeof patch === 'function' ? patch(s) : patch);
+        toast(okText, 'ok');
+        render();
+      } catch (e) { toast(e.message, 'error'); render(); }
+    });
   }
 
   const isBookmarks = p => /[\\/]Bookmarks$/i.test(p);
@@ -35,7 +42,7 @@ export function mountSettings(root) {
       const left = r.items.filter(i => !s.sources.some(p => p.toLowerCase() === i.path.toLowerCase()));
       chooser.replaceChildren(
         el('div', { class: 'label' }, left.length ? '足すブラウザを選んでください' : 'このPCのブラウザのブックマークは、もう全部入っています。'),
-        ...left.map(i => el('button', { type: 'button', class: 'btn small', title: i.path, onclick: () => { chooser.hidden = true; save({ sources: [...s.sources, i.path] }, `${i.label} を足しました`); } }, i.label)),
+        ...left.map(i => el('button', { type: 'button', class: 'btn small', title: i.path, onclick: () => { chooser.hidden = true; save(cur => ({ sources: [...cur.sources, i.path] }), `${i.label} を足しました`); } }, i.label)),
         el('button', { type: 'button', class: 'btn small ghost', onclick: () => { chooser.hidden = true; } }, '閉じる'));
       chooser.hidden = false;
     } catch (e) { toast(e.message, 'error'); }
@@ -50,12 +57,12 @@ export function mountSettings(root) {
     return el('section', { class: 'card' },
       el('h2', {}, '気になるリスト'),
       el('p', { class: 'help' }, 'DLsite の作品 URL を読む場所です。ブラウザのブックマーク（Bookmarks ファイル）か、Session Buddy などのエクスポートしたファイルを足せます。'),
-      pathList(s.sources, p => save({ sources: s.sources.filter(x => x !== p) }, '外しました'), 'まだありません。'),
+      pathList(s.sources, p => save(cur => ({ sources: cur.sources.filter(x => x !== p) }), '外しました'), 'まだありません。'),
       el('div', { class: 'buttons' },
         el('button', { type: 'button', class: 'btn', onclick: showBrowserBookmarks }, 'ブラウザのブックマークを足す'),
         el('button', { type: 'button', class: 'btn', onclick: async () => {
           const p = await pick('file', '気になるリストのファイルを選ぶ');
-          if (p) save({ sources: [...s.sources, p] }, '足しました');
+          if (p) save(cur => ({ sources: [...cur.sources, p] }), '足しました');
         } }, 'ファイルを足す…')),
       chooser);
   }
@@ -88,17 +95,17 @@ export function mountSettings(root) {
     const input = el('input', { class: 'input', type: 'text', placeholder: 'フォルダのパスを貼り付けて「足す」', 'aria-label': 'ゲームフォルダのパス', style: 'flex:1;min-width:200px' });
     const addTyped = () => {
       const v = input.value.trim().replace(/^"|"$/g, '');
-      if (v) save({ gameDirs: [...s.gameDirs, v] }, '足しました');
+      if (v) save(cur => ({ gameDirs: [...cur.gameDirs, v] }), '足しました');
     };
     input.addEventListener('keydown', e => { if (e.key === 'Enter') addTyped(); });
     return el('section', { class: 'card' },
       el('h2', {}, 'ゲームフォルダ'),
       el('p', { class: 'help' }, '手元のゲームを置いているフォルダです。この中のフォルダ名・ファイル名と照らし合わせます。'),
-      pathList(s.gameDirs, p => save({ gameDirs: s.gameDirs.filter(x => x !== p) }, '外しました'), 'まだありません。「更新」を使うには 1 つ以上足してください。'),
+      pathList(s.gameDirs, p => save(cur => ({ gameDirs: cur.gameDirs.filter(x => x !== p) }), '外しました'), 'まだありません。「更新」を使うには 1 つ以上足してください。'),
       el('div', { class: 'buttons' },
         el('button', { type: 'button', class: 'btn', onclick: async () => {
           const p = await pick('folder', 'ゲームフォルダを選ぶ');
-          if (p) save({ gameDirs: [...s.gameDirs, p] }, '足しました');
+          if (p) save(cur => ({ gameDirs: [...cur.gameDirs, p] }), '足しました');
         } }, 'フォルダを選んで足す…'),
         input,
         el('button', { type: 'button', class: 'btn', onclick: addTyped }, '足す')));

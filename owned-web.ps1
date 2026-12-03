@@ -52,27 +52,44 @@ function Open-AppWindow([string]$Url) {
 }
 
 # ---------- 二重起動の防止 ----------
-# lock の port が合言葉つきの ping に答えたら、そちらの画面を開いて終わる
+# 置き場（DataDir）ごとの名前付き Mutex を、動いている間ずっと持つ（終わる途中になったら手放す）。
+# 取れなければ、ほかが動いている（か起動している途中）なので、その lock ができるのを待って画面を開き、終わる。
+# lock の有無や ping だけで見ると、同時に起動したとき（.bat を素早く 2 回）や、フォルダを選ぶ窓などで
+# ping に答えられないときに、2 つ目も待ち受けて、同じ設定・記録を 2 つのサーバーが書いていた
 
-function Test-RunningServer {
-  if (-not (Test-Path -LiteralPath $LockPath)) { return $null }
+function Get-InstanceMutexName([string]$Dir) {
+  $full = [IO.Path]::GetFullPath($Dir).TrimEnd('\').ToLowerInvariant()
+  $md5 = [Security.Cryptography.MD5]::Create()
+  try { $hash = -join ($md5.ComputeHash([Text.Encoding]::UTF8.GetBytes($full)) | ForEach-Object { $_.ToString('x2') }) } finally { $md5.Dispose() }
+  "Local\owned-web-$hash"
+}
+
+# 動いている（pid が生きている）サーバーの lock。なければ $null
+function Read-LiveLock {
   try {
-    $l = Get-Content -LiteralPath $LockPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    $req = [Net.HttpWebRequest]::Create("http://127.0.0.1:$([int]$l.port)/api/ping")
-    $req.Timeout = 3000
-    $req.Headers.Add('X-Owned-Token', [string]$l.token)
-    $res = $req.GetResponse()
-    $ok = [int]$res.StatusCode -eq 200
-    $res.Close()
-    if ($ok) { return $l }
+    $l = Get-Content -LiteralPath $LockPath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
+    if ($l.port -and $l.token -and (Get-Process -Id ([int]$l.pid) -ErrorAction SilentlyContinue)) { return $l }
   } catch { }
   return $null
 }
 
-$running = Test-RunningServer
-if ($running) {
-  Open-AppWindow "http://127.0.0.1:$([int]$running.port)/#token=$($running.token)"
+$script:InstanceMutex = New-Object Threading.Mutex($false, (Get-InstanceMutexName $DataDir))
+$script:MutexHeld = $false
+try { $script:MutexHeld = $script:InstanceMutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $script:MutexHeld = $true }
+if (-not $script:MutexHeld) {
+  $until = (Get-Date).AddSeconds(30)
+  while ((Get-Date) -lt $until) {
+    $running = Read-LiveLock
+    if ($running) { Open-AppWindow "http://127.0.0.1:$([int]$running.port)/#token=$($running.token)"; break }
+    Start-Sleep -Milliseconds 200
+  }
+  $script:InstanceMutex.Dispose()
   exit 0
+}
+
+# 終わる途中になったら手放す（動いている処理を待つ間に起動されたら、新しく起動できるように）
+function Release-InstanceMutex {
+  if ($script:MutexHeld) { try { $script:InstanceMutex.ReleaseMutex() } catch { }; $script:MutexHeld = $false }
 }
 
 # ---------- 待ち受け ----------
@@ -254,7 +271,7 @@ try {
       if (((Get-Date) - $script:LastPing).TotalSeconds -gt $limit) { $script:Running = $false }
     }
     if (-not $script:Running) {
-      if (-not $stopUntil) { $stopUntil = (Get-Date).AddSeconds($QuitWaitSeconds); [void](Request-JobHostStop $JobHost) }
+      if (-not $stopUntil) { $stopUntil = (Get-Date).AddSeconds($QuitWaitSeconds); [void](Request-JobHostStop $JobHost); Release-InstanceMutex }
       if (-not (Test-JobBusy $JobHost) -or (Get-Date) -gt $stopUntil) { break }
     }
   }
@@ -262,6 +279,8 @@ try {
 } finally {
   try { $listener.Stop(); $listener.Close() } catch { }
   try { Close-JobHost $JobHost } catch { }
+  Release-InstanceMutex
+  try { $script:InstanceMutex.Dispose() } catch { }
   try {
     $l = Get-Content -LiteralPath $LockPath -Raw -Encoding UTF8 | ConvertFrom-Json
     if ([int]$l.pid -eq $PID) { Remove-Item -LiteralPath $LockPath -Force }

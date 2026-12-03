@@ -190,7 +190,7 @@ function Save-ASRows($Head, $Rows, [bool]$Done) {
 Register-Route 'POST' '/api/as-results' {
   param($Req)
   if (-not $Req.Body -or -not $Req.Body.head) { throw 'AS Patch Finder の結果ではないようです。' }
-  @{ ok = $true; count = (Save-ASRows $Req.Body.head $Req.Body.rows ([bool]$Req.Body.done)) }
+  @{ ok = $true; count = (Save-ASRows $Req.Body.head $Req.Body.rows (ConvertTo-StrictBool $Req.Body.done 'done' -Default $false)) }
 }
 
 Register-Route 'POST' '/api/updates/import' {
@@ -317,7 +317,7 @@ Register-Route 'POST' '/api/check/run' {
   if (-not @($s.sources).Count) { throw '設定で「気になるリスト」を足してください。' }
   if (-not @($s.gameDirs).Count) { throw '設定で「ゲームフォルダ」を足してください。' }
   $key = Get-CandKey $s
-  $reuse = $Req.Body -and $Req.Body.reuse -and $script:Check.Cands -and $script:Check.CandKey -eq $key
+  $reuse = (ConvertTo-StrictBool $Req.Body.reuse 'reuse' -Default $false) -and $script:Check.Cands -and $script:Check.CandKey -eq $key
   $id = Start-OwnedJob $JobHost 'check' $script:CheckJobBody @{
     Sources = @($s.sources); Folder = $s.bookmarkFolder; GameDirs = @($s.gameDirs); Depth = $s.depth; Threshold = $s.threshold
     LinksPath = $LinksPath; NoWish = (Get-NoWishMessage $s.bookmarkFolder)
@@ -407,7 +407,7 @@ Register-Route 'POST' '/api/check/link' {
   if (-not $r) { throw 'その作品が見つかりません。照らし合わせ直してください。' }
   $path = if ($r.MatchPath) { $r.MatchPath } else { $r.NearPath }
   if (-not $path) { throw 'この作品には手元の候補がありません。' }
-  $same = [bool]$Req.Body.same
+  $same = ConvertTo-StrictBool $Req.Body.same 'same'
   [void](Update-OwnedLinks $LinksPath { param($l, $c, $p, $s) Set-OwnedLink $l $c $p $s } @($code, $path, $same))
   Invoke-RecheckNow
   Get-CheckDto
@@ -465,7 +465,7 @@ function New-BookmarkOp([string]$File, [string]$EdgeProfile, [string[]]$Urls, [s
 function Get-BookmarkOp([string]$Id, $Step) {
   $op = $script:BookmarkOps[$Id]
   if (-not $op) { throw 'その操作はもうありません。もう一度「消す」を押してください。' }
-  $i = [int]$Step
+  $i = ConvertTo-StrictInt $Step 'step'
   if ($i -lt 0 -or $i -ge $op.Urls.Count) { throw '回数が違います。' }
   return @{ Op = $op; Index = $i }
 }

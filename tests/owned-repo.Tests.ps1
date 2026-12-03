@@ -44,6 +44,10 @@ Describe '書き込みの決まり' {
         }
       })
   }
+  It '要求の値を [int]・[bool] でそのまま型に変えない（ConvertTo-Strict* で読む）' {
+    # [int]$null は 0、[bool]'false' は真になり、型の違う値が黙って通ってしまう
+    (Find-CodeLine '\[(int|long|double|bool)\]\$Req\.|\$Req\.Body\.\w+\s*\|\s*ForEach-Object\s*\{\s*\[(int|long|bool)\]') -join ', ' | Should Be ''
+  }
   It 'owned-links.json は Update-OwnedLinks で読み直してから書く（Save-OwnedLinks を直接呼ばない）' {
     # 前に読んだ中身を丸ごと書き戻すと、その間にほかで覚えた対応が消える
     (Find-CodeLine '\bSave-OwnedLinks\b' @('^function Save-OwnedLinks', 'Save-OwnedLinks \$Path \$ulLinks$')) -join ', ' | Should Be ''

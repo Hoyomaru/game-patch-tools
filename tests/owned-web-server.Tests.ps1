@@ -80,6 +80,28 @@ Describe 'サーバー' {
   }
 }
 
+Describe 'サーバー：同時に 2 つ起動しても 1 つだけ動く' {
+  It '同じ置き場で同時に起動すると、1 つは待ち受けずに終わり、lock は残ったほうを指す' {
+    $data = Join-Path $TestDrive 'twin'
+    New-Item -ItemType Directory -Force $data | Out-Null
+    $start = { param([int]$port) Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "`"$script:ServerScript`"", '-DataDir', "`"$data`"", '-Port', $port, '-NoBrowser', '-IdleSeconds', 30) }
+    # lock を書く前に両方が「動いているものはない」と判断すると、2 つとも待ち受けていた
+    $a = & $start 18771; $b = & $start 18772
+    $until = (Get-Date).AddSeconds(40)
+    while ((Get-Date) -lt $until -and -not ($a.HasExited -or $b.HasExited)) { Start-Sleep -Milliseconds 200 }
+    Start-Sleep -Seconds 2
+    $alive = @($a, $b | Where-Object { -not $_.HasExited })
+    try {
+      $alive.Count | Should Be 1
+      $lock = Get-Content -LiteralPath (Join-Path $data 'owned-web.lock') -Raw -Encoding UTF8 | ConvertFrom-Json
+      $lock.pid | Should Be $alive[0].Id
+    } finally {
+      foreach ($p in @($a, $b)) { if (-not $p.HasExited) { try { $p.Kill() } catch { } } }
+    }
+  }
+}
+
 Describe 'サーバー：合図が途絶えたら終わる' {
   It 'IdleSeconds のあいだ合図がなければ終わる（最初の合図のあと）' {
     $srv = Start-TestServer (Join-Path $TestDrive 'idle') 18733 -IdleSeconds 3
@@ -366,6 +388,13 @@ Describe '照らし合わせの API' {
     $links = Get-Content -LiteralPath (Join-Path $data 'owned-links.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $links.same.RJ01000007 | Should Be (Join-Path $games '夜明けの物語')
   }
+  It '「合っている」の same が真偽でなければ 400 で、何も覚えない（文字の "false" を真にしない）' {
+    $before = Get-Content -LiteralPath (Join-Path $data 'owned-links.json') -Raw -Encoding UTF8
+    $r = Send-Http $srv 'POST' '/api/check/link' @{ code = 'RJ01000007'; same = 'false' }
+    $r.Status | Should Be 400
+    $r.Body.error | Should Match 'same'
+    Get-Content -LiteralPath (Join-Path $data 'owned-links.json') -Raw -Encoding UTF8 | Should Be $before
+  }
   It '「別の作品」と覚えると、その候補を使わない' {
     $c = Invoke-Api $srv 'POST' '/api/check/link' @{ code = 'RJ01000007'; same = $false }
     (Get-Row $c 'RJ01000007').status | Should Be 'notowned'
@@ -534,6 +563,14 @@ Describe 'フォルダ名をそろえる API' {
     (Send-Http $srv 'POST' "/api/rename/$($b2.id)/code" @{ text = 'なにか'; gen = (Invoke-Api $srv 'GET' '/api/rename').gen }).Status | Should Be 400
     $r = Invoke-Api $srv 'POST' "/api/rename/$($b2.id)/code" @{ text = 'RJ01000021'; gen = (Invoke-Api $srv 'GET' '/api/rename').gen }
     (Get-RenRow $r.list '名前だけの作品B').state | Should Be 'ok'
+  }
+  It 'ids がない・整数でないときは 400 で、どれも変えない（0 行目を変えない）' {
+    $r = Invoke-Api $srv 'GET' '/api/rename'
+    (Send-Http $srv 'POST' '/api/rename/apply' @{ gen = $r.gen }).Status | Should Be 400
+    (Send-Http $srv 'POST' '/api/rename/apply' @{ ids = @('x'); gen = $r.gen }).Status | Should Be 400
+    $after = Invoke-Api $srv 'GET' '/api/rename'
+    @($after.rows | Where-Object { $_.state -eq 'ok' }).Count | Should Be @($r.rows | Where-Object { $_.state -eq 'ok' }).Count
+    @(Get-ChildItem $games -Directory | Where-Object Name -like 'RJ01000020*').Count | Should Be 0
   }
   It '名前を変えると変わり、元のフォルダが消えていた行だけ飛ばし、記録で戻せる' {
     $r = Invoke-Api $srv 'GET' '/api/rename'
