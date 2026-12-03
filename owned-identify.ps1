@@ -359,5 +359,6 @@ function Test-SearchNeeded([hashtable]$Cache, [string]$Term) {
 function Save-SearchCache([string]$Path, [hashtable]$Cache) {
   $o = [ordered]@{}
   foreach ($k in @($Cache.Keys | Sort-Object)) { $v = $Cache[$k]; $o[$k] = [ordered]@{ Ok = [bool]$v.Ok; At = [string]$v.At; Hits = @($v.Hits); V = [int]$v.V } }
-  [IO.File]::WriteAllText($Path, ($o | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding $false))
+  # 読めないと空として扱い、次の保存で全部失われるので、途中で止まっても壊れないように差し替えで書く
+  Write-TextFileSafely $Path ($o | ConvertTo-Json -Depth 6)
 }
