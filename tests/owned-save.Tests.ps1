@@ -4,6 +4,7 @@
 
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $root 'owned-core.ps1')
+. (Join-Path $root 'owned-rename.ps1')
 
 Describe 'Write-TextFileSafely' {
   It '無いファイルを作る（UTF-8・BOM なし）' {
@@ -72,5 +73,28 @@ Describe 'Save-BrokenCopy' {
     $threw = $false
     try { Read-OwnedLinks $p } catch { $threw = $true }
     $threw | Should Be $true
+  }
+}
+
+Describe '記録・結果・ブックマークは壊さずに書く' {
+  It 'WriteAllText で直接書くのは、一時ファイル（.tmp・貼り付けの写し）と、作り直せるレポートだけ' {
+    # 書いている途中で止まると、名前を戻す記録・消した記録・検索結果・ブラウザのブックマークが壊れるので、
+    # Write-TextFileSafely（横の .tmp に書いてから差し替える）を使う
+    $allow = 'WriteAllText\(\$tmp,|WriteAllText\(\$OutPath,'
+    $hits = @(Get-ChildItem -LiteralPath $root -Filter *.ps1 -File | ForEach-Object {
+        $f = $_; $n = 0
+        foreach ($line in [IO.File]::ReadAllLines($f.FullName)) {
+          $n++
+          if ($line -match 'WriteAllText\(' -and $line -notmatch '^\s*#' -and $line -notmatch $allow) { "$($f.Name):$n" }
+        }
+      })
+    $hits -join ', ' | Should Be ''
+  }
+  It '名前を変えた記録を書いても、一時ファイルを残さない' {
+    $p = Join-Path $TestDrive 'rename-test.json'
+    Write-RenameLog $p @([pscustomobject]@{ old = 'C:\a'; new = 'C:\b'; done = $true })
+    Write-RenameLog $p @([pscustomobject]@{ old = 'C:\a'; new = 'C:\b'; done = $false })
+    (Get-Content -LiteralPath $p -Raw -Encoding UTF8 | ConvertFrom-Json).entries[0].done | Should Be $false
+    Test-Path -LiteralPath "$p.tmp" | Should Be $false
   }
 }

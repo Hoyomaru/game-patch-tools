@@ -563,10 +563,11 @@ function Backup-BookmarksFile([string]$Path, [string]$BackupDir, [string]$Tag) {
 }
 
 # 書き換えた Bookmarks を保存する。
-# checksum は中身が変わると合わなくなるので外す（ブラウザが次回起動時に作り直す）
+# checksum は中身が変わると合わなくなるので外す（ブラウザが次回起動時に作り直す）。
+# 書いている途中で止まってもブックマークが壊れないよう、横の .tmp に書いてから差し替える
 function Save-BookmarksJson([string]$Path, $Json) {
   $Json.PSObject.Properties.Remove('checksum')
-  [IO.File]::WriteAllText($Path, ($Json | ConvertTo-Json -Depth 100), (New-Object Text.UTF8Encoding $false))
+  Write-TextFileSafely $Path ($Json | ConvertTo-Json -Depth 100)
 }
 
 # ---------- 5b. 同期がオンのとき（拡張機能で書き換える） ----------

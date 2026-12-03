@@ -256,8 +256,8 @@ function Update-LinksAfterDelete($Links, [string]$DeletedPath, [string]$KeptPath
 }
 
 function Write-DedupeLog([string]$Path, $Entries) {
-  $json = [ordered]@{ entries = @($Entries) } | ConvertTo-Json -Depth 4
-  [IO.File]::WriteAllText($Path, $json, (New-Object Text.UTF8Encoding $false))
+  # 1 件消すたびに書き直すので、途中で止まっても記録が壊れないように差し替えで書く
+  Write-TextFileSafely $Path ([ordered]@{ entries = @($Entries) } | ConvertTo-Json -Depth 4)
 }
 
 # ごみ箱へ送る（SHFileOperation）。ごみ箱に入らない（大きすぎる・ごみ箱を切ってある）ときは Windows が知らせる（FOF_WANTNUKEWARNING）。

@@ -236,8 +236,8 @@ function Get-RenamedPaths([string]$LogDir) {
 }
 
 function Write-RenameLog([string]$Path, $Entries) {
-  $json = [ordered]@{ entries = @($Entries) } | ConvertTo-Json -Depth 4
-  [IO.File]::WriteAllText($Path, $json, (New-Object Text.UTF8Encoding $false))
+  # 1 件変えるたびに書き直すので、途中で止まっても記録が壊れない（戻せなくならない）ように差し替えで書く
+  Write-TextFileSafely $Path ([ordered]@{ entries = @($Entries) } | ConvertTo-Json -Depth 4)
 }
 
 # State = 'ok' の対象の名前を変える。変える前に記録ファイル（$LogDir\rename-日時.json）に全件を書き、1件ごとに done を書き足す。
