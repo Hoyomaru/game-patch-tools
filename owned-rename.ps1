@@ -196,7 +196,8 @@ function Set-RenameNames($Targets, [hashtable]$Titles) {
     $t.NewName = New-RenameName (Get-CodePrefix $t.Code) $title $t.OldName $t.IsArchive $parent $inner
     if (-not $t.NewName) { $t.State = 'notitle'; continue }
     $t.NewPath = Join-Path $parent $t.NewName
-    $t.State = if (Test-Path -LiteralPath $t.NewPath) { 'exists' } else { 'ok' }
+    # 大文字・小文字だけ違う名前なら、新しい名前で見つかるのは自分自身なので「もうある」としない
+    $t.State = if ($t.NewPath -ine $t.Path -and (Test-Path -LiteralPath $t.NewPath)) { 'exists' } else { 'ok' }
   }
 }
 
@@ -258,7 +259,7 @@ function Invoke-FolderRename($Targets, [string]$LogDir, $Links, [string]$LinksPa
   $moved = New-Object System.Collections.Generic.List[object]
   for ($i = 0; $i -lt $todo.Count; $i++) {
     try {
-      Rename-Item -LiteralPath $todo[$i].Path -NewName $todo[$i].NewName -ErrorAction Stop
+      Rename-ItemCaseSafe $todo[$i].Path $todo[$i].NewName
       $entries[$i].done = $true; $done++
       Update-LinkPaths $Links $todo[$i].Path $todo[$i].NewPath
       $moved.Add(@($todo[$i].Path, $todo[$i].NewPath))
@@ -271,28 +272,55 @@ function Invoke-FolderRename($Targets, [string]$LogDir, $Links, [string]$LinksPa
   return [pscustomobject]@{ Log = $log; Done = $done; Failed = $failed.ToArray() }
 }
 
+# 名前を変える。大文字・小文字だけ違う名前（V1.0A → v1.0a）は、Windows ではそのままだと変えられないので、仮の名前を通す
+function Rename-ItemCaseSafe([string]$Path, [string]$NewName) {
+  $leaf = Split-Path -Leaf $Path
+  if ($NewName -ieq $leaf -and $NewName -cne $leaf) {
+    $parent = Split-Path -Parent $Path
+    $tmp = "$NewName.renaming-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    Rename-Item -LiteralPath $Path -NewName $tmp -ErrorAction Stop
+    try { Rename-Item -LiteralPath (Join-Path $parent $tmp) -NewName $NewName -ErrorAction Stop }
+    catch { Rename-Item -LiteralPath (Join-Path $parent $tmp) -NewName $leaf -ErrorAction SilentlyContinue; throw }
+  } else {
+    Rename-Item -LiteralPath $Path -NewName $NewName -ErrorAction Stop
+  }
+}
+
 # 記録ファイルの done のものを逆の順に元の名前へ戻し、owned-links.json のパスも戻す。戻したものは done を外す（2回戻しても困らない）。
 # 元の名前のものがもうある・新しい名前のものが見つからない（手で動かした）ものは飛ばす。
+# 入れ子（内側を変えたあとに外側を変えた）で外側を戻せなかったときは、内側を今の場所（外側の新しい名前の下）で見つけて戻す
 # 戻り値: Done（戻した数）/ Skipped（@{ Name; Reason } の一覧）
 function Undo-FolderRename([string]$LogPath, $Links, [string]$LinksPath) {
   $entries = @((Get-Content -LiteralPath $LogPath -Raw -Encoding UTF8 | ConvertFrom-Json).entries)
   $skipped = New-Object System.Collections.Generic.List[object]
   $done = 0
   $moved = New-Object System.Collections.Generic.List[object]
+  $stillRenamed = New-Object System.Collections.Generic.List[object]   # 戻せなかったもの（@(古いパス, 新しいパス)）。この下のパスは新しいほうにある
   for ($i = $entries.Count - 1; $i -ge 0; $i--) {
     $e = $entries[$i]
     if (-not $e.done) { continue }
-    $name = Split-Path -Leaf $e.new
-    if (-not (Test-Path -LiteralPath $e.new)) { $skipped.Add([pscustomobject]@{ Name = $name; Reason = '見つかりません（名前を変えたか、動かした）' }); continue }
-    if (Test-Path -LiteralPath $e.old) { $skipped.Add([pscustomobject]@{ Name = $name; Reason = "元の名前「$(Split-Path -Leaf $e.old)」のものがもうあります" }); continue }
+    # 記録の new は、そのあと外側の名前が変わっていれば古い。戻せなかった外側の分だけ、今の場所に読み替える
+    $cur = [string]$e.new
+    foreach ($r in $stillRenamed) {
+      if ($cur.StartsWith($r[0] + '\', [StringComparison]::OrdinalIgnoreCase)) { $cur = $r[1] + $cur.Substring($r[0].Length) }
+    }
+    $back = Join-Path (Split-Path -Parent $cur) (Split-Path -Leaf $e.old)
+    $name = Split-Path -Leaf $cur
+    if (-not (Test-Path -LiteralPath $cur)) {
+      $skipped.Add([pscustomobject]@{ Name = $name; Reason = '見つかりません（名前を変えたか、動かした）' }); $stillRenamed.Add(@([string]$e.old, $cur)); continue
+    }
+    # 大文字・小文字だけ違う名前なら、元の名前で見つかるのは自分自身なので、あるとみなさない
+    if ($back -ine $cur -and (Test-Path -LiteralPath $back)) {
+      $skipped.Add([pscustomobject]@{ Name = $name; Reason = "元の名前「$(Split-Path -Leaf $e.old)」のものがもうあります" }); $stillRenamed.Add(@([string]$e.old, $cur)); continue
+    }
     try {
-      Rename-Item -LiteralPath $e.new -NewName (Split-Path -Leaf $e.old) -ErrorAction Stop
+      Rename-ItemCaseSafe $cur (Split-Path -Leaf $e.old)
       $e.done = $false; $done++
-      Update-LinkPaths $Links $e.new $e.old
-      $moved.Add(@([string]$e.new, [string]$e.old))
+      Update-LinkPaths $Links $cur $back
+      $moved.Add(@($cur, $back))
       Write-RenameLog $LogPath $entries
     } catch {
-      $skipped.Add([pscustomobject]@{ Name = $name; Reason = $_.Exception.Message })
+      $skipped.Add([pscustomobject]@{ Name = $name; Reason = $_.Exception.Message }); $stillRenamed.Add(@([string]$e.old, $cur))
     }
   }
   Save-LinkPathMoves $LinksPath $moved.ToArray()
