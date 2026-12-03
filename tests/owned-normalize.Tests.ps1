@@ -38,6 +38,38 @@ Describe 'Normalize-Title のローマ数字' {
   }
 }
 
+Describe 'Normalize-Title で続き物・単語を消しすぎない' {
+  It '【前編】と【後編】は別の名前' {
+    Normalize-Title '架空の冒険【前編】' | Should Not Be (Normalize-Title '架空の冒険【後編】')
+  }
+  It '括弧の中の 上巻・第2章・Part 2・Vol.3 は残す' {
+    Normalize-Title '架空の冒険（上巻）' | Should BeExactly (Normalize-Title '架空の冒険 上巻')
+    Normalize-Title '架空の冒険【第2章】' | Should BeExactly (Normalize-Title '架空の冒険 第2章')
+    Normalize-Title 'Fiction Tale (Part 2)' | Should BeExactly 'fictiontalepart2'
+    Normalize-Title 'Fiction Tale [Vol.3]' | Should BeExactly 'fictiontalevol3'
+    Normalize-Title '架空の冒険【第1章】' | Should Not Be (Normalize-Title '架空の冒険【第2章】')
+  }
+  It '続き物の印のない括弧は今までどおり外す' {
+    Normalize-Title '[架空サークル] 架空の冒険 (体験版) 【簡体中文版】' | Should BeExactly (Normalize-Title '架空の冒険')
+  }
+  It '英語の除く語は単語のときだけ外す' {
+    Normalize-Title 'Demon Castle' | Should BeExactly 'demoncastle'
+    Normalize-Title 'Patchwork Girl' | Should BeExactly 'patchworkgirl'
+    Normalize-Title 'Fiction Tale Demo' | Should BeExactly 'fictiontale'
+    Normalize-Title 'Fiction Tale English Patch' | Should BeExactly 'fictiontale'
+    Normalize-Title 'Fiction Tale_trial' | Should BeExactly 'fictiontale'
+  }
+}
+
+Describe 'Compare-Owned で続き物を「持っている」にしない' {
+  It '手元に【前編】しかなければ、【後編】は「持っている」にならない' {
+    $n = Normalize-Title '架空の冒険【前編】'
+    $cands = @([pscustomobject]@{ Name = '架空の冒険【前編】'; Path = 'C:\Games\架空の冒険【前編】'; Norm = $n; Bigrams = (Get-Bigrams $n); Code = $null })
+    $wish = @([pscustomobject]@{ Code = 'RJ00000002'; Url = ''; Title = '架空の冒険【後編】' })
+    (Compare-Owned $wish $cands 0.6).Status | Should Not Be 'owned'
+  }
+}
+
 Describe 'Normalize-Title の今までの寄せ' {
   It '全角半角・大文字小文字・丸数字・記号' {
     Normalize-Title 'ＦＩＣＴＩＯＮ　Ｔａｌｅ' | Should BeExactly 'fictiontale'
