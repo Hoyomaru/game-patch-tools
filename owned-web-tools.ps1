@@ -561,6 +561,10 @@ Register-Route 'POST' '/api/backups/restore' {
   if (-not $name -or $name -match '[\\/]' -or -not (Test-PathUnderDirs $src @($BackupDir)) -or -not (Test-Path -LiteralPath $src -PathType Leaf)) { throw 'そのバックアップは見つかりません。' }
   if (-not (Test-BookmarksFile $src)) { throw 'このファイルはブックマークのバックアップではないようです。' }
   $target = Resolve-BookmarkTarget ([string]$Req.Body.target)
+  if (-not (Test-BackupFitsTarget $name $target)) {
+    $from = if ($name -match '^Bookmarks-(Edge|Chrome)-') { $Matches[1] } else { '' }
+    throw "このバックアップは $from のブックマークなので、$(Get-BookmarksBrowserTag $target) には戻しません。戻し先を選び直してください。"
+  }
   if (Test-BookmarksSynced $target) {
     throw '同期がオンなので戻せません（ファイルを戻しても、同期で今の状態に戻されます）。Edge の「お気に入り」→「削除したお気に入りの復元」を使うか、同期をオフにしてから使ってください。'
   }
@@ -568,6 +572,7 @@ Register-Route 'POST' '/api/backups/restore' {
     # この画面も Edge で開いているので、Edge が全部終わるのを別プロセスに待ってもらう
     $st = Read-RestoreStatus
     if ((Get-RestoreHelperProcess $st) -or (Test-RestoreStarting $st)) { throw 'Edge のブックマークを戻す準備をしています（Edge が終わるのを待っています）。やめるときは「やめる」を押してください。' }
+    Remove-Item -LiteralPath "$RestoreStatusPath.cancel" -Force -ErrorAction SilentlyContinue
     Write-TextFileSafely $RestoreStatusPath (ConvertTo-Json -Compress -InputObject ([ordered]@{ state = 'starting'; pid = 0; source = $name; target = $target; before = ''; at = (Get-Date).ToString('s'); message = '' }))
     $wait = if ($SkipBrowserCheck) { '""' } else { 'msedge' }
     # 画面を開かないテストのときは、知らせの窓も出さない
@@ -591,22 +596,29 @@ Register-Route 'POST' '/api/backups/restore' {
 
 Register-Route 'POST' '/api/backups/restore-cancel' {
   param($Req)
+  # 先に「やめる」の印を置く。別プロセスは起動したとき・waiting を書いたあと・待つ間・戻す直前に印を見て、戻さずに終わる
+  #（状態の cancelled だけだと、別プロセスが同じころに waiting を書いて上書きし、やめたのに戻すことがあった）
+  Write-TextFileSafely "$RestoreStatusPath.cancel" 'cancel'
   $st = Read-RestoreStatus
-  # 起動した直後なら、別プロセスが waiting を書くのを少し待つ。書かなければ cancelled にしておく（別プロセスは起動したとき見て、何もせず終わる）
+  $markCancelled = {
+    $cur = Read-RestoreStatus
+    if ($cur -and $cur.state -notin 'done', 'cancelled', 'failed', 'timeout') {
+      $cur.state = 'cancelled'; $cur.at = (Get-Date).ToString('s'); $cur.message = 'やめたので、戻していません。'
+      Write-TextFileSafely $RestoreStatusPath (ConvertTo-Json -Compress -InputObject $cur)
+    }
+  }
+  # 起動した直後なら、別プロセスが動き出すのを少し待つ
   $until = (Get-Date).AddSeconds(5)
   while ((Test-RestoreStarting $st) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 200; $st = Read-RestoreStatus }
-  if (Test-RestoreStarting $st) {
-    $st.state = 'cancelled'; $st.at = (Get-Date).ToString('s'); $st.message = 'やめたので、戻していません。'
-    Write-TextFileSafely $RestoreStatusPath (ConvertTo-Json -Compress -InputObject $st)
-    return @{ ok = $true }
-  }
   $p = Get-RestoreHelperProcess $st
   if ($p) {
-    Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-    $st.state = 'cancelled'; $st.at = (Get-Date).ToString('s'); $st.message = 'やめたので、戻していません。'
-    Write-TextFileSafely $RestoreStatusPath (ConvertTo-Json -Compress -InputObject $st)
+    # 印を見て自分で終わるのを待つ（戻している途中で止めないように）。知らせの窓で止まっているなどで終わらなければ止める
+    if (-not $p.WaitForExit(8000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
   }
-  @{ ok = $true }
+  & $markCancelled
+  $after = Read-RestoreStatus
+  # 押したときにはもう戻し終わっていたら done のまま（tooLate）
+  @{ ok = $true; tooLate = [bool]($after -and $after.state -eq 'done') }
 }
 
 Register-Route 'POST' '/api/backups/open-folder' {

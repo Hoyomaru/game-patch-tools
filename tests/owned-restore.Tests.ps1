@@ -31,7 +31,7 @@ Describe 'Edge のブックマークを戻す別プロセス' {
     $s = Invoke-Restore $t.Dir $t.Source
     $s.state | Should Be 'done'
     (Get-Content -LiteralPath $t.Target -Encoding UTF8) | Should Be '戻す中身'
-    $before = @(Get-ChildItem (Join-Path $t.Dir 'bk') -Filter 'Bookmarks-before-restore-*')
+    $before = @(Get-ChildItem (Join-Path $t.Dir 'bk') -Filter 'Bookmarks-*before-restore-*')
     $before.Count | Should Be 1
     $s.before | Should Be $before[0].Name
     (Get-Content -LiteralPath $before[0].FullName -Encoding UTF8) | Should Be '今の中身'
@@ -66,6 +66,32 @@ Describe 'Edge のブックマークを戻す別プロセス' {
     $s.state | Should Be 'done'
     $ping.HasExited | Should Be $true
     (Get-Content -LiteralPath $t.Target -Encoding UTF8) | Should Be '戻す中身'
+  }
+  It '「やめる」の印があれば、状態が上書きされていても戻さず、cancelled にする' {
+    # サーバーが cancelled を書いた直後に、別プロセスが waiting で上書きすると、やめたのに戻していた
+    $t = New-RestoreDir 'r7'
+    [IO.File]::WriteAllText((Join-Path $t.Dir 'restore-status.json'), '{"state":"starting","pid":0}', (New-Object Text.UTF8Encoding $false))
+    [IO.File]::WriteAllText((Join-Path $t.Dir 'restore-status.json.cancel'), 'cancel', (New-Object Text.UTF8Encoding $false))
+    $s = Invoke-Restore $t.Dir $t.Source
+    $s.state | Should Be 'cancelled'
+    (Get-Content -LiteralPath $t.Target -Encoding UTF8) | Should Be '今の中身'
+  }
+  It '待っている間に「やめる」の印ができたら、止められなくても自分で終わり、戻さない' {
+    $t = New-RestoreDir 'r8'
+    $ping = Start-Process ping.exe -PassThru -WindowStyle Hidden -ArgumentList '-n', '60', '127.0.0.1'
+    $status = Join-Path $t.Dir 'restore-status.json'
+    try {
+      $p = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script:RestoreScript`"",
+        '-Source', "`"$($t.Source)`"", '-Target', "`"$($t.Target)`"", '-BackupDir', "`"$(Join-Path $t.Dir 'bk')`"",
+        '-StatusPath', "`"$status`"", '-WaitProcess', 'PING', '-TimeoutSeconds', 60, '-NoUI')
+      $until = (Get-Date).AddSeconds(20)
+      while ((Get-Date) -lt $until -and -not ((Test-Path -LiteralPath $status) -and (Get-Content -LiteralPath $status -Raw) -match 'waiting')) { Start-Sleep -Milliseconds 200 }
+      [IO.File]::WriteAllText("$status.cancel", 'cancel', (New-Object Text.UTF8Encoding $false))
+      $p.WaitForExit(15000) | Should Be $true
+    } finally { Stop-Process -Id $ping.Id -ErrorAction SilentlyContinue }
+    (Get-Content -LiteralPath $status -Raw -Encoding UTF8 | ConvertFrom-Json).state | Should Be 'cancelled'
+    (Get-Content -LiteralPath $t.Target -Encoding UTF8) | Should Be '今の中身'
   }
   It '起動する前に「やめる」が押されていたら（状態が cancelled）、何もしない' {
     $t = New-RestoreDir 'r6'

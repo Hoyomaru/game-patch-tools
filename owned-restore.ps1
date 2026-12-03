@@ -41,9 +41,18 @@ function Get-WaitingProcess {
 }
 function Test-Waiting { [bool](Get-WaitingProcess).Count }
 
-# 画面のサーバーが「やめる」で cancelled にしていたら真
+# 画面のサーバーが「やめる」を押されたら真。サーバーは状態を cancelled にするほか、横に <状態>.cancel の印を置く。
+# 状態はこのプロセスも書くので上書きしてしまうことがあるが、印はこのプロセスが書かないので、消えない
+$CancelPath = "$StatusPath.cancel"
 function Test-Cancelled {
+  if (Test-Path -LiteralPath $CancelPath) { return $true }
   try { (Get-Content -LiteralPath $StatusPath -Raw -Encoding UTF8 | ConvertFrom-Json).state -eq 'cancelled' } catch { $false }
+}
+
+# やめたことを状態に書いて終わる（戻さない）
+function Exit-Cancelled {
+  try { Write-Status 'cancelled' 'やめたので、戻していません。' } catch { }
+  exit 0
 }
 
 # 窓が全部閉じているのに裏で動き続けている Edge（スタートアップ ブーストなど）を、聞いてから終わらせる。終わらせたら真
@@ -54,6 +63,8 @@ function Stop-BackgroundIfAllowed {
     (Show-Box "Edge の窓は全部閉じましたが、Edge が裏で動き続けています（スタートアップ ブーストや、閉じても拡張機能を動かし続ける設定のため）。`n`n裏の Edge を終わらせて、ブックマークを戻しますか？`n（「いいえ」なら、Edge が終わるのをそのまま待ちます）" 'YesNo' 'Question') -eq 'Yes'
   }
   if (-not $yes) { return $false }
+  # 聞いている間に画面で「やめる」が押されていたら、Edge を終わらせない
+  if (Test-Cancelled) { Exit-Cancelled }
   # 聞いている間に窓を開いていたら、終わらせない
   $procs = @(Get-WaitingProcess)
   if (@($procs | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }).Count) { return $false }
@@ -63,16 +74,18 @@ function Stop-BackgroundIfAllowed {
 }
 
 # 起動する前に画面で「やめる」が押されていたら、何もしない
-if (Test-Cancelled) { exit 0 }
+if (Test-Cancelled) { Exit-Cancelled }
 
 try {
   Write-Status 'waiting'
+  # waiting を書く直前に「やめる」が押されていると、サーバーの書いた cancelled を上書きしているので、印で確かめ直す
+  if (Test-Cancelled) { Exit-Cancelled }
   if (-not (Test-Path -LiteralPath $Source -PathType Leaf)) { throw "戻すバックアップが見つかりません（$(Split-Path -Leaf $Source)）。" }
   $start = Get-Date
   $until = $start.AddSeconds($TimeoutSeconds)
   $asked = $false
   while ($true) {
-    if (Test-Cancelled) { exit 0 }
+    if (Test-Cancelled) { Exit-Cancelled }
     if (-not (Test-Waiting)) {
       # 閉じた直後にまた起動することがあるので、少しおいてもう一度確かめる
       if (-not $WaitProcess) { break }
@@ -94,6 +107,8 @@ try {
     }
     Start-Sleep -Seconds 1
   }
+  # 戻す直前にもう一度（Edge が終わるのを待つ最後の 2 秒の間に押されたとき）
+  if (Test-Cancelled) { Exit-Cancelled }
   $before = Backup-BookmarksFile $Target $BackupDir 'before-restore'
   Copy-Item -LiteralPath $Source -Destination $Target -Force
   Write-Status 'done' '' (Split-Path -Leaf $before)

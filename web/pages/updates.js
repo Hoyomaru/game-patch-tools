@@ -250,29 +250,35 @@ export function mountUpdates(root) {
     const preview = el('div', { class: 'preview', 'aria-live': 'polite' });
     const ok = el('button', { type: 'button', class: 'btn primary small' }, '名前を変える');
     const cancel = el('button', { type: 'button', class: 'btn small', onclick: () => { s.edit = null; renderTable(); } }, 'やめる');
-    let timer = null, seq = 0, valid = false;
+    // shown：下見して名前を確かめた版。打ち込んだらすぐ消し、下見が済むまで「名前を変える」を押せなくする
+    //（打ち込んでから下見の 300ms の間に Enter を押すと、前の下見のまま、まだ確かめていない版で名前を変えていた）
+    let timer = null, seq = 0, shown = null;
+    const invalidate = () => { seq++; shown = null; ok.disabled = true; };
     const showPreview = async () => {
-      const my = ++seq;
-      valid = false; ok.disabled = true;
+      invalidate();
+      const my = seq;
       if (!input.value.trim()) { preview.replaceChildren(el('span', { class: 'faint' }, '新しい版を入れてください。')); return; }
       try {
         const p = await api('POST', '/api/updates/preview', { code: r.code, version: input.value });
         if (my !== seq) return;
-        valid = true; ok.disabled = false;
+        shown = input.value; ok.disabled = false;
         preview.replaceChildren(el('div', { class: 'faint' }, p.oldName), el('div', {}, '↓ ', el('strong', {}, p.newName)));
       } catch (e) {
         if (my !== seq) return;
         preview.replaceChildren(el('span', { class: 'error-text' }, e.message));
       }
     };
-    input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(showPreview, 300); });
+    input.addEventListener('input', () => { invalidate(); clearTimeout(timer); timer = setTimeout(showPreview, 300); });
     input.addEventListener('keydown', e => {
-      if (e.key === 'Enter' && valid) ok.click();
+      if (e.key === 'Enter' && shown !== null && shown === input.value) ok.click();
       if (e.key === 'Escape') cancel.click();
     });
     ok.addEventListener('click', async () => {
+      // 下見した版と今の欄が違えば、名前は変えずに下見し直す
+      if (shown === null || shown !== input.value) { showPreview(); return; }
+      const version = shown;
       ok.disabled = true;
-      try { await rename(r.code, input.value); }
+      try { await rename(r.code, version); }
       catch (e) { preview.replaceChildren(el('span', { class: 'error-text' }, e.message)); ok.disabled = false; }
     });
     queueMicrotask(() => { input.focus(); input.select(); showPreview(); });

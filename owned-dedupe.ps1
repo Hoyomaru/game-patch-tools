@@ -320,9 +320,16 @@ function Invoke-DedupeDelete($Groups, [string]$LogDir, $Links, [string]$LinksPat
     }
     $keepId = Get-FileIdentity $keep[0].Path
     foreach ($d in $dels) {
+      $delId = Get-FileIdentity $d.Path
       # 残すものと同じ実体（つなぎや、同じ場所の別の書き方）なら、消すと残すものも消えるので消さない
-      if ($keepId -and (Get-FileIdentity $d.Path) -eq $keepId) {
+      if ($keepId -and $delId -eq $keepId) {
         $failed.Add([pscustomobject]@{ Name = (Split-Path -Leaf $d.Path); Reason = '残すものと同じ場所を別の道すじで見ているので、消しませんでした' })
+        continue
+      }
+      # 実体の印が取れない（NAS などでファイルの番号がない）と、同じ場所かどうか確かめられない。
+      # ごみ箱に送れるなら戻せるので消すが、ごみ箱が使えない（元に戻せない）ものは、残すものまで消える恐れがあるので消さない
+      if ((-not $keepId -or -not $delId) -and -not $d.CanRecycle) {
+        $failed.Add([pscustomobject]@{ Name = (Split-Path -Leaf $d.Path); Reason = '残すものと同じ場所かどうか確かめられず、ごみ箱も使えない場所なので、消しませんでした' })
         continue
       }
       $todo.Add([pscustomobject]@{ Item = $d; Kept = $keep[0].Path })

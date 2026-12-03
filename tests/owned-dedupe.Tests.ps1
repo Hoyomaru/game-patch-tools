@@ -292,6 +292,29 @@ Describe 'Invoke-DedupeDelete' {
     $saved.Same.RJ00000099 | Should Be $other
     $saved.Same.RJ00000001 | Should Be (Join-Path $b 'RJ00000001 かくう v1.02')
   }
+  Context 'ファイルの番号が取れないとき' {
+    It '同じ場所かどうか確かめられないときは、ごみ箱が使えないものを消さない（ごみ箱に送れるものは消す）' {
+      $b = Join-Path $TestDrive 'd6\g'; $c = New-DelCase $b
+      foreach ($g in $c.Groups) { foreach ($it in $g.Items) { if ($it.Name -like 'RJ00000002*') { $it.CanRecycle = $false } } }
+      # NAS をドライブ文字と \nas\… の 2 通りで登録しているときなど、ファイルの番号が取れないことがある
+      Mock Get-FileIdentity { '' }
+      $r = Invoke-DedupeDelete $c.Groups $c.Logs $c.Links $c.LinksPath $fake
+      Test-Path -LiteralPath (Join-Path $b 'RJ00000002 べつ v1') | Should Be $true
+      Test-Path -LiteralPath (Join-Path $b 'RJ00000001 かくう v1.00') | Should Be $false
+      $r.Done | Should Be 1
+      @($r.Failed | Where-Object { $_.Reason -match '確かめられず' }).Count | Should Be 1
+    }
+  }
+  It 'ごみ箱を使わずに消しても、中のジャンクションの先は消さない' {
+    $b = Join-Path $TestDrive 'd7'
+    $target = Join-Path $b 'ほかの場所'; $work = Join-Path $b 'RJ00000003 かくう v1.00'
+    New-Item -ItemType Directory -Force $target, $work | Out-Null
+    Set-Content -LiteralPath (Join-Path $target 'だいじ.txt') 'x'
+    New-Item -ItemType Junction -Path (Join-Path $work 'つなぎ') -Target $target | Out-Null
+    & $script:DefaultRemover $work $false $false
+    Test-Path -LiteralPath $work | Should Be $false
+    Test-Path -LiteralPath (Join-Path $target 'だいじ.txt') | Should Be $true
+  }
   It 'ごみ箱に送るかは、その行の CanRecycle と同じ' {
     $b = Join-Path $TestDrive 'd4\g'; $c = New-DelCase $b
     foreach ($g in $c.Groups) { foreach ($it in $g.Items) { if ($it.Name -like 'RJ00000002*') { $it.CanRecycle = $false } } }

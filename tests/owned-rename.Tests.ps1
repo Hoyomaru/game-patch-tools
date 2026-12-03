@@ -352,3 +352,44 @@ Describe 'Invoke-FolderRename：ほかで覚えた対応を消さない' {
     $saved.Same['RJ00000041'] | Should Be (Join-Path $g 'RJ00000041 い')
   }
 }
+
+Describe '大文字・小文字だけ違う名前と、入れ子の名前を戻す' {
+  $mk2 = { param($g, $code, $old, $new) [pscustomobject]@{ Code = $code; Path = (Join-Path $g $old); OldName = $old; IsArchive = $false; How = '作品名が一致'; State = 'ok'; NewName = $new; NewPath = (Join-Path $g $new) } }
+  $leafCase = { param($dir, $name) @(Get-ChildItem -LiteralPath $dir -Directory | Where-Object { $_.Name -ceq $name }).Count }
+
+  It '大文字・小文字だけ違う名前にも変えられ、戻せる' {
+    $g = Join-Path $TestDrive 'case'
+    New-TestDirs $g @('RJ00000051 Kakuu V1.0A')
+    $lp = Join-Path $TestDrive 'case-links.json'
+    $r = Invoke-FolderRename @(& $mk2 $g 'RJ00000051' 'RJ00000051 Kakuu V1.0A' 'RJ00000051 Kakuu v1.0a') (Join-Path $TestDrive 'case-logs') (New-TestLinks) $lp
+    $r.Done | Should Be 1
+    & $leafCase $g 'RJ00000051 Kakuu v1.0a' | Should Be 1
+    $u = Undo-FolderRename $r.Log (New-TestLinks) $lp
+    $u.Done | Should Be 1
+    & $leafCase $g 'RJ00000051 Kakuu V1.0A' | Should Be 1
+  }
+  It '大文字・小文字だけ違う新しい名前は、自分自身を「同じ名前がもうある」としない' {
+    $g = Join-Path $TestDrive 'case2'
+    New-TestDirs $g @('RJ00000052 KAKUU')
+    $t = [pscustomobject]@{ Code = 'RJ00000052'; Path = (Join-Path $g 'RJ00000052 KAKUU'); OldName = 'RJ00000052 KAKUU'; IsArchive = $false; How = ''; State = 'pending'; NewName = ''; NewPath = '' }
+    Set-RenameNames @($t) @{ RJ00000052 = 'kakuu' }
+    $t.NewName | Should Be 'RJ00000052 kakuu'
+    $t.State | Should Be 'ok'
+  }
+  It '外側を戻せなかったときも、内側は今の場所（外側の新しい名前の下）で戻す' {
+    $g = Join-Path $TestDrive 'nest'
+    New-TestDirs $g @('そと\なか')
+    $lp = Join-Path $TestDrive 'nest-links.json'
+    $logs = Join-Path $TestDrive 'nest-logs'
+    # 深い方から変える：なか → RJ00000062 なか、そのあと そと → RJ00000061 そと
+    $r = Invoke-FolderRename @((& $mk2 $g 'RJ00000061' 'そと' 'RJ00000061 そと'), (& $mk2 (Join-Path $g 'そと') 'RJ00000062' 'なか' 'RJ00000062 なか')) $logs (New-TestLinks) $lp
+    $r.Done | Should Be 2
+    Test-Path -LiteralPath (Join-Path $g 'RJ00000061 そと\RJ00000062 なか') | Should Be $true
+    # 外側の元の名前のものがもうあるので、外側は戻せない
+    New-TestDirs $g @('そと')
+    $u = Undo-FolderRename $r.Log (New-TestLinks) $lp
+    $u.Done | Should Be 1
+    Test-Path -LiteralPath (Join-Path $g 'RJ00000061 そと\なか') | Should Be $true
+    @($u.Skipped).Count | Should Be 1
+  }
+}

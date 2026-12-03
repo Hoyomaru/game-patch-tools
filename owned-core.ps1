@@ -558,13 +558,28 @@ function Remove-BookmarksByCode([string]$Path, [string[]]$Codes, [string]$Backup
   return $result
 }
 
+# Bookmarks ファイルのブラウザ（Edge / Chrome / Other）。パスから見る
+function Get-BookmarksBrowserTag([string]$Path) {
+  if ($Path -match '\\Microsoft\\Edge\\') { 'Edge' } elseif ($Path -match '\\Google\\Chrome\\') { 'Chrome' } else { 'Other' }
+}
+
+# バックアップ（の名前）を、その戻し先に戻してよいか。名前の頭のブラウザと戻し先のブラウザが、どちらもわかっていて違えば偽
+#（Chrome のバックアップで Edge のブックマークを上書きしないように）。ブラウザの入っていない古い名前は、わからないので真
+function Test-BackupFitsTarget([string]$BackupName, [string]$Target) {
+  if ($BackupName -notmatch '^Bookmarks-(Edge|Chrome)-') { return $true }
+  $from = $Matches[1]
+  $to = Get-BookmarksBrowserTag $Target
+  return ($to -eq 'Other' -or $to -eq $from)
+}
+
 # Bookmarks ファイルをバックアップのフォルダにコピーし、そのパスを返す。
-# 名前は「Bookmarks-<Chrome/Edge/Other または $Tag>-<日時>」
+# 名前は「Bookmarks-<Chrome/Edge/Other>[-<$Tag>]-<日時>」（「バックアップから戻す」は頭のブラウザで戻し先を確かめる）
 function Backup-BookmarksFile([string]$Path, [string]$BackupDir, [string]$Tag) {
   New-Item -ItemType Directory -Force $BackupDir | Out-Null
-  if (-not $Tag) { $Tag = if ($Path -match '\\Microsoft\\Edge\\') { 'Edge' } elseif ($Path -match '\\Google\\Chrome\\') { 'Chrome' } else { 'Other' } }
+  $prefix = Get-BookmarksBrowserTag $Path
+  if ($Tag) { $prefix = "$prefix-$Tag" }
   # 同じ秒に何本か取る（プロフィールが 2 つ）ことがあるので、すでにあれば -2・-3 … を付けて上書きしない
-  $base = Join-Path $BackupDir ("Bookmarks-{0}-{1}" -f $Tag, (Get-Date -Format 'yyyyMMdd-HHmmss'))
+  $base = Join-Path $BackupDir ("Bookmarks-{0}-{1}" -f $prefix, (Get-Date -Format 'yyyyMMdd-HHmmss'))
   $bk = $base; $n = 2
   while (Test-Path -LiteralPath $bk) { $bk = "$base-$n"; $n++ }
   Copy-Item -LiteralPath $Path -Destination $bk
