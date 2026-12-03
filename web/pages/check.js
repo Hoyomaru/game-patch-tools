@@ -81,7 +81,9 @@ export function mountCheck(root) {
 
   const search = el('input', { class: 'input search', type: 'search', placeholder: '作品名・RJ 番号で絞り込む', 'aria-label': '作品名・RJ 番号で絞り込む' });
   search.addEventListener('input', () => { s.filter = search.value; renderTable(); });
-  let tableBox = null, barBox = null, opBox = null;
+  let tableBox = null, barBox = null;
+  // 書き換えの確認・「済んだ／やめる」を出す欄。描き直しても同じものを使う（作り直すと、待っている欄が画面から外れて押せなくなる）
+  const opBox = el('div');
 
   function head() {
     const d = s.data;
@@ -122,7 +124,7 @@ export function mountCheck(root) {
         el('button', { type: 'button', class: 'btn primary', onclick: () => run(false) }, '照らし合わせる')));
       return;
     }
-    tableBox = el('div'); barBox = el('div', { class: 'delete-bar-box' }); opBox = el('div');
+    tableBox = el('div'); barBox = el('div', { class: 'delete-bar-box' });
     root.replaceChildren(head(), settingsLine(), chips(), opBox, tableBox, barBox, asFile);
     renderTable();
     renderBar();
