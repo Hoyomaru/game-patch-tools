@@ -138,9 +138,14 @@ Register-Route 'GET' '/api/jobs/{id}' {
   param($Req)
   $j = Get-OwnedJob $JobHost $Req.Params.id
   if (-not $j) { return (New-HttpResult 404 @{ error = 'その処理はありません' }) }
-  # 要求を受けてからここまでの間に終わったものも、後始末を済ませてから返す（後始末の前の結果を画面に渡さない）
+  # 処理は別のスレッドで動くので、State はいつでも running から done に変わりうる。
+  # 先に State を 1 回だけ読み、そのとき終わっていたものだけ、後始末を済ませてから結果ごと返す。
+  # そのあとに終わったものは running のまま返す（後始末の前の結果を、終わったものとして画面に渡さない。次に聞かれたときに返す）
+  $wasRunning = $j.State -eq 'running'
   Complete-FinishedJobs
-  ConvertTo-JobDto $j
+  $dto = ConvertTo-JobDto $j
+  if ($wasRunning) { $dto.state = 'running'; $dto.result = $null }
+  $dto
 }
 Register-Route 'POST' '/api/jobs/{id}/cancel' {
   param($Req)

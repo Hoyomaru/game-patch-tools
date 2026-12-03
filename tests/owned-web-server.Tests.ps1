@@ -343,6 +343,18 @@ Describe '照らし合わせの API' {
     (Get-Row $c 'RJ01000007').matchPath | Should Be (Join-Path $games '夜明けの物語')
     $c.canDelete | Should Be $true
   }
+  It '処理が終わった直後に聞いても、後始末の済んだ結果だけが done で返る（間を空けずに何度も聞く）' {
+    # 処理は別のスレッドで動くので、「終わったか」を見たあとに終わると、後始末の前の結果が done で返ることがあった
+    for ($n = 0; $n -lt 8; $n++) {
+      $id = (Invoke-Api $srv 'POST' '/api/check/run' @{ reuse = $true }).id
+      $until = (Get-Date).AddSeconds(60)
+      do { $j = Invoke-Api $srv 'GET' "/api/jobs/$id" } while ($j.state -eq 'running' -and (Get-Date) -lt $until)
+      $j.state | Should Be 'done'
+      # 後始末の結果には candCount がある（後始末の前の結果は Cands・Results）
+      $j.result.PSObject.Properties.Name -ccontains 'candCount' | Should Be $true
+      (Invoke-Api $srv 'GET' '/api/check').ran | Should Be $true
+    }
+  }
   It '前回の候補でも同じ結果' {
     [void](Invoke-JobWait $srv '/api/check/run' @{ reuse = $true })
     (Get-Row (Invoke-Api $srv 'GET' '/api/check') 'RJ01000007').status | Should Be 'maybe'
