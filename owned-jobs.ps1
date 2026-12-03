@@ -76,6 +76,21 @@ function Stop-OwnedJob($JobHost, [string]$Id) {
   if ($j) { $j.CancelRequested = $true }
 }
 
+# 終わる前に、動いている処理に「やめる」を頼む（区切りのよいところで止まる。止まれない処理は最後まで動く）。
+# 動いている処理があれば $true。止まるのを待つのは呼ぶ側（サーバーは待つ間も要求に答える）
+function Request-JobHostStop($JobHost) {
+  if (-not (Test-JobBusy $JobHost)) { return $false }
+  $j = $JobHost.Jobs[$JobHost.Current.Id]
+  if ($j) { $j.CancelRequested = $true }
+  return $true
+}
+
+# 終わった（done）のに、まだ後始末（$Finishers[処理の種類]）をしていない処理。古い順
+function Get-UnfinishedJobs($JobHost, [hashtable]$Finishers) {
+  [void](Test-JobBusy $JobHost)
+  @(@($JobHost.Jobs.Values) | Where-Object { $_.State -eq 'done' -and -not $_.Finished -and $Finishers[$_.Kind] } | Sort-Object { $_.EndedAt })
+}
+
 function Close-JobHost($JobHost) {
   $c = $JobHost.Current
   if ($c) { try { $c.PowerShell.Stop() } catch { }; $c.PowerShell.Dispose(); $JobHost.Current = $null }

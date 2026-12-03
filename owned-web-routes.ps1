@@ -407,9 +407,8 @@ Register-Route 'POST' '/api/check/link' {
   if (-not $r) { throw 'その作品が見つかりません。照らし合わせ直してください。' }
   $path = if ($r.MatchPath) { $r.MatchPath } else { $r.NearPath }
   if (-not $path) { throw 'この作品には手元の候補がありません。' }
-  $links = Read-OwnedLinks $LinksPath
-  Set-OwnedLink $links $code $path ([bool]$Req.Body.same)
-  Save-OwnedLinks $LinksPath $links
+  $same = [bool]$Req.Body.same
+  [void](Update-OwnedLinks $LinksPath { param($l, $c, $p, $s) Set-OwnedLink $l $c $p $s } @($code, $path, $same))
   Invoke-RecheckNow
   Get-CheckDto
 }
@@ -435,9 +434,7 @@ Register-Route 'POST' '/api/check/delete' {
   # 「たぶん持っている」を消すのは、その候補で合っていると確かめたということなので覚える
   $maybe = @($script:Check.Results | Where-Object { $_.Status -eq 'maybe' -and $_.MatchPath -and $codes -contains $_.Code })
   if ($maybe.Count) {
-    $links = Read-OwnedLinks $LinksPath
-    foreach ($r in $maybe) { Set-OwnedLink $links $r.Code $r.MatchPath $true }
-    Save-OwnedLinks $LinksPath $links
+    [void](Update-OwnedLinks $LinksPath { param($l, $rows) foreach ($r in $rows) { Set-OwnedLink $l $r.Code $r.MatchPath $true } } @(, $maybe))
   }
   $folder = $s.bookmarkFolder
   $results = @(foreach ($bf in $files) {

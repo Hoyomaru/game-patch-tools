@@ -596,6 +596,26 @@ Describe '重なった作品の API' {
   Stop-TestServer $srv
 }
 
+Describe '裏の処理の後始末（画面が様子を聞かなくても）' {
+  $data = Join-Path $TestDrive 'fin'
+  $games = Join-Path $TestDrive 'ゲーム-fin'
+  foreach ($d in (Join-Path $games '架空の冒険2 v1.02 [RJ01000040]'), (Join-Path $games '架空の冒険2 v1.10 [RJ01000040]')) { New-Item -ItemType Directory -Force $d | Out-Null; Set-Content -LiteralPath (Join-Path $d 'Game.exe') 'x' }
+  New-UpdatesData $data @($games)
+  $srv = Start-TestServer $data 18761 -ExtraArgs @('-NoRecycle')
+
+  It '処理を始めたあと様子を聞かなくても、終われば一覧ができている（途中で画面を読み直したとき）' {
+    [void](Invoke-Api $srv 'POST' '/api/dedupe/collect')
+    $until = (Get-Date).AddSeconds(30); $groups = @()
+    while ((Get-Date) -lt $until -and -not $groups.Count) { Start-Sleep -Milliseconds 300; $groups = @((Invoke-Api $srv 'GET' '/api/dedupe').groups) }
+    $groups.Count | Should Be 1
+  }
+  It '処理が動いていなければ、終了は待たない（waiting が偽）' {
+    $q = Invoke-Api $srv 'POST' '/api/quit'
+    $q.waiting | Should Be $false
+    $srv.Process.WaitForExit(15000) | Should Be $true
+  }
+}
+
 Describe 'ブックマークを書き換える 3 つの API' {
   $data = Join-Path $TestDrive 'bmw'
   $games = Join-Path $TestDrive 'ゲーム9'

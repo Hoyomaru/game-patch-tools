@@ -8,7 +8,8 @@ param(
   [int]$IdleSeconds = 90,             # 画面からの合図がこの秒数途絶えたら終わる
   [switch]$SkipBrowserCheck,          # ブックマークを直接書き換える前のブラウザの起動確認を飛ばす（テスト用）
   [switch]$FakeDLsite,                # DLsite の検索と作品名を <DataDir>\fake-dlsite.json の答えにする（テスト用）
-  [switch]$NoRecycle                  # 重なった作品を消すとき、ごみ箱を使わない（テスト用）
+  [switch]$NoRecycle,                 # 重なった作品を消すとき、ごみ箱を使わない（テスト用）
+  [int]$QuitWaitSeconds = 1800        # 終わるとき、動いている処理が区切りまで進むのをこの秒数まで待つ
 )
 $ErrorActionPreference = 'Stop'
 
@@ -114,18 +115,31 @@ $script:LastPing = Get-Date
 $script:PingSeen = $false
 $script:Running = $true
 
-Register-Route 'GET' '/api/ping' { param($Req) $script:LastPing = Get-Date; $script:PingSeen = $true; @{ ok = $true } }
-Register-Route 'POST' '/api/quit' { param($Req) $script:Running = $false; @{ ok = $true } }
-Register-Route 'GET' '/api/jobs/{id}' {
+Register-Route 'GET' '/api/ping' {
   param($Req)
-  $j = Get-OwnedJob $JobHost $Req.Params.id
-  if (-not $j) { return (New-HttpResult 404 @{ error = 'その処理はありません' }) }
-  # 終わった処理の後始末（状態ファイルへの保存など）は、ファイルを取り合わないようサーバー側で 1 回だけ行う
-  if ($j.State -eq 'done' -and -not $j.Finished -and $script:JobFinishers[$j.Kind]) {
+  # 終わる途中なら 503。2 つ目の起動は、終わりかけのこちらを開かずに、新しく起動する
+  if (-not $script:Running) { return (New-HttpResult 503 @{ error = '所持チェックを終了しています。' }) }
+  $script:LastPing = Get-Date; $script:PingSeen = $true; @{ ok = $true }
+}
+# 動いている処理があれば、区切りまで進むのを待ってから終わる（waiting が真）
+Register-Route 'POST' '/api/quit' { param($Req) $script:Running = $false; @{ ok = $true; waiting = [bool](Test-JobBusy $JobHost) } }
+
+# 終わった処理の後始末（状態ファイルへの保存・一覧の更新など）。ファイルを取り合わないよう、サーバーの中で 1 回だけ行う。
+# 画面が処理の様子を聞くのを待たずに、待ち受けの合間にも行う（処理の途中で画面を読み直したり閉じたりしても、後始末が抜けないように）
+function Complete-FinishedJobs {
+  foreach ($j in @(Get-UnfinishedJobs $JobHost $script:JobFinishers)) {
     $j.Finished = $true
     try { $j.Result = & $script:JobFinishers[$j.Kind] $j.Result }
     catch { $j.Error = $_.Exception.Message; $j.State = 'failed'; $j.Result = $null }
   }
+}
+
+Register-Route 'GET' '/api/jobs/{id}' {
+  param($Req)
+  $j = Get-OwnedJob $JobHost $Req.Params.id
+  if (-not $j) { return (New-HttpResult 404 @{ error = 'その処理はありません' }) }
+  # 要求を受けてからここまでの間に終わったものも、後始末を済ませてから返す（後始末の前の結果を画面に渡さない）
+  Complete-FinishedJobs
   ConvertTo-JobDto $j
 }
 Register-Route 'POST' '/api/jobs/{id}/cancel' {
@@ -168,6 +182,12 @@ function Invoke-Request($Ctx) {
   $path = $r.Url.AbsolutePath
   $check = Test-WebRequest ([string]$r.Headers['Host']) ([string]$r.Headers['Origin']) ([string]$r.Headers['X-Owned-Token']) $path $r.HttpMethod $Port $Token
   if (-not $check.Ok) { Send-Json $Ctx $check.Status @{ error = $check.Reason }; return }
+  # 先に、終わった処理の後始末を済ませる（後始末の前の古い一覧で答えないように）
+  Complete-FinishedJobs
+  # 終わる途中（動いている処理を待っている間）は、様子を聞く・やめる・合図のほかは受けない
+  if (-not $script:Running -and $r.HttpMethod -ne 'GET' -and $path -notmatch '^/api/(jobs/[^/]+/cancel|quit)$') {
+    Send-Json $Ctx 409 @{ error = '所持チェックを終了しています。起動し直してください。' }; return
+  }
 
   if (-not $path.StartsWith('/api/')) {
     $file = Resolve-WebFile $WebRoot $path
@@ -208,21 +228,32 @@ function Invoke-Request($Ctx) {
 # ---------- 動かす ----------
 
 Open-AppWindow "http://127.0.0.1:$Port/#token=$Token"
+# 終わる合図（「終了」か、画面からの合図が途絶えた）のあとも、動いている処理があれば区切りまで待つ。
+# 待つ間も要求には答える（処理の様子を聞ける・2 つ目の起動が「動いている」と分かる）。
+# 待たずに打ち切ると、消している途中で止まり、記録や owned-links.json が書かれないことがある
+$stopUntil = $null
 try {
   $task = $listener.GetContextAsync()
-  while ($script:Running) {
+  while ($true) {
     if ($task.Wait(200)) {
       $ctx = $task.Result
       try { Invoke-Request $ctx } catch { try { Send-Json $ctx 500 @{ error = $_.Exception.Message } } catch { } }
       # 要求を受けたら、画面が開いているとみなす（フォルダを選ぶ窓の間は合図を処理できず、待たせていた合図がまとめて届くため）
       if ($script:PingSeen) { $script:LastPing = Get-Date }
-      if (-not $script:Running) { break }
       $task = $listener.GetContextAsync()
     }
-    # 最初の合図までは長めに待つ（Edge が開くまで時間がかかることがある）
-    $limit = if ($script:PingSeen) { $IdleSeconds } else { [Math]::Max(120, $IdleSeconds) }
-    if (((Get-Date) - $script:LastPing).TotalSeconds -gt $limit) { break }
+    Complete-FinishedJobs
+    if ($script:Running) {
+      # 最初の合図までは長めに待つ（Edge が開くまで時間がかかることがある）
+      $limit = if ($script:PingSeen) { $IdleSeconds } else { [Math]::Max(120, $IdleSeconds) }
+      if (((Get-Date) - $script:LastPing).TotalSeconds -gt $limit) { $script:Running = $false }
+    }
+    if (-not $script:Running) {
+      if (-not $stopUntil) { $stopUntil = (Get-Date).AddSeconds($QuitWaitSeconds); [void](Request-JobHostStop $JobHost) }
+      if (-not (Test-JobBusy $JobHost) -or (Get-Date) -gt $stopUntil) { break }
+    }
   }
+  Complete-FinishedJobs
 } finally {
   try { $listener.Stop(); $listener.Close() } catch { }
   try { Close-JobHost $JobHost } catch { }

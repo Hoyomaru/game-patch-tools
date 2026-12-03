@@ -246,6 +246,26 @@ function Save-OwnedLinks([string]$Path, $Links) {
   Write-TextFileSafely $Path $json
 }
 
+# owned-links.json をその場で読み直し、$Change（param($Links)）で変えて保存する。戻り値は保存した中身。
+# 裏の処理（重なった作品を消す など）と画面の操作（「この作品で合っている」など）が同じファイルを書くので、
+# 前に読んだ中身を丸ごと書き戻さず、書く直前に読み直す。読み直しから保存までは、名前付きの Mutex で 1 つずつにする。
+# $Change に要る値は $ArgumentList で渡す（$Change の中で外の変数を使うと、この関数の変数と名前がぶつかることがある）
+function Update-OwnedLinks([string]$Path, [scriptblock]$Change, [object[]]$ArgumentList = @()) {
+  $ulFull = [IO.Path]::GetFullPath($Path).ToLowerInvariant()
+  $ulMd5 = [Security.Cryptography.MD5]::Create()
+  try { $ulHash = -join ($ulMd5.ComputeHash([Text.Encoding]::UTF8.GetBytes($ulFull)) | ForEach-Object { $_.ToString('x2') }) } finally { $ulMd5.Dispose() }
+  $ulMutex = New-Object Threading.Mutex($false, "Local\owned-links-$ulHash")
+  try {
+    try { [void]$ulMutex.WaitOne() } catch [Threading.AbandonedMutexException] { }
+    try {
+      $ulLinks = Read-OwnedLinks $Path
+      $null = & $Change $ulLinks @ArgumentList
+      Save-OwnedLinks $Path $ulLinks
+      return $ulLinks
+    } finally { $ulMutex.ReleaseMutex() }
+  } finally { $ulMutex.Dispose() }
+}
+
 # 文字列を UTF-8（BOM なし）でファイルに書く。いったん横の .tmp に書いてから差し替えるので、
 # 書いている途中で止まっても元のファイルは壊れない。書けなければ例外を投げる（呼ぶ側で知らせる）
 function Write-TextFileSafely([string]$Path, [string]$Text) {
