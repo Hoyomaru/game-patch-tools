@@ -31,7 +31,7 @@ Describe 'Edge のブックマークを戻す別プロセス' {
     $s = Invoke-Restore $t.Dir $t.Source
     $s.state | Should Be 'done'
     (Get-Content -LiteralPath $t.Target -Encoding UTF8) | Should Be '戻す中身'
-    $before = @(Get-ChildItem (Join-Path $t.Dir 'bk') -Filter 'Bookmarks-before-restore-*')
+    $before = @(Get-ChildItem (Join-Path $t.Dir 'bk') -Filter 'Bookmarks-*before-restore-*')
     $before.Count | Should Be 1
     $s.before | Should Be $before[0].Name
     (Get-Content -LiteralPath $before[0].FullName -Encoding UTF8) | Should Be '今の中身'

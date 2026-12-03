@@ -561,6 +561,10 @@ Register-Route 'POST' '/api/backups/restore' {
   if (-not $name -or $name -match '[\\/]' -or -not (Test-PathUnderDirs $src @($BackupDir)) -or -not (Test-Path -LiteralPath $src -PathType Leaf)) { throw 'そのバックアップは見つかりません。' }
   if (-not (Test-BookmarksFile $src)) { throw 'このファイルはブックマークのバックアップではないようです。' }
   $target = Resolve-BookmarkTarget ([string]$Req.Body.target)
+  if (-not (Test-BackupFitsTarget $name $target)) {
+    $from = if ($name -match '^Bookmarks-(Edge|Chrome)-') { $Matches[1] } else { '' }
+    throw "このバックアップは $from のブックマークなので、$(Get-BookmarksBrowserTag $target) には戻しません。戻し先を選び直してください。"
+  }
   if (Test-BookmarksSynced $target) {
     throw '同期がオンなので戻せません（ファイルを戻しても、同期で今の状態に戻されます）。Edge の「お気に入り」→「削除したお気に入りの復元」を使うか、同期をオフにしてから使ってください。'
   }

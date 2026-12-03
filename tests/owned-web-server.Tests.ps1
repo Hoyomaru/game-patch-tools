@@ -708,7 +708,7 @@ Describe 'ブックマークを書き換える 3 つの API' {
     $oldest = $list[-1]
     $r = Invoke-Api $srv 'POST' '/api/backups/restore' @{ name = $oldest.name }
     $r.kind | Should Be 'done'
-    @(Get-ChildItem (Join-Path $data 'bookmark-backups') -Filter 'Bookmarks-before-restore-*').Count | Should Be 1
+    @(Get-ChildItem (Join-Path $data 'bookmark-backups') -Filter 'Bookmarks-*before-restore-*').Count | Should Be 1
     Get-Content -LiteralPath $bm -Raw -Encoding UTF8 | Should Not Match 'RJ01000040'
   }
   It 'バックアップの外の名前は断る' {
