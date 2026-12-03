@@ -40,6 +40,13 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'owned-core.ps1')
 
+# 相対パスは、今いるフォルダからのフルパスにしておく。.NET のファイルの読み書き（レポート・ブックマークの保存）は、
+# PowerShell で cd したフォルダではなく、起動したときのフォルダから読むので、そのまま渡すと別の場所に書いてしまう
+$toFull = { param([string]$p) $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($p) }
+$Export = @($Export | ForEach-Object { & $toFull $_ })
+$GameDirs = @($GameDirs | ForEach-Object { & $toFull $_ })
+$Out = & $toFull $Out
+
 $wish = @(Read-Wishlist $Export $BookmarkFolder)
 if ($wish.Count -eq 0) { Write-Warning 'DLsite の作品URL（RJ番号入り）が見つかりませんでした。'; return }
 $cands = Get-GameCandidates $GameDirs $Depth
