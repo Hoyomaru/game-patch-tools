@@ -39,6 +39,21 @@ Describe 'Test-PatchName' {
   It 'English Patch' { Test-PatchName 'kakuu English Patch' | Should Be $true }
   It '日本語化' { Test-PatchName 'かくう 日本語化' | Should Be $true }
   It 'ふつうの名前' { Test-PatchName 'かくう' | Should Be $false }
+  It '単語の途中の patch・update は外さない（Patchwork・Dispatch・Updated）' {
+    Test-PatchName 'RJ01000003 Patchwork Girl' | Should Be $false
+    Test-PatchName 'RJ01000004 Dispatch Office' | Should Be $false
+    Test-PatchName 'RJ01000005 Updated Tale' | Should Be $false
+    Test-PatchName 'RJ01000006 Bonusless Quest' | Should Be $false
+  }
+  It 'よくある書き方のパッチは今までどおり外す（EngPatch・_patch_v2・Update 1.1・patches）' {
+    Test-PatchName 'kakuu EngPatch' | Should Be $true
+    Test-PatchName 'kakuu_patch_v2' | Should Be $true
+    Test-PatchName 'kakuu Update 1.1' | Should Be $true
+    Test-PatchName 'kakuu patches' | Should Be $true
+    Test-PatchName 'kakuu MTL translation' | Should Be $true
+    Test-PatchName 'kakuu Bonus' | Should Be $true
+    Test-PatchName 'kakuu Soundtrack' | Should Be $true
+  }
 }
 
 Describe 'Get-DuplicateGroups' {
