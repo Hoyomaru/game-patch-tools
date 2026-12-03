@@ -7,14 +7,23 @@ $script:CodeRe = '(?<![A-Za-z0-9])((?:RJ|VJ|BJ|RE)\d{6,8})(?![0-9])'
 
 # ---------- 文字列の正規化と似かたの計算 ----------
 
+# 続き物を見分ける印（括弧の中にあっても残す）。Normalize-Title の中で、FormKC と小文字にしたあとの文字に使う
+$script:SequelMarkRe = '前編|中編|後編|完結編|上巻|中巻|下巻|第\s*[0-9一二三四五六七八九十]+\s*[章話部巻幕夜]|(?<![a-z])(?:part|vol|volume|episode|ep|chapter|season)\.?\s*\d+(?![0-9])'
+
 # 比較用に作品名を整える：全角半角統一・小文字化・[サークル名] や (Ver..) などの付加情報を除去・記号除去
 function Normalize-Title([string]$s) {
   if (-not $s) { return '' }
   $s = $s.Normalize([Text.NormalizationForm]::FormKC).ToLowerInvariant()
   $s = $s -replace '\s*[|｜]\s*dlsite.*$', ''
-  $s = $s -replace '\[[^\]]*\]|【[^】]*】|\([^)]*\)|〔[^〕]*〕', ' '
+  # 括弧の中（サークル名・版・体験版・言語など）は外す。ただし続き物を見分ける印（前編・後編・第2章など）は残す。
+  # 外してしまうと【前編】と【後編】が同じ名前になり、片方しか持っていなくても「持っている」になるため
+  $s = [regex]::Replace($s, '\[[^\]]*\]|【[^】]*】|\([^)]*\)|〔[^〕]*〕', {
+      param($m)
+      ' ' + ((@([regex]::Matches($m.Value, $script:SequelMarkRe) | ForEach-Object { $_.Value })) -join ' ') + ' '
+    })
   $s = $s -replace '(?:\bver(?:sion)?\.?\s*|\bv)\d+(?:[._\-]\d+)*[a-z]?', ' '
-  $s = $s -replace '(体験版|trial|demo|完全版|製品版|dl版|パッケージ版|日本語版|english|translation|patch)', ' '
+  # 英語の語は単語のときだけ外す（Demon の demo、Patchwork の patch を消さない）
+  $s = $s -replace '体験版|完全版|製品版|dl版|パッケージ版|日本語版|(?<![a-z])(?:trial|demo|english|translation|patch)(?![a-z])', ' '
   # ローマ数字だけの語（ii〜ix）を数字にして、「作品Ⅱ」「作品II」「作品2」をそろえる（Ⅱ は上の FormKC で II になっている）。
   # 前後に英字が続くもの（mix・via など）は語の一部なので変えない。i・v・x だけの語は普通の英字と見分けられないので変えない
   $s = [regex]::Replace($s, '(?<![a-z])(viii|vii|iii|ii|ix|iv|vi)(?![a-z])', {
