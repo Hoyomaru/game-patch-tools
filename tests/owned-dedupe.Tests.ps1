@@ -78,6 +78,10 @@ Describe 'Compare-WorkVersion' {
   It '空は比べられない' { Compare-WorkVersion '' '1.0' | Should Be $null }
   It '数が同じなら末尾の英字で比べる' { Compare-WorkVersion '1.02a' '1.02' | Should Be 1 }
   It '古いほうは -1' { Compare-WorkVersion '1.00' '1.02' | Should Be -1 }
+  It '頭が 2 桁でも、月・日が 2 桁でなければ番号（10.2.5 は 9.9.9 より新しい）' { Compare-WorkVersion '10.2.5' '9.9.9' | Should Be 1 }
+  It '番号の 10.2.31 は 10.2.30 より新しい（日を丸めない）' { Compare-WorkVersion '10.2.31' '10.2.30' | Should Be 1 }
+  It 'ない日付（23.02.30）は日付とみなさない' { Compare-WorkVersion '23.02.30' '23.02.29' | Should Be 1 }
+  It '4 桁の年なら月・日は 1 桁でも日付' { Compare-WorkVersion '2023.1.5' '23.01.04' | Should Be 1 }
 }
 
 Describe 'Set-DefaultKeep' {
@@ -128,6 +132,39 @@ Describe 'Set-DefaultKeep' {
   It '同じ番号でも名前が違うもの（特典など）には最初から「消す」を付けない' {
     $g = New-KeepGroup (Join-Path $TestDrive 'k8') @(@('RJ00000001 かくう.zip', '2024-01-01'), @('RJ00000001 かくう べつのなまえ.zip', '2025-01-01'))
     (Get-Checked $g).Count | Should Be 0
+  }
+  It '体験版のフォルダと製品版の zip：製品版を残し、どちらにも最初から「消す」を付けない' {
+    $g = New-KeepGroup (Join-Path $TestDrive 'k10') @(@('RJ00000001 かくうのぼうけん 体験版', '2025-01-01'), @('RJ00000001 かくうのぼうけん.zip', '2024-01-01'))
+    (Get-Kept $g)[0].Name | Should Be 'RJ00000001 かくうのぼうけん'
+    (Get-Checked $g).Count | Should Be 0
+  }
+  It '体験版の版が新しくても、製品版を残す' {
+    $g = New-KeepGroup (Join-Path $TestDrive 'k11') @(@('RJ00000001 かくうのぼうけん trial v2.0', '2025-01-01'), @('RJ00000001 かくうのぼうけん v1.0.zip', '2024-01-01'))
+    (Get-Kept $g)[0].Name | Should Be 'RJ00000001 かくうのぼうけん v1.0'
+    (Get-Checked $g).Count | Should Be 0
+  }
+  It '言語の違うもの（English など）には最初から「消す」を付けない' {
+    $g = New-KeepGroup (Join-Path $TestDrive 'k12') @(@('RJ00000001 かくうのぼうけん English', '2025-01-01'), @('RJ00000001 かくうのぼうけん.zip', '2024-01-01'))
+    (Get-Checked $g).Count | Should Be 0
+  }
+  It '版を比べられないときは、どちらにも最初から「消す」を付けない' {
+    $g = New-KeepGroup (Join-Path $TestDrive 'k13') @(@('RJ00000001 かくうのぼうけん v1.02', '2025-01-01'), @('RJ00000001 かくうのぼうけん Ver.23.11.13.zip', '2024-01-01'))
+    (Get-Checked $g).Count | Should Be 0
+  }
+  It '片方にしか版がないときも、最初から「消す」を付けない' {
+    $g = New-KeepGroup (Join-Path $TestDrive 'k14') @(@('RJ00000001 かくうのぼうけん', '2024-01-01'), @('RJ00000001 かくうのぼうけん v1.00.zip', '2025-01-01'))
+    (Get-Checked $g).Count | Should Be 0
+  }
+  It 'v10.2.5 は v9.9.9 より新しい（日付とみなさない）' {
+    $g = New-KeepGroup (Join-Path $TestDrive 'k15') @(@('RJ00000001 かくうのぼうけん v9.9.9', '2025-01-01'), @('RJ00000001 かくうのぼうけん v10.2.5.zip', '2024-01-01'))
+    (Get-Kept $g)[0].Name | Should Be 'RJ00000001 かくうのぼうけん v10.2.5'
+    (Get-Checked $g) -join ',' | Should Be 'RJ00000001 かくうのぼうけん v9.9.9'
+  }
+  It '版のない同じ名前のフォルダと zip は、zip に最初から「消す」' {
+    $g = New-KeepGroup (Join-Path $TestDrive 'k16') @(@('RJ00000001 かくうのぼうけん', '2024-01-01'), @('RJ00000001 かくうのぼうけん.zip', '2025-01-01'))
+    (Get-Kept $g)[0].IsArchive | Should Be $false
+    (Get-Checked $g) -join ',' | Should Be 'RJ00000001 かくうのぼうけん'
+    @($g.Items | Where-Object { $_.Delete })[0].IsArchive | Should Be $true
   }
   It '名前だけの組は最初どれにも「消す」を付けない' {
     $items = @('かくうのぼうけん (前編)', 'かくうのぼうけん (後編)') | ForEach-Object { New-TestItem (Join-Path $TestDrive 'k9') $_ }
