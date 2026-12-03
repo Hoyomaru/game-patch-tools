@@ -215,6 +215,14 @@ function Update-LinkPaths($Links, [string]$OldPath, [string]$NewPath) {
   foreach ($k in @($Links.Diff.Keys)) { $Links.Diff[$k] = @(@($Links.Diff[$k]) | ForEach-Object { & $fix ([string]$_) }) }
 }
 
+# 名前を変えた分（@(古いパス, 新しいパス) の並び）だけ、owned-links.json を読み直して直す。
+# 前に読んだ中身を丸ごと書き戻すと、その間に画面で覚えた対応が消えるため（Update-OwnedLinks）
+function Save-LinkPathMoves([string]$LinksPath, $Moves) {
+  $pairs = @($Moves)
+  if (-not $LinksPath -or -not $pairs.Count) { return }
+  [void](Update-OwnedLinks $LinksPath { param($l, $ps) foreach ($p in $ps) { Update-LinkPaths $l $p[0] $p[1] } } @(, $pairs))
+}
+
 # これまでに名前を変えたフォルダ（rename-*.json の done が真の new）。戻したものは done が偽になるので入らない。読めない記録は飛ばす
 function Get-RenamedPaths([string]$LogDir) {
   $out = New-Object System.Collections.Generic.List[string]
@@ -247,17 +255,19 @@ function Invoke-FolderRename($Targets, [string]$LogDir, $Links, [string]$LinksPa
   $entries = @($todo | ForEach-Object { [pscustomobject]@{ old = $_.Path; new = $_.NewPath; done = $false } })
   Write-RenameLog $log $entries
   $done = 0
+  $moved = New-Object System.Collections.Generic.List[object]
   for ($i = 0; $i -lt $todo.Count; $i++) {
     try {
       Rename-Item -LiteralPath $todo[$i].Path -NewName $todo[$i].NewName -ErrorAction Stop
       $entries[$i].done = $true; $done++
       Update-LinkPaths $Links $todo[$i].Path $todo[$i].NewPath
+      $moved.Add(@($todo[$i].Path, $todo[$i].NewPath))
       Write-RenameLog $log $entries
     } catch {
       $failed.Add([pscustomobject]@{ OldName = $todo[$i].OldName; Reason = $_.Exception.Message })
     }
   }
-  if ($done -and $LinksPath) { Save-OwnedLinks $LinksPath $Links }
+  Save-LinkPathMoves $LinksPath $moved.ToArray()
   return [pscustomobject]@{ Log = $log; Done = $done; Failed = $failed.ToArray() }
 }
 
@@ -268,6 +278,7 @@ function Undo-FolderRename([string]$LogPath, $Links, [string]$LinksPath) {
   $entries = @((Get-Content -LiteralPath $LogPath -Raw -Encoding UTF8 | ConvertFrom-Json).entries)
   $skipped = New-Object System.Collections.Generic.List[object]
   $done = 0
+  $moved = New-Object System.Collections.Generic.List[object]
   for ($i = $entries.Count - 1; $i -ge 0; $i--) {
     $e = $entries[$i]
     if (-not $e.done) { continue }
@@ -278,11 +289,12 @@ function Undo-FolderRename([string]$LogPath, $Links, [string]$LinksPath) {
       Rename-Item -LiteralPath $e.new -NewName (Split-Path -Leaf $e.old) -ErrorAction Stop
       $e.done = $false; $done++
       Update-LinkPaths $Links $e.new $e.old
+      $moved.Add(@([string]$e.new, [string]$e.old))
       Write-RenameLog $LogPath $entries
     } catch {
       $skipped.Add([pscustomobject]@{ Name = $name; Reason = $_.Exception.Message })
     }
   }
-  if ($done -and $LinksPath) { Save-OwnedLinks $LinksPath $Links }
+  Save-LinkPathMoves $LinksPath $moved.ToArray()
   return [pscustomobject]@{ Done = $done; Skipped = $skipped.ToArray() }
 }

@@ -69,5 +69,31 @@ Describe '裏の処理' {
 
   It '知らない id は $null' { Get-OwnedJob $h 'nope' | Should Be $null }
 
+  It '終わる前の「やめる」：止まれる処理は cancelled、止まれない処理は最後まで動く' {
+    $id = Start-OwnedJob $h 'cancelable' {
+      param($Job, $A)
+      for ($i = 0; $i -lt 200; $i++) { if ($Job.CancelRequested) { throw 'cancelled' }; Start-Sleep -Milliseconds 20 }
+    } @{}
+    Request-JobHostStop $h | Should Be $true
+    Wait-JobDone $h $id
+    (Get-OwnedJob $h $id).State | Should Be 'cancelled'
+
+    $id = Start-OwnedJob $h 'steady' { param($Job, $A) foreach ($i in 1..5) { $Job.Done = $i; Start-Sleep -Milliseconds 100 }; 'all' } @{}
+    Request-JobHostStop $h | Should Be $true
+    Wait-JobDone $h $id
+    (Get-OwnedJob $h $id).State | Should Be 'done'
+    (Get-OwnedJob $h $id).Done | Should Be 5
+    Request-JobHostStop $h | Should Be $false
+  }
+
+  It '後始末のまだの処理を、終わった順に返す（後始末のない種類と、済んだものは入れない）' {
+    $a = Start-OwnedJob $h 'fin' { param($Job, $A) 1 } @{}; Wait-JobDone $h $a
+    $b = Start-OwnedJob $h 'nofin' { param($Job, $A) 2 } @{}; Wait-JobDone $h $b
+    $c = Start-OwnedJob $h 'fin' { param($Job, $A) 3 } @{}; Wait-JobDone $h $c
+    (Get-OwnedJob $h $c).Finished = $true
+    $ids = @(Get-UnfinishedJobs $h @{ fin = { param($R) $R } } | ForEach-Object { $_.Id })
+    $ids -join ',' | Should Be $a
+  }
+
   Close-JobHost $h
 }

@@ -335,6 +335,7 @@ function Invoke-DedupeDelete($Groups, [string]$LogDir, $Links, [string]$LinksPat
     [pscustomobject]@{ path = $_.Item.Path; size = [long]$_.Item.Size; recycle = [bool]$_.Item.CanRecycle; kept = $_.Kept; done = $false } })
   Write-DedupeLog $log $entries
   $done = 0; [long]$freed = 0
+  $moved = New-Object System.Collections.Generic.List[object]
   for ($i = 0; $i -lt $todo.Count; $i++) {
     $it = $todo[$i].Item
     try {
@@ -342,12 +343,17 @@ function Invoke-DedupeDelete($Groups, [string]$LogDir, $Links, [string]$LinksPat
       $entries[$i].done = $true; $done++
       if ($it.Size -gt 0) { $freed += $it.Size }
       Update-LinksAfterDelete $Links $it.Path $todo[$i].Kept
+      $moved.Add(@($it.Path, $todo[$i].Kept))
       Write-DedupeLog $log $entries
     } catch {
       $failed.Add([pscustomobject]@{ Name = (Split-Path -Leaf $it.Path); Reason = $_.Exception.Message })
     }
   }
-  if ($done -and $LinksPath) { Save-OwnedLinks $LinksPath $Links }
+  # 消している間に画面で覚えた対応を消さないよう、保存の直前に読み直して、消した分だけ直す
+  if ($done -and $LinksPath) {
+    $pairs = $moved.ToArray()
+    [void](Update-OwnedLinks $LinksPath { param($l, $ps) foreach ($p in $ps) { Update-LinksAfterDelete $l $p[0] $p[1] } } @(, $pairs))
+  }
   return [pscustomobject]@{ Log = $log; Done = $done; Freed = $freed; Failed = $failed.ToArray() }
 }
 

@@ -263,6 +263,20 @@ Describe 'Invoke-DedupeDelete' {
     @($r.Failed).Count | Should Be 1
     $r.Done | Should Be 1
   }
+  It '消している間にほかで覚えた対応は、終わりの保存で消えない' {
+    $b = Join-Path $TestDrive 'd5\g'; $c = New-DelCase $b
+    $other = Join-Path $TestDrive 'd5\べつの作品'
+    $lp = $c.LinksPath
+    # 1 件目を消すときに、画面の操作で対応を覚えたことにする
+    $f3 = { param([string]$Path, [bool]$IsArchive, [bool]$Recycle)
+      [void](Update-OwnedLinks $lp { param($l, $p) Set-OwnedLink $l 'RJ00000099' $p $true } @($other))
+      Remove-Item -LiteralPath $Path -Recurse -Force }
+    $r = Invoke-DedupeDelete $c.Groups $c.Logs $c.Links $c.LinksPath $f3
+    $r.Done | Should Be 2
+    $saved = Read-OwnedLinks $lp
+    $saved.Same.RJ00000099 | Should Be $other
+    $saved.Same.RJ00000001 | Should Be (Join-Path $b 'RJ00000001 かくう v1.02')
+  }
   It 'ごみ箱に送るかは、その行の CanRecycle と同じ' {
     $b = Join-Path $TestDrive 'd4\g'; $c = New-DelCase $b
     foreach ($g in $c.Groups) { foreach ($it in $g.Items) { if ($it.Name -like 'RJ00000002*') { $it.CanRecycle = $false } } }

@@ -123,6 +123,7 @@ Describe 'Invoke-FolderRename / Undo-FolderRename' {
   It '名前を変えて記録に done を付け、owned-links.json も新しいパスになる' {
     New-TestDirs $g @('あ')
     $links = New-TestLinks; $links.Same['RJ00000031'] = (Join-Path $g 'あ')
+    Save-OwnedLinks $linksPath $links   # 呼ぶ側はいつもファイルから読んだ対応を渡す
     $r = Invoke-FolderRename @(& $mk 'RJ00000031' 'あ' 'RJ00000031 あ') $logDir $links $linksPath
     $r.Done | Should Be 1
     Test-Path -LiteralPath (Join-Path $g 'RJ00000031 あ') | Should Be $true
@@ -331,5 +332,23 @@ Describe 'Find-SteamAppId と候補' {
     $r = $t | Where-Object OldName -eq 'top'
     @($r.Choices)[0].Code | Should Be 'Steam 1234560'
     $r.State | Should Be 'nocode'; $r.Auto | Should Be $false
+  }
+}
+
+Describe 'Invoke-FolderRename：ほかで覚えた対応を消さない' {
+  It '前に読んだ対応を渡しても、そのあとファイルに足された対応は残る' {
+    $g = Join-Path $TestDrive 'rn-race'
+    $lp = Join-Path $TestDrive 'race-links.json'
+    New-TestDirs $g @('い')
+    Save-OwnedLinks $lp @{ Same = @{ RJ00000041 = (Join-Path $g 'い') }; Diff = @{} }
+    $links = Read-OwnedLinks $lp
+    # 読んだあと、名前を変える前に、画面の操作で別の対応を覚えた
+    [void](Update-OwnedLinks $lp { param($l) Set-OwnedLink $l 'RJ00000099' 'C:\架空\べつ' $true })
+    $t = [pscustomobject]@{ Code = 'RJ00000041'; Path = (Join-Path $g 'い'); OldName = 'い'; IsArchive = $false; How = '作品名が一致'; State = 'ok'; NewName = 'RJ00000041 い'; NewPath = (Join-Path $g 'RJ00000041 い') }
+    $r = Invoke-FolderRename @($t) (Join-Path $TestDrive 'race-logs') $links $lp
+    $r.Done | Should Be 1
+    $saved = Read-OwnedLinks $lp
+    $saved.Same['RJ00000099'] | Should Be 'C:\架空\べつ'
+    $saved.Same['RJ00000041'] | Should Be (Join-Path $g 'RJ00000041 い')
   }
 }

@@ -31,3 +31,21 @@ Describe '起動ファイル' {
     $hits -join ', ' | Should Be ''
   }
 }
+
+Describe '書き込みの決まり' {
+  # 本体のスクリプト（tests の中は除く）の中で、$Pattern に当たる行（コメントは除く）を「ファイル:行」で返す
+  function Find-CodeLine([string]$Pattern, [string[]]$Allow = @()) {
+    @(Get-ChildItem -LiteralPath $root -Filter *.ps1 -File | ForEach-Object {
+        $f = $_; $n = 0
+        foreach ($line in [IO.File]::ReadAllLines($f.FullName)) {
+          $n++
+          $code = ($line -replace '^\s*#.*$', '')
+          if ($code -match $Pattern -and -not @($Allow | Where-Object { $code -match $_ }).Count) { "$($f.Name):$n" }
+        }
+      })
+  }
+  It 'owned-links.json は Update-OwnedLinks で読み直してから書く（Save-OwnedLinks を直接呼ばない）' {
+    # 前に読んだ中身を丸ごと書き戻すと、その間にほかで覚えた対応が消える
+    (Find-CodeLine '\bSave-OwnedLinks\b' @('^function Save-OwnedLinks', 'Save-OwnedLinks \$Path \$ulLinks$')) -join ', ' | Should Be ''
+  }
+}

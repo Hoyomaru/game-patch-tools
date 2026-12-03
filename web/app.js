@@ -152,10 +152,15 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => appl
 // ---------- 終了と合図 ----------
 
 document.getElementById('quit').addEventListener('click', async () => {
-  try { await api('POST', '/api/quit'); } catch { /* もう止まっていてもよい */ }
+  // 処理の途中なら、区切りまで進めてから終わることを伝える（消している途中などで打ち切らない）
+  if (jobBusy && !confirm('処理が動いています。区切りのよいところで止めてから終了します（消す・名前を変えるなどの途中なら、最後まで済ませてから終わります）。\n\n終了しますか？')) return;
+  let waiting = false;
+  try { waiting = !!(await api('POST', '/api/quit')).waiting; } catch { /* もう止まっていてもよい */ }
   clearInterval(pingTimer);
   document.getElementById('page').replaceChildren(
-    el('div', { class: 'empty' }, el('p', {}, '所持チェックを終了しました。この窓は閉じてかまいません。')));
+    el('div', { class: 'empty' }, el('p', {}, waiting
+      ? '処理が区切りまで進んだら、所持チェックを終了します。この窓は閉じてかまいません。'
+      : '所持チェックを終了しました。この窓は閉じてかまいません。')));
   document.getElementById('banners').replaceChildren();
 });
 
