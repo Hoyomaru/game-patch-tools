@@ -108,6 +108,26 @@ Describe 'サーバー：同時に 2 つ起動しても 1 つだけ動く' {
   }
 }
 
+Describe 'サーバー：設定ファイルが壊れていても止まらない' {
+  It '写しを残して初回の形で答え、ping が写しを知らせる。画面から保存し直せる' {
+    $data = Join-Path $TestDrive 'broken-settings'
+    New-Item -ItemType Directory -Force $data | Out-Null
+    [IO.File]::WriteAllText((Join-Path $data 'owned-gui-settings.json'), '{ 壊れた', (New-Object Text.UTF8Encoding $false))
+    $srv = Start-TestServer $data 18763
+    try {
+      $s = Send-Http $srv 'GET' '/api/settings'
+      $s.Status | Should Be 200
+      $s.Body.depth | Should Be 2
+      $p = Invoke-Api $srv 'GET' '/api/ping'
+      @($p.broken).Count | Should Be 1
+      $p.broken[0].file | Should Be 'owned-gui-settings.json'
+      $p.broken[0].copy | Should Match '^owned-gui-settings\.broken-\d{8}-\d{6}-\d{3}\.json$'
+      (Invoke-Api $srv 'PUT' '/api/settings' @{ depth = 3 }).depth | Should Be 3
+      (Get-Content -LiteralPath (Join-Path $data 'owned-gui-settings.json') -Raw -Encoding UTF8 | ConvertFrom-Json).Depth | Should Be 3
+    } finally { Stop-TestServer $srv }
+  }
+}
+
 Describe 'サーバー：合図が途絶えたら終わる' {
   It 'IdleSeconds のあいだ合図がなければ終わる（最初の合図のあと）' {
     $srv = Start-TestServer (Join-Path $TestDrive 'idle') 18733 -IdleSeconds 3

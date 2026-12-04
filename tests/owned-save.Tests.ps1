@@ -5,6 +5,7 @@
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $root 'owned-core.ps1')
 . (Join-Path $root 'owned-rename.ps1')
+. (Join-Path $root 'owned-identify.ps1')
 
 Describe 'Write-TextFileSafely' {
   It '無いファイルを作る（UTF-8・BOM なし）' {
@@ -67,13 +68,48 @@ Describe 'Save-BrokenCopy' {
   It '元のファイルが無ければ $null' {
     Save-BrokenCopy (Join-Path $TestDrive 'none.json') | Should Be $null
   }
-  It '壊れた owned-links.json は Read-OwnedLinks が例外にする（GUI はこれを受けて写しを残す）' {
-    $p = Join-Path $TestDrive 'bad-links.json'
+  It '壊れた owned-links.json は、横に写しを残して空として読む（照らし合わせなどが止まらない）' {
+    $d = Join-Path $TestDrive 'bad-links'
+    New-Item -ItemType Directory -Force $d | Out-Null
+    $p = Join-Path $d 'owned-links.json'
     [IO.File]::WriteAllText($p, '{ 壊れた')
-    $threw = $false
-    try { Read-OwnedLinks $p } catch { $threw = $true }
-    $threw | Should Be $true
+    $r = Read-OwnedLinks $p 3>$null
+    $r.Same.Count | Should Be 0
+    $r.Diff.Count | Should Be 0
+    $kept = @(Get-ChildItem -LiteralPath $d -Filter 'owned-links.broken-*.json')
+    $kept.Count | Should Be 1
+    [IO.File]::ReadAllText($kept[0].FullName) | Should BeExactly '{ 壊れた'
   }
+  It '壊れた owned-links.json を書き換えても、写しは残る（次の保存で失われない）' {
+    $d = Join-Path $TestDrive 'bad-links2'
+    New-Item -ItemType Directory -Force $d | Out-Null
+    $p = Join-Path $d 'owned-links.json'
+    [IO.File]::WriteAllText($p, '{ 壊れた')
+    [void](Update-OwnedLinks $p { param($L) $L.Same['RJ01000009'] = 'C:\g\i' } 3>$null)
+    (Read-OwnedLinks $p).Same['RJ01000009'] | Should Be 'C:\g\i'
+    @(Get-ChildItem -LiteralPath $d -Filter 'owned-links.broken-*.json').Count | Should Be 1
+  }
+  It '壊れた検索の記録も、写しを残して空として読む（前は黙って空になり、次の保存で全部消えていた）' {
+    $d = Join-Path $TestDrive 'bad-cache'
+    New-Item -ItemType Directory -Force $d | Out-Null
+    $p = Join-Path $d 'dlsite-search-cache.json'
+    [IO.File]::WriteAllText($p, '{ 壊れた')
+    (Read-SearchCache $p 3>$null).Count | Should Be 0
+    @(Get-ChildItem -LiteralPath $d -Filter 'dlsite-search-cache.broken-*.json').Count | Should Be 1
+  }
+}
+
+Describe 'Get-BrokenCopies（起動してからできた写し）' {
+  It '起動した時刻より後の写しだけを、元の名前と組にして返す' {
+    $d = Join-Path $TestDrive 'copies'
+    New-Item -ItemType Directory -Force $d | Out-Null
+    foreach ($n in 'owned-links.broken-20261204-100000-000.json', 'owned-gui-settings.broken-20261204-090000-000.json', 'other.json') { [IO.File]::WriteAllText((Join-Path $d $n), 'x') }
+    $r = @(Get-BrokenCopies $d ([datetime]'2026-12-04T09:30:00'))
+    $r.Count | Should Be 1
+    $r[0].file | Should Be 'owned-links.json'
+    $r[0].copy | Should Be 'owned-links.broken-20261204-100000-000.json'
+  }
+  It '置き場がなければ空' { @(Get-BrokenCopies (Join-Path $TestDrive 'none') (Get-Date)).Count | Should Be 0 }
 }
 
 Describe '記録・結果・ブックマークは壊さずに書く' {

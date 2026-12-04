@@ -9,8 +9,9 @@ $script:ThresholdRange = @(0.3, 0.95) # 「判定の厳しさ」の範囲
 # ファイルの中身（知らない項目も残すため、読んだままの形）。ないときは初回の形（見つかったブラウザのブックマークを 1 つ）
 function Read-OwnedSettingsRaw {
   if (Test-Path -LiteralPath $SettingsPath) {
+    # 読めない（壊れている）ときは、横に写しを残して初回の形で続ける（画面から設定し直せるように。写しは帯で知らせる）
     try { return (Get-Content -LiteralPath $SettingsPath -Raw -Encoding UTF8 | ConvertFrom-Json) }
-    catch { throw "設定ファイルを読めません（$SettingsPath）: $($_.Exception.Message)" }
+    catch { [void](Save-BrokenCopy $SettingsPath) }
   }
   $first = @(Find-BrowserBookmarks | Select-Object -First 1 | ForEach-Object { $_.Path })
   return [pscustomobject]@{ Sources = $first; GameDirs = @(); Depth = 2; Threshold = 0.6; BookmarkFolder = ''; ExtensionReady = $false }

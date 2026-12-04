@@ -239,10 +239,17 @@ function Compare-Owned($Wishlist, $Candidates, [double]$Threshold = 0.6, $Links 
 
 # 「たぶん持っている」を自分で確かめた結果。ファイルの形: { "same": { "RJ…": "手元のパス" }, "diff": { "RJ…": ["パス", …] } }
 # 戻り値: @{ Same = @{ RJ番号 = パス }; Diff = @{ RJ番号 = @(パス…) } }
+# 読めない（壊れている）ときは、横に写しを残して（次の保存で消えないように）空として読む。
+# 写しは画面が /api/ping で知り、帯で知らせる（コマンド版は警告を出す）
 function Read-OwnedLinks([string]$Path) {
   $links = @{ Same = @{}; Diff = @{} }
   if (-not (Test-Path -LiteralPath $Path)) { return $links }
-  $o = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+  try { $o = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json }
+  catch {
+    $kept = Save-BrokenCopy $Path
+    Write-Warning "確かめた対応（$Path）を読めなかったので、$kept に写して、空として続けます: $($_.Exception.Message)"
+    return $links
+  }
   if ($o.same) { foreach ($p in $o.same.PSObject.Properties) { $links.Same[$p.Name] = [string]$p.Value } }
   if ($o.diff) { foreach ($p in $o.diff.PSObject.Properties) { $links.Diff[$p.Name] = @($p.Value | ForEach-Object { [string]$_ }) } }
   return $links
@@ -298,6 +305,18 @@ function Save-BrokenCopy([string]$Path) {
   $dest = Join-Path (Split-Path -Parent $Path) ('{0}.broken-{1}{2}' -f $name, (Get-Date -Format 'yyyyMMdd-HHmmss-fff'), $ext)
   Copy-Item -LiteralPath $Path -Destination $dest -ErrorAction Stop
   return $dest
+}
+
+# $Dir にある、$Since より後に作った写し（Save-BrokenCopy の名前の日時で見る）。戻り値: @{ file = 元の名前; copy = 写しの名前 } の並び
+function Get-BrokenCopies([string]$Dir, [datetime]$Since) {
+  if (-not (Test-Path -LiteralPath $Dir)) { return @() }
+  @(Get-ChildItem -LiteralPath $Dir -File -Filter '*.broken-*' -ErrorAction SilentlyContinue | ForEach-Object {
+      $m = [regex]::Match($_.Name, '^(?<n>.+)\.broken-(?<t>\d{8}-\d{6}-\d{3})(?<e>\.[^.]+)?$')
+      if (-not $m.Success) { return }
+      $at = [datetime]::ParseExact($m.Groups['t'].Value, 'yyyyMMdd-HHmmss-fff', [Globalization.CultureInfo]::InvariantCulture)
+      if ($at -le $Since) { return }
+      [ordered]@{ file = $m.Groups['n'].Value + $m.Groups['e'].Value; copy = $_.Name }
+    } | Sort-Object { $_.copy })
 }
 
 # 作品（RJ番号）と手元のパスの対応を覚える。$Same なら「同じ作品」、そうでなければ「別の作品」

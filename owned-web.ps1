@@ -15,6 +15,7 @@ $ErrorActionPreference = 'Stop'
 
 # 窓なしで起動するので、起動できなかったとき・途中で止まったときは、ログに書いて知らせの窓を出す
 $script:Started = $false
+$script:StartedAt = Get-Date   # これより後に横に写した、読めなかった保存ファイルを画面に知らせる
 trap {
   $msg = $_.Exception.Message
   try {
@@ -136,7 +137,9 @@ Register-Route 'GET' '/api/ping' {
   param($Req)
   # 終わる途中なら 503。2 つ目の起動は、終わりかけのこちらを開かずに、新しく起動する
   if (-not $script:Running) { return (New-HttpResult 503 @{ error = '所持チェックを終了しています。' }) }
-  $script:LastPing = Get-Date; $script:PingSeen = $true; @{ ok = $true }
+  $script:LastPing = Get-Date; $script:PingSeen = $true
+  # 起動してから、読めなかった保存ファイルを横に写したもの（画面が帯で知らせる）
+  @{ ok = $true; broken = @(Get-BrokenCopies $DataDir $script:StartedAt) }
 }
 # 動いている処理があれば、区切りまで進むのを待ってから終わる（waiting が真）
 Register-Route 'POST' '/api/quit' { param($Req) $script:Running = $false; @{ ok = $true; waiting = [bool](Test-JobBusy $JobHost) } }

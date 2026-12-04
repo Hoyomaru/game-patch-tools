@@ -344,7 +344,12 @@ function Read-SearchCache([string]$Path) {
   try {
     $o = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($p in $o.PSObject.Properties) { $c[$p.Name] = [pscustomobject]@{ Ok = [bool]$p.Value.Ok; At = [string]$p.Value.At; Hits = @($p.Value.Hits | Where-Object { $_ }); V = [int]$p.Value.V } }
-  } catch { }
+  } catch {
+    # 読めなければ空として続ける。そのまま次の保存で上書きすると、前の検索結果が全部消えるので、横に写しを残す
+    $kept = try { Save-BrokenCopy $Path } catch { $null }
+    Write-Warning "検索の記録（$Path）を読めなかったので、$kept に写して、空として続けます: $($_.Exception.Message)"
+    return @{}
+  }
   return $c
 }
 
