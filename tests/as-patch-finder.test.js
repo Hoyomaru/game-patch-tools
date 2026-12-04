@@ -13,7 +13,7 @@ const start = src.indexOf('// ---------- 解析 ----------');
 const end = src.indexOf('// ---------- 表示 ----------');
 assert.ok(start >= 0 && end > start, '解析／表示の印が見つかりません');
 const apf = new Function(src.slice(start, end) +
-  '\nreturn { parseVersion, parseDates, cmpVersion, newer, decidedBy, rankThreads, diffResults, mergeChanges, cutCode, orphanCodes, titleKeyword, titleMatches, codeOf, isRequest, orderGroup, parseRevisions, revDateOf, markActive, parseLocalVersion, compareLocal, parseOwnedList, splitReturn, returnPayload, returnNote };')();
+  '\nreturn { PATCH_RE, parseCode, hasCodeIn, parseVersion, parseDates, cmpVersion, newer, decidedBy, rankThreads, diffResults, mergeChanges, cutCode, orphanCodes, titleKeyword, titleMatches, codeOf, isRequest, orderGroup, parseRevisions, revDateOf, markActive, parseLocalVersion, compareLocal, parseOwnedList, splitReturn, returnPayload, returnNote };')();
 
 const T = (title, extra = {}) => Object.assign({ title, url: 'https://example.invalid/' + encodeURIComponent(title), hasCode: true, posted: 0, kind: 'thread' }, extra);
 const info = (title, posted = 0) => {
@@ -50,6 +50,46 @@ test('バージョンの読み取り', () => {
   for (const [title, version, dateVer] of cases) {
     assert.deepEqual(apf.parseVersion(title), { version, dateVer }, title);
   }
+});
+
+test('バージョンの読み取り：範囲に見えて範囲でないもの・表記ゆれ', () => {
+  const cases = [
+    ['Game v1.02 - 2023.11.13', '1.02', null],     // 後ろは日付（範囲ではない）
+    ['Game v1.02 - 2023-11-13', '1.02', null],
+    ['Game v1.0-20231113', '1.0', null],
+    ['Game v2.0 to 12 people', '2.0', null],       // to の後ろの数だけ（. も v もない）は範囲ではない
+    ['Game Ver1.0→Ver1.2', '1.2', null],           // 後ろ側の Ver
+    ['Game v1.0 -> ver1.2', '1.2', null],
+    ['Game v.1.02 English', '1.02', null],
+    ['Game Ｖｅｒ１．０２', '1.02', null],           // 全角
+    ['Game ver1.02_eng', '1.02', null],
+    ['Game v1.0 to v1.2', '1.2', null],
+  ];
+  for (const [title, version, dateVer] of cases) {
+    assert.deepEqual(apf.parseVersion(title), { version, dateVer }, title);
+  }
+});
+
+test('作品コード：後ろに _eng や版が続いても読む。長いコードの頭だけは読まない', () => {
+  assert.equal(apf.parseCode('RJ01234567_eng v1.0'), 'RJ01234567');
+  assert.equal(apf.parseCode('RJ01234567v1.0'), 'RJ01234567');
+  assert.equal(apf.parseCode('[RJ012345] Game'), 'RJ012345');
+  assert.equal(apf.parseCode('RJ0123456789 Game'), null);
+});
+
+test('検索結果の行に作品コードがあるか（6 桁のコードを 8 桁のコードの頭に当てない）', () => {
+  assert.ok(apf.hasCodeIn('[RJ012345] Game v1.0', 'RJ012345'));
+  assert.ok(apf.hasCodeIn('/threads/rj012345-game.123/', 'RJ012345'));
+  assert.ok(apf.hasCodeIn('RJ01234567_eng', 'RJ01234567'));
+  assert.ok(!apf.hasCodeIn('[RJ01234567] Game', 'RJ012345'));
+  assert.ok(!apf.hasCodeIn('/threads/rj01234567-game.123/', 'RJ012345'));
+  assert.ok(!apf.hasCodeIn('XRJ012345', 'RJ012345'));
+  assert.ok(!apf.hasCodeIn('Game', ''));
+});
+
+test('パッチ・翻訳の判定は語で見る（Patchouli・Dispatch はパッチではない）', () => {
+  for (const t of ['Game English Patch', 'Game patched v1.0', 'Game Patch1.02', 'Game MTL', 'Game [Eng]', 'Game 翻訳', 'Game translated']) assert.ok(apf.PATCH_RE.test(t), t);
+  for (const t of ['Patchouli no Daibouken', 'Touhou Dispatch', 'Engine Room', 'Smtl Game']) assert.ok(!apf.PATCH_RE.test(t), t);
 });
 
 test('タイトル内の日付', () => {

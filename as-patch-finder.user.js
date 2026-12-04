@@ -32,13 +32,22 @@
 
   // ---------- 解析 ----------
   // （ここから「表示」の印までは画面を触らない処理だけを置く。tests/ のテストがこの範囲を読み込んで試す）
-  const PATCH_RE = /patch|translat|mtl|翻訳|パッチ|日本語化|english|eng\b/i;
+  // 語として見る（Patchouli・Dispatch・Engine はパッチではない）
+  const PATCH_RE = /\bpatch(?:e[sd])?(?![a-z])|translat|\bmtl\b|翻訳|パッチ|日本語化|english|\beng\b/i;
 
-  const VER_PREFIX = String.raw`(?:\bver(?:sion)?\.?\s*|\bv)`;
+  const VER_PREFIX = String.raw`(?:\bver(?:sion)?\.?\s*|\bv\.?)`;
   const VER_NUM = String.raw`\d+(?:[._]\d+)*[a-z]?`;
-  // Ver1.10 / v1.08 / Version 1.2.3、範囲なら v1.0→v1.2 / v1.10-1.20 / v1.0~1.2 / v1.0 to 1.2
+  // Ver1.10 / v1.08 / v.1.02 / Version 1.2.3、範囲なら v1.0→v1.2 / v1.10-1.20 / v1.0~1.2 / v1.0 to 1.2 / Ver1.0→Ver1.2
+  // 後ろに _eng などが続いてもよい（英字・数字・. が続くものは読まない）
   const VER_RE = new RegExp(
-    `${VER_PREFIX}(${VER_NUM})(?:\\s*(?:->|→|-|~|～|to)\\s*v?(${VER_NUM}))?(?![\\w.])`, 'i');
+    `${VER_PREFIX}(${VER_NUM})(?:\\s*(->|→|-|~|～|to)\\s*(v\\.?|ver(?:sion)?\\.?\\s*)?(${VER_NUM}))?(?![a-z0-9.])`, 'i');
+  // 範囲の後ろ側として読んでよいか。日付（2023.11.13・2023・20231113）や、「to 12 people」のような数は範囲にしない
+  function isRangeEnd(v1, sep, prefix, v2) {
+    if (!/^(19|20)\d{2}/.test(v1) && /^(19|20)\d{2}(?:[._]\d|$)/.test(v2)) return false;
+    if (/^\d{5,}$/.test(v2)) return false;
+    if (/^to$/i.test(sep) && !prefix && !/[._]/.test(v2)) return false;
+    return true;
+  }
   // 日付形式のバージョン：Ver26.11.08 / v26-11-08 / Ver2026.11.08 / v261108 / v20261108
   const DATE_VER_RE = new RegExp(
     `${VER_PREFIX}(?:(20\\d{2}|\\d{2})([._\\-/])(\\d{1,2})\\2(\\d{1,2})|(20\\d{2}|\\d{2})(\\d{2})(\\d{2}))(?![\\w.])`, 'i');
@@ -60,6 +69,7 @@
 
   // 戻り値: { version: '1.10' | null, dateVer: '2026-11-08' | null }
   function parseVersion(title) {
+    title = String(title).normalize('NFKC');   // 全角の Ｖｅｒ１．０２ も読む
     let m = title.match(DATE_VER_RE);
     if (m) {
       const dv = m[1] ? ymd(m[1], m[3], m[4]) : ymd(m[5], m[6], m[7]);
@@ -72,7 +82,8 @@
     }
     m = title.match(VER_RE);
     if (m) {
-      const v1 = m[1].replace(/_/g, '.'), v2 = m[2] && m[2].replace(/_/g, '.');
+      const v1 = m[1].replace(/_/g, '.');
+      const v2 = m[4] && isRangeEnd(m[1], m[2], m[3], m[4]) ? m[4].replace(/_/g, '.') : null;
       // 範囲表記（v1.0→1.2）なら後ろ側を採る。後ろの方が小さい v1.2-1 は枝番として 1.2.1 にする
       if (v2) return { version: cmpVersion(v2, v1) > 0 ? v2 : `${v1}.${v2}`, dateVer: null };
       return { version: v1, dateVer: null };
@@ -95,7 +106,8 @@
 
   function parseCode(title) {
     // 「[RJ012345...」のように途中で切れたものは別のコードに見えるので読まない（切れたものは codeOf で扱う）
-    const m = title.match(/\b(RJ|VJ|BJ|RE)(\d{6,8})\b(?!\.\.\.|…)/i);
+    // 後ろに _eng や v1.0 が続いてもよい（数字が続くものは、もっと長いコードなので読まない）
+    const m = String(title).normalize('NFKC').match(/\b(RJ|VJ|BJ|RE)(\d{6,8})(?!\d)(?!\.\.\.|…)/i);
     return m ? (m[1] + m[2]).toUpperCase() : null;
   }
 
@@ -401,6 +413,12 @@
 
   // 長いタイトルは「… [RJ01...」のように途中で切れて表示されるので、切れた先頭部分が一致すれば同じ作品とみなす。
   // ただし「RJ01」だけでは最近の作品ほぼすべてに当てはまるので、RJ と数字6桁以上が残っているときだけにする
+  // 文字の中にその作品コードがあるか（RJ012345 で探したとき、RJ01234567 の頭には当てない）
+  function hasCodeIn(text, code) {
+    if (!code || !/^[A-Z]{2}\d+$/i.test(code)) return false;
+    return new RegExp(`(?<![a-z0-9])${code}(?!\\d)`, 'i').test(String(text || ''));
+  }
+
   function cutCode(title, code) {
     const m = title.match(/((?:RJ|VJ|BJ|RE)\d*)(?:\.\.\.|…)$/i);
     return !!m && m[1].length >= 8 && code.startsWith(m[1].toUpperCase());
@@ -927,7 +945,7 @@
         kind,
         forum,
         posted: kind === 'thread' && time ? Number(time.dataset.timestamp) : (cur?.posted || 0),
-        hasCode: title.toUpperCase().includes(code) || href.toUpperCase().includes(code) || cutCode(title, code),
+        hasCode: hasCodeIn(title, code) || hasCodeIn(href, code) || cutCode(title, code),
       };
       if (!cur) into.set(id, t);
       else {
