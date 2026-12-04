@@ -117,3 +117,73 @@ test('重なった作品：組の最後の 1 つは消すにできない', async
   assert.equal(f.canMarkDelete(g, new Set(['a', 'b']), 'c'), false);
   assert.equal(f.canMarkDelete(g, new Set(['a', 'b']), 'a'), true);   // もう付いているものは外せる
 });
+
+// ---------- 画面の土台に寄せた計算（ページの中から出したもの） ----------
+
+test('画面の名前を URL の # から読む（知らない名前・なしは「更新」）', async () => {
+  const f = await load();
+  assert.equal(f.routeName('#/check'), 'check');
+  assert.equal(f.routeName('#/dedupe?code=RJ01234567'), 'dedupe');
+  assert.equal(f.routeName(''), 'updates');
+  assert.equal(f.routeName('#/nope', ['updates', 'check']), 'updates');
+  assert.equal(f.routeName('#/check', ['updates', 'check']), 'check');
+});
+
+test('# の後ろの ?code= を読む（なければ空、%xx は戻す）', async () => {
+  const f = await load();
+  assert.equal(f.hashParam('#/dedupe?code=RJ01234567', 'code'), 'RJ01234567');
+  assert.equal(f.hashParam('#/dedupe?x=1&code=Steam%201234560', 'code'), 'Steam 1234560');
+  assert.equal(f.hashParam('#/dedupe', 'code'), '');
+  assert.equal(f.hashParam('#/dedupe?code=%E0%A4%A', 'code'), '');
+});
+
+test('リンクにしてよいのは http・https だけ（javascript: などは null）', async () => {
+  const f = await load();
+  assert.equal(f.safeUrl('https://www.anime-sharing.com/threads/x.1/'), 'https://www.anime-sharing.com/threads/x.1/');
+  assert.equal(f.safeUrl('http://example.invalid/'), 'http://example.invalid/');
+  assert.equal(f.safeUrl('javascript:alert(1)'), null);
+  assert.equal(f.safeUrl(' JavaScript:alert(1)'), null);
+  assert.equal(f.safeUrl('data:text/html,x'), null);
+  assert.equal(f.safeUrl(''), null);
+  assert.equal(f.safeUrl(null), null);
+});
+
+test('照らし合わせ直したとき、判定が変わらなかった作品のチェックを残し、変わったものは最初の選び方に戻す', async () => {
+  const f = await load();
+  const before = [{ code: 'A', status: 'owned' }, { code: 'B', status: 'maybe' }, { code: 'C', status: 'owned' }];
+  const after = [
+    { code: 'A', status: 'owned', defaultDelete: true },      // 変わらない・外していた → 外したまま
+    { code: 'B', status: 'maybe', defaultDelete: false },     // 変わらない・付けていた → 付けたまま
+    { code: 'C', status: 'maybe', defaultDelete: false },     // 変わった → 最初の選び方（外す）
+    { code: 'D', status: 'owned', defaultDelete: true },      // 新しい → 最初の選び方（付ける）
+    { code: 'E', status: 'notowned', defaultDelete: true },   // 持っていないものは付けない
+  ];
+  assert.deepEqual([...f.keepChecks(after, before, new Set(['B', 'C']))].sort(), ['B', 'D']);
+  assert.deepEqual([...f.keepChecks(after, null, new Set(['B']))].sort(), ['A', 'D']);
+});
+
+test('消したときに空く容量（大きさがわからない -1 は数えない）', async () => {
+  const f = await load();
+  const items = [{ id: 1, size: 100 }, { id: 2, size: -1 }, { id: 3, size: 50 }];
+  assert.equal(f.freedSize(items, new Set([1, 2])), 100);
+  assert.equal(f.freedSize(items, new Set()), 0);
+});
+
+test('長い一覧は最初の limit 行と、残りの数', async () => {
+  const f = await load();
+  const rows = Array.from({ length: 5 }, (_, i) => i);
+  assert.deepEqual(f.limitRows(rows, 3), { shown: [0, 1, 2], rest: 2 });
+  assert.deepEqual(f.limitRows(rows, 10), { shown: rows, rest: 0 });
+  assert.deepEqual(f.limitRows(rows, Infinity), { shown: rows, rest: 0 });
+});
+
+test('ブックマークの書き換えの結果を一言に（Edge の手順のものは null）', async () => {
+  const f = await load();
+  const file = String.raw`C:\Users\x\AppData\Local\Google\Chrome\User Data\Default\Bookmarks`;
+  assert.equal(f.bookmarkResultLine({ kind: 'done', file, removed: 2, backup: String.raw`C:\b\Bookmarks-chrome-1.json` }, '消しました'), 'Chrome（Default）：2 件消しました（バックアップ：Bookmarks-chrome-1.json）');
+  assert.equal(f.bookmarkResultLine({ kind: 'done', file, count: 3 }, '足しました'), 'Chrome（Default）：3 件足しました');
+  assert.equal(f.bookmarkResultLine({ kind: 'done', file, removed: 0, count: 5 }, '消しました'), 'Chrome（Default）：0 件消しました');
+  assert.equal(f.bookmarkResultLine({ kind: 'skipped', file, reason: '同期がオン' }, '消しました'), 'Chrome（Default）：同期がオン');
+  assert.match(f.bookmarkResultLine({ kind: 'browserRunning', file, browsers: ['chrome'] }, '消しました'), /chrome）が起動中/);
+  assert.equal(f.bookmarkResultLine({ kind: 'edge', file }, '消しました'), null);
+});

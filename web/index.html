@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>所持チェック</title>
+  <script src="/theme-init.js"></script>
   <link rel="stylesheet" href="/app.css">
   <script type="module" src="/app.js"></script>
 </head>
@@ -26,15 +27,15 @@
       </div>
     </nav>
     <main class="main">
-      <div id="banners" aria-live="polite"></div>
+      <div id="banners"></div>
       <div id="progress" class="progress" hidden>
-        <div class="progress-text"><span id="progress-msg"></span><span id="progress-count" class="muted"></span></div>
-        <div class="progress-bar"><div id="progress-fill"></div></div>
-        <button type="button" class="btn small" id="progress-cancel">やめる</button>
+        <div class="progress-text" role="status"><span id="progress-msg"></span><span id="progress-count" class="muted"></span></div>
+        <div class="progress-bar" role="progressbar" aria-label="処理の進み具合" aria-valuemin="0" aria-valuemax="100"><div id="progress-fill"></div></div>
+        <button type="button" class="btn small" id="progress-cancel" aria-label="処理をやめる">やめる</button>
       </div>
-      <div id="page"></div>
+      <div id="page" tabindex="-1"></div>
     </main>
   </div>
-  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="toasts" class="toasts"></div>
 </body>
 </html>

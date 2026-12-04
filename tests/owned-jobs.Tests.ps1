@@ -69,6 +69,20 @@ Describe '裏の処理' {
 
   It '知らない id は $null' { Get-OwnedJob $h 'nope' | Should Be $null }
 
+  It '動いている処理を返し、終わったら $null（画面を読み込み直しても、進み具合を出し直せるように）' {
+    Get-CurrentOwnedJob $h | Should Be $null
+    $id = Start-OwnedJob $h 'current' {
+      param($Job, $A)
+      for ($i = 0; $i -lt 200; $i++) { if ($Job.CancelRequested) { throw 'cancelled' }; Start-Sleep -Milliseconds 20 }
+    } @{}
+    $c = Get-CurrentOwnedJob $h
+    $c.Id | Should Be $id
+    $c.Kind | Should Be 'current'
+    Stop-OwnedJob $h $id
+    Wait-JobDone $h $id
+    Get-CurrentOwnedJob $h | Should Be $null
+  }
+
   It '終わる前の「やめる」：止まれる処理は cancelled、止まれない処理は最後まで動く' {
     $id = Start-OwnedJob $h 'cancelable' {
       param($Job, $A)
