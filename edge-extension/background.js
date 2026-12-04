@@ -2,11 +2,10 @@
 // content.js からの「plan」（何をするか数える）と「apply」（書き換える）だけを受け付ける。
 'use strict';
 importScripts('ops.js');
-const { planOps, parsePayload } = self.GptBookmarkOps;
+const { planOps, parsePayload, isTrustedSender } = self.GptBookmarkOps;
 
-function fromDlsite(sender) {
-  try { return sender.id === chrome.runtime.id && new URL(sender.url).origin === 'https://www.dlsite.com'; } catch (e) { return false; }
-}
+// この拡張機能の content script で、所持チェックが開く www.dlsite.com/maniax/ のページからの頼みだけ受け付ける
+const fromDlsite = (sender) => isTrustedSender(sender, chrome.runtime.id);
 
 async function apply(payload) {
   const plan = planOps(await chrome.bookmarks.getTree(), payload);
