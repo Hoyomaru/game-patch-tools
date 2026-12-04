@@ -100,7 +100,7 @@ function Get-RenameTargets($Wishlist, $Candidates, [double]$Threshold, $Links, [
 function New-RenameTarget([string]$Code, [string]$Path, [string]$OldName, [bool]$IsArchive, [string]$How, [string]$State, [string]$Clue, [bool]$Auto) {
   [pscustomobject]@{
     Code = $Code; Path = $Path; OldName = $OldName; IsArchive = $IsArchive; How = $How; State = $State; NewName = ''; NewPath = ''
-    Clue = $Clue; Choices = @(); Auto = $Auto; Term = ''; FromInnerTitle = $false
+    Clue = $Clue; Choices = @(); Auto = $Auto; Term = ''; FromInnerTitle = $false; InnerLen = $null
   }
 }
 
@@ -192,7 +192,11 @@ function Set-RenameNames($Targets, [hashtable]$Titles) {
     $title = $Titles[$t.Code]
     if (-not $title) { $t.State = 'notitle'; continue }
     $parent = Split-Path -Parent $t.Path
-    $inner = if ($t.IsArchive) { 0 } else { Get-InnerPathLength $t.Path }
+    # 中のパスの長さは、フォルダごとに 1 回だけ数えて覚える（番号を入れるたびに全部のフォルダの中を数え直さない。
+    # 名前を変えてもフォルダより後ろの長さは変わらない）
+    if (-not $t.PSObject.Properties['InnerLen']) { $t | Add-Member -NotePropertyName InnerLen -NotePropertyValue $null }
+    if ($null -eq $t.InnerLen) { $t.InnerLen = if ($t.IsArchive) { 0 } else { Get-InnerPathLength $t.Path } }
+    $inner = [int]$t.InnerLen
     $t.NewName = New-RenameName (Get-CodePrefix $t.Code) $title $t.OldName $t.IsArchive $parent $inner
     if (-not $t.NewName) { $t.State = 'notitle'; continue }
     $t.NewPath = Join-Path $parent $t.NewName

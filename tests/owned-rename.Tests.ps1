@@ -260,6 +260,23 @@ Describe 'Update-TargetStates' {
   }
 }
 
+Describe 'Update-TargetStates：中のパスの長さは 1 つのフォルダに 1 回だけ数える' {
+  # 番号を 1 つ入れるたびに、全部のフォルダの中を数え直していた（その間、画面のすべての要求が止まる）
+  $g = Join-Path $TestDrive 'inner'
+  New-TestDirs $g @('a', 'b')
+  $mk = { param($n, $code) [pscustomobject]@{ Code = $code; Path = (Join-Path $g $n); OldName = $n; IsArchive = $false; How = ''; State = 'pending'; NewName = ''; NewPath = ''; Clue = 'manual'; Choices = @(); Auto = $true; Term = ''; FromInnerTitle = $false } }
+  It '2 回作り直しても、数えるのはフォルダごとに 1 回' {
+    Mock Get-InnerPathLength { 7 }
+    $ts = @((& $mk 'a' 'RJ00000701'), (& $mk 'b' 'RJ00000702'))
+    $titles = @{ 'RJ00000701' = '架空A'; 'RJ00000702' = '架空B' }
+    Update-TargetStates $ts $titles
+    Update-TargetStates $ts $titles
+    Assert-MockCalled Get-InnerPathLength -Exactly 2
+    $ts[0].InnerLen | Should Be 7
+    $ts[0].State | Should Be 'ok'
+  }
+}
+
 Describe '最終レビュー：片方の売り場が失敗したとき' {
   It 'Ok が偽なら一致があっても自動チェックにしない' {
     $t = New-RenameTarget '' 'E:\G\x' 'x' $false '' 'nocode' '' $false
