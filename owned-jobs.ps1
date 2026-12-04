@@ -71,6 +71,14 @@ function Get-OwnedJob($JobHost, [string]$Id) {
   return $j
 }
 
+# 今動いている処理（なければ $null）。画面を読み込み直したときに、進み具合と「やめる」を出し直すのに使う
+function Get-CurrentOwnedJob($JobHost) {
+  if (-not (Test-JobBusy $JobHost)) { return $null }
+  $j = $JobHost.Jobs[$JobHost.Current.Id]
+  if (-not $j -or $j.State -ne 'running') { return $null }
+  return $j
+}
+
 function Stop-OwnedJob($JobHost, [string]$Id) {
   $j = $JobHost.Jobs[$Id]
   if ($j) { $j.CancelRequested = $true }

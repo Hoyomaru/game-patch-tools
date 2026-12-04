@@ -107,3 +107,61 @@ export function canMarkDelete(group, marked, id) {
   if (marked.has(id)) return true;
   return group.items.filter(it => it.id !== id && !marked.has(it.id)).length >= 1;
 }
+
+// ---------- 画面の土台（ページの中から出した計算） ----------
+
+// URL の #/名前 から画面の名前を読む。names にないもの・なしは 'updates'
+export function routeName(hash, names = null) {
+  const m = String(hash || '').match(/^#\/(\w+)/);
+  const name = m ? m[1] : 'updates';
+  return names && !names.includes(name) ? 'updates' : name;
+}
+
+// # の後ろの ?key=値 を読む（なければ空。%xx が壊れていても空）
+export function hashParam(hash, key) {
+  const q = String(hash || '').split('?')[1];
+  if (!q) return '';
+  for (const part of q.split('&')) {
+    const i = part.indexOf('=');
+    if (i < 0 || part.slice(0, i) !== key) continue;
+    try { return decodeURIComponent(part.slice(i + 1)); } catch { return ''; }
+  }
+  return '';
+}
+
+// リンクにしてよい URL（http・https だけ）。ほかは null（サーバーや TSV から来た値を、そのまま href にしない）
+export function safeUrl(url) {
+  const s = String(url ?? '').trim();
+  return /^https?:\/\//i.test(s) ? s : null;
+}
+
+// 照らし合わせ直したあとの「消す」のチェック。prevRows（前の結果）があれば、判定が変わらなかった作品は
+// 前のチェック（prevDel）のまま、変わった・新しい作品は最初の選び方（defaultDelete）。「持っていない」には付けない
+export function keepChecks(rows, prevRows, prevDel) {
+  const prev = prevRows ? new Map(prevRows.map(r => [r.code, r.status])) : null;
+  return new Set(rows.filter(r => r.status !== 'notowned' &&
+    (prev && prev.get(r.code) === r.status ? prevDel.has(r.code) : r.defaultDelete)).map(r => r.code));
+}
+
+// 消したときに空く容量（大きさがわからない -1 は数えない）
+export function freedSize(items, marked) {
+  return items.reduce((a, it) => a + (marked.has(it.id) ? Math.max(0, it.size) : 0), 0);
+}
+
+// 長い一覧の最初の limit 行と、残りの数
+export function limitRows(rows, limit) {
+  return rows.length > limit ? { shown: rows.slice(0, limit), rest: rows.length - limit } : { shown: rows, rest: 0 };
+}
+
+// ブックマークの書き換えの結果の一言（Edge の拡張機能の手順のもの（edge）は、手順を進める側で作るので null）
+export function bookmarkResultLine(x, verb) {
+  const name = bookmarkFileLabel(x.file);
+  if (x.kind === 'done') {
+    const n = x.removed ?? x.count ?? 0;
+    return `${name}：${n} 件${verb}` + (x.backup ? `（バックアップ：${String(x.backup).split(/[\\/]/).pop()}）` : '');
+  }
+  if (x.kind === 'skipped') return `${name}：${x.reason}`;
+  if (x.kind === 'browserRunning') return `${name}：ブラウザ（${x.browsers.join(' / ')}）が起動中なので変えていません。終了してから、もう一度押してください。`;
+  if (x.kind === 'needExtension') return `${name}：拡張機能が入っていないので、変えていません。`;
+  return null;
+}

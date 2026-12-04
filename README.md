@@ -224,6 +224,9 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `owned-jobs.ps1` | 画面の裏の処理（進み具合・やめる） |
 | `owned-restore.ps1` | Edge が終わるのを待って、Edge のブックマークをバックアップで戻す別プロセス |
 | `web/` | 画面の HTML・CSS・JavaScript（ビルドなし） |
+| `web/app.js` | 画面の骨組み：API・知らせ・裏の処理の進み具合・ページの寿命（`mount(root, ctx)`。閉じると通信・待ち・帯・確認の欄が止まる）・メニュー |
+| `web/ui/common.js`・`web/ui/bookmark-ops.js` | ページで共通の部品（フォルダを開く・リンク・長い一覧・フォーカスを保つ描き直し）と、確認の欄・ブックマークを書き換える流れ |
+| `web/lib/` | DOM を触らない処理（表示の形・裏の処理の様子を聞き続ける `job.js`）。node のテストから読み込む |
 | `owned-core.ps1` | 判定・追加・削除の処理本体 |
 | `owned-identify.ps1` | ブックマークにない作品の見つけ方と DLsite の検索 |
 | `owned-rename.ps1` | フォルダ名をそろえる処理 |

@@ -65,6 +65,12 @@ Describe 'サーバー' {
   It '画面の index.html を返す' { (Send-Http $srv 'GET' '/' -NoToken -Origin '').Body | Should Match '<html' }
   It '知らない API は 404' { (Send-Http $srv 'GET' '/api/nope').Status | Should Be 404 }
   It '知らない job は 404' { (Send-Http $srv 'GET' '/api/jobs/zzz').Status | Should Be 404 }
+  It '動いている処理がなければ /api/jobs/current は job が null（/api/jobs/{id} に取られない）' {
+    $r = Send-Http $srv 'GET' '/api/jobs/current'
+    $r.Status | Should Be 200
+    $r.Body.PSObject.Properties.Name -contains 'job' | Should Be $true
+    $r.Body.job | Should Be $null
+  }
 
   It '2 つ目を起動しても待ち受けず、すぐ終わる' {
     $p2 = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList @(

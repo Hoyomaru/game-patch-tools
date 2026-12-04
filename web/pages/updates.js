@@ -1,37 +1,37 @@
 // 「更新」の画面：持っている作品のうち、AS に手元より新しい版があるもの
-import { el, api, runJob, toast, banner, clearBanner, isJobBusy } from '../app.js';
-import { verText, versionArrow, fixLabel, whenText, filterRows, sortRows, updatesView } from '../lib/format.js';
+import { el, runJob, isJobBusy } from '../app.js';
+import { verText, versionArrow, fixLabel, whenText, filterRows, sortRows, updatesView, limitRows } from '../lib/format.js';
+import { dlsiteUrl, extLink, openFolder, reportError, tsvInput, tableWrap, moreRows, keepFocus, failedState, searchInput, ROW_LIMIT } from '../ui/common.js';
 
 const POLL_MS = 5000;
-const dlsiteUrl = code => `https://www.dlsite.com/maniax/work/=/product_id/${encodeURIComponent(code)}.html`;
 
-export function mountUpdates(root) {
+export function mountUpdates(root, ctx) {
   const s = {
     data: null,          // GET /api/updates の中身
     view: '',            // updatesView の出し分け
     filter: '',
+    limit: ROW_LIMIT,    // 一覧に出す行の数（「残りも表示」で増やす）
     open: null,          // 詳しい欄を開いている作品の code
     edit: null,          // 版を直している作品の code
-    poll: null, lastReceived: null,
-    alive: true,
+    stopPoll: null, lastReceived: null,
   };
 
   async function load() {
     try {
-      s.data = await api('GET', '/api/updates');
+      s.data = await ctx.api('GET', '/api/updates');
       render();
       showMissing();
       // AS で調べている途中なら（別の画面から戻ってきたときも）、届くのを待ち続ける
-      if (s.data.checking) startPolling(); else clearInterval(s.poll);
+      if (s.data.checking) startPolling(); else stopPolling();
     } catch (e) {
-      root.replaceChildren(el('div', { class: 'empty' }, el('p', {}, e.message)));
+      if (ctx.alive) root.replaceChildren(failedState(e.message, load));
     }
   }
 
   // ---------- AS で調べる ----------
 
-  async function check() {
-    if (isJobBusy()) { toast('ほかの処理が動いています。終わるのを待ってください。', 'warn'); return; }
+  const check = ctx.guard(async () => {
+    if (isJobBusy()) { ctx.toast('ほかの処理が動いています。終わるのを待ってください。', 'warn'); return; }
     // 結果を待ってから開くと、ブラウザに「勝手に開いた窓」として止められるので、押した時点で窓を用意しておく
     const w = window.open('', '_blank');
     let result;
@@ -39,94 +39,84 @@ export function mountUpdates(root) {
       result = await runJob('/api/updates/check', {}, { title: 'ゲームフォルダを調べています…' });
     } catch (e) {
       w?.close();
-      if (e.status !== 'cancelled') toast(e.message, 'error');
+      reportError(ctx, e);
       await load();
       return;
     }
     if (w) { w.opener = null; w.location.href = result.url; } else { location.assign(result.url); }
-    banner(`持っている ${result.ownedCount} 作品（フォルダ名に版があるもの ${result.withVersion} 作品）を AS Patch Finder に渡しました。\n開いた AS のページで「開始」を押してください。検索が進むと、結果がここに届きます。`,
+    ctx.banner(`持っている ${result.ownedCount} 作品（フォルダ名に版があるもの ${result.withVersion} 作品）を AS Patch Finder に渡しました。\n開いた AS のページで「開始」を押してください。検索が進むと、結果がここに届きます。`,
       'info', { key: 'waiting' });
     await load();
-  }
+  });
 
-  // 調べている途中は結果が届くのを待つ。サーバーが「調べ終わった」と言うまで続ける（サーバーは 24 時間で途中扱いをやめる）
+  // 調べている途中は結果が届くのを待つ。サーバーが「調べ終わった」と言うまで続ける（サーバーは 24 時間で途中扱いをやめる）。
+  // 応答を待ってから次を待つので、遅くても重ならない。ページを閉じると止まる
   function startPolling() {
-    if (s.poll) return;
+    if (s.stopPoll) return;
     s.lastReceived = s.data?.receivedAt ?? null;
-    s.poll = setInterval(async () => {
-      if (!s.alive) { clearInterval(s.poll); s.poll = null; return; }
+    s.stopPoll = ctx.every(POLL_MS, async () => {
       if (s.edit) return;                      // 版を入れている途中は描き直さない
-      try {
-        const d = await api('GET', '/api/updates');
-        const changed = d.receivedAt && d.receivedAt !== s.lastReceived;
-        if (changed) {
-          s.lastReceived = d.receivedAt;
-          s.data = d;
-          refresh();
-        }
-        if (!d.checking) {
-          clearInterval(s.poll); s.poll = null;
-          s.data = d; refresh();
-          if (d.done) {
-            const n = (d.rows || []).filter(r => !r.fixed).length;
-            banner(`調べ終わりました（${whenText(d.doneAt)}）。新しい版がある作品は ${n} です。`, 'info', { key: 'waiting' });
-          } else clearBanner('waiting');
-        } else if (changed) {
-          banner(`AS から結果が届きました（${whenText(d.receivedAt)}）。検索が続いている間は、届くたびに新しくなります。`, 'info', { key: 'waiting' });
-        }
-      } catch { /* 帯は api が出す */ }
-    }, POLL_MS);
+      const d = await ctx.api('GET', '/api/updates');
+      const changed = d.receivedAt && d.receivedAt !== s.lastReceived;
+      if (changed) {
+        s.lastReceived = d.receivedAt;
+        s.data = d;
+        refresh();
+      }
+      if (!d.checking) {
+        stopPolling();
+        s.data = d; refresh();
+        if (d.done) {
+          const n = (d.rows || []).filter(r => !r.fixed).length;
+          ctx.banner(`調べ終わりました（${whenText(d.doneAt)}）。新しい版がある作品は ${n} です。`, 'info', { key: 'waiting' });
+        } else ctx.clearBanner('waiting');
+      } else if (changed) {
+        ctx.banner(`AS から結果が届きました（${whenText(d.receivedAt)}）。検索が続いている間は、届くたびに新しくなります。`, 'info', { key: 'waiting' });
+      }
+    });
   }
+  function stopPolling() { s.stopPoll?.(); s.stopPoll = null; }
 
   // ---------- TSV を読み込む（AS から直接届かなかったとき） ----------
 
-  const fileInput = el('input', { type: 'file', accept: '.tsv,text/tab-separated-values,text/plain', hidden: true });
-  fileInput.addEventListener('change', async () => {
-    const f = fileInput.files?.[0];
-    fileInput.value = '';
-    if (!f) return;
+  const fileInput = tsvInput(async (name, text) => {
     try {
-      const r = await api('POST', '/api/updates/import', { text: await f.text() });
-      toast(`${f.name} を読み込みました（${r.count} 作品）。`, 'ok');
+      const r = await ctx.api('POST', '/api/updates/import', { text });
+      ctx.toast(`${name} を読み込みました（${r.count} 作品）。`, 'ok');
       await load();
-    } catch (e) { toast(e.message, 'error'); }
+    } catch (e) { reportError(ctx, e); }
   });
 
   // ---------- 版を直す・戻す ----------
 
   async function rename(code, version) {
-    const r = await api('POST', '/api/updates/rename', { code, version });
+    const r = await ctx.api('POST', '/api/updates/rename', { code, version });
     s.edit = null;
-    toast(`名前を変えました：${r.newName}`, 'ok');
+    ctx.toast(`名前を変えました：${r.newName}`, 'ok');
     await load();
   }
 
-  async function undo(row) {
+  const undo = ctx.guard(async row => {
     try {
-      const r = await api('POST', '/api/updates/undo', { log: row.undoLog });
-      if (r.done) toast('名前を元に戻しました。', 'ok');
-      else toast(`戻せませんでした：${r.skipped.map(x => x.reason).join('、') || '理由が分かりません'}`, 'error');
+      const r = await ctx.api('POST', '/api/updates/undo', { log: row.undoLog });
+      if (r.done) ctx.toast('名前を元に戻しました。', 'ok');
+      else ctx.toast(`戻せませんでした：${r.skipped.map(x => x.reason).join('、') || '理由が分かりません'}`, 'error');
       await load();
-    } catch (e) { toast(e.message, 'error'); }
-  }
-
-  async function openFolder(path) {
-    try { await api('POST', '/api/open-folder', { path }); } catch (e) { toast(e.message, 'error'); }
-  }
+    } catch (e) { reportError(ctx, e); }
+  });
 
   // ---------- 描く ----------
 
   function head() {
     return el('div', { class: 'page-head' }, headTitle, headMeta, el('span', { class: 'grow' }),
       s.view === 'list' ? search : null,
-      el('button', { type: 'button', class: 'btn primary', onclick: check }, 'AS で更新を調べる'));
+      el('button', { type: 'button', class: 'btn primary', 'data-focus': 'check', onclick: check }, 'AS で更新を調べる'));
   }
 
   // 見出しの文字だけを今のデータに合わせる（絞り込みの欄は作り直さない：入力中に描き直しても続けて打てるように）
   const headTitle = el('h1');
   const headMeta = el('span', { class: 'meta' });
-  const search = el('input', { class: 'input search', type: 'search', placeholder: '作品名・RJ 番号で絞り込む', 'aria-label': '作品名・RJ 番号で絞り込む' });
-  search.addEventListener('input', () => { s.filter = search.value; renderTable(); });
+  const search = searchInput(ctx, v => { s.filter = v; s.limit = ROW_LIMIT; renderTable(); });
   function updateHead() {
     const d = s.data;
     const todo = (d.rows || []).filter(r => !r.fixed).length;
@@ -160,12 +150,11 @@ export function mountUpdates(root) {
   function showMissing() {
     const d = s.data;
     if (d.missingDirs?.length) {
-      banner(`見つからないゲームフォルダ ${d.missingDirs.length} か所を飛ばしました。ドライブがつながっているか確かめてください。\n${d.missingDirs.join('\n')}`, 'warn', { key: 'missing' });
-    } else clearBanner('missing');
+      ctx.banner(`見つからないゲームフォルダ ${d.missingDirs.length} か所を飛ばしました。ドライブがつながっているか確かめてください。\n${d.missingDirs.join('\n')}`, 'warn', { key: 'missing' });
+    } else ctx.clearBanner('missing');
   }
 
   function render() {
-    if (!s.alive) return;
     s.view = updatesView(s.data);
     updateHead();
     tableBox = el('div');
@@ -175,13 +164,14 @@ export function mountUpdates(root) {
     else parts.push(tableBox, el('p', { class: 'faint', style: 'margin-top:12px;font-size:13px' },
       'AS から結果が届かないときは、AS Patch Finder で保存した結果を ',
       el('button', { type: 'button', class: 'btn link', onclick: () => fileInput.click() }, 'TSV で読み込めます'), '。'));
-    root.replaceChildren(...parts, fileInput);
-    if (s.view === 'list' || s.view === 'none') renderTable();
+    keepFocus(() => {
+      root.replaceChildren(...parts, fileInput);
+      if (s.view === 'list' || s.view === 'none') renderTable();
+    });
   }
 
   // 届いた結果で描き直す。出し分けが変わらなければ、見出しの文字と一覧だけ
   function refresh() {
-    if (!s.alive) return;
     if (updatesView(s.data) !== s.view) { render(); return; }
     updateHead();
     renderTable();
@@ -199,25 +189,26 @@ export function mountUpdates(root) {
       tableBox.replaceChildren(el('div', { class: 'empty' }, el('p', { style: 'margin:0' }, `「${s.filter}」に当てはまる作品はありません。`)));
       return;
     }
+    const { shown, rest } = limitRows(rows, s.limit);
     const body = el('tbody');
-    for (const r of rows) body.append(...rowEls(r));
-    tableBox.replaceChildren(el('table', { class: 'table updates' },
+    for (const r of shown) body.append(...rowEls(r));
+    keepFocus(() => tableBox.replaceChildren(tableWrap(el('table', { class: 'table updates' },
       el('thead', {}, el('tr', {}, el('th', {}, '作品'), el('th', {}, '手元 → AS の最新'), el('th', { class: 'actions' }, el('span', { class: 'sr-only' }, '操作')))),
-      body));
+      body)), moreRows(rest, () => { s.limit = Infinity; renderTable(); })));
   }
 
   function rowEls(r) {
     const isOpen = s.open === r.code;
     const isEdit = s.edit === r.code;
     const toggle = () => { s.open = isOpen ? null : r.code; if (s.edit && s.edit !== s.open) s.edit = null; renderTable(); };
-    const title = el('button', { type: 'button', class: 'row-toggle', 'aria-expanded': String(isOpen), onclick: toggle },
+    const title = el('button', { type: 'button', class: 'row-toggle', 'aria-expanded': String(isOpen), 'data-focus': `t:${r.code}`, onclick: toggle },
       el('span', { class: 'chev', 'aria-hidden': 'true' }, isOpen ? '▾' : '▸'),
       el('span', { class: 'title' }, r.title || r.name), el('span', { class: 'code faint' }, r.code));
     const actions = r.fixed
       ? [el('span', { class: 'tag done' }, '直した'),
-         r.undoLog ? el('button', { type: 'button', class: 'btn small', onclick: () => undo(r) }, '戻す') : null]
-      : [r.url ? el('a', { class: 'btn small', href: r.url, target: '_blank', rel: 'noopener noreferrer' }, 'スレッド') : null,
-         el('button', { type: 'button', class: 'btn small primary', onclick: () => { s.open = r.code; s.edit = r.code; renderTable(); } }, fixLabel(r.suggested))];
+         r.undoLog ? el('button', { type: 'button', class: 'btn small', 'data-focus': `u:${r.code}`, onclick: () => undo(r) }, '戻す') : null]
+      : [extLink(r.url, 'スレッド'),
+         el('button', { type: 'button', class: 'btn small primary', 'data-focus': `f:${r.code}`, onclick: () => { s.open = r.code; s.edit = r.code; renderTable(); } }, fixLabel(r.suggested))];
     const tr = el('tr', { class: [r.fixed ? 'fixed' : '', isOpen ? 'open' : ''].join(' ').trim() || null },
       el('td', {}, title),
       el('td', { class: 'num ver' }, versionArrow(r.folderVer || r.localVer, r.latest)),
@@ -232,9 +223,9 @@ export function mountUpdates(root) {
         el('div', { class: 'label' }, '場所'),
         el('div', { class: 'path' }, r.path),
         el('div', { class: 'buttons' },
-          el('button', { type: 'button', class: 'btn small', onclick: () => openFolder(r.path) }, r.isArchive ? 'ファイルの場所を開く' : 'フォルダを開く'),
-          el('a', { class: 'btn small', href: dlsiteUrl(r.code), target: '_blank', rel: 'noopener noreferrer' }, 'DLsite'),
-          r.url ? el('a', { class: 'btn small', href: r.url, target: '_blank', rel: 'noopener noreferrer' }, 'スレッド') : null)),
+          el('button', { type: 'button', class: 'btn small', onclick: () => openFolder(ctx, r.path) }, r.isArchive ? 'ファイルの場所を開く' : 'フォルダを開く'),
+          extLink(dlsiteUrl(r.code), 'DLsite'),
+          extLink(r.url, 'スレッド'))),
       el('div', {},
         el('div', { class: 'label' }, '版'),
         el('div', { class: 'num' }, `フォルダ名 ${verText(r.folderVer) || 'なし'}　・　AS の最新 ${r.latest || '不明'}`),
@@ -249,17 +240,18 @@ export function mountUpdates(root) {
     const input = el('input', { class: 'input num', type: 'text', value: r.suggested || '', 'aria-label': '新しい版', placeholder: 'v1.10 / 2023-11-13 など', style: 'width:180px' });
     const preview = el('div', { class: 'preview', 'aria-live': 'polite' });
     const ok = el('button', { type: 'button', class: 'btn primary small' }, '名前を変える');
-    const cancel = el('button', { type: 'button', class: 'btn small', onclick: () => { s.edit = null; renderTable(); } }, 'やめる');
+    const close = () => { s.edit = null; renderTable(); };
+    const cancel = el('button', { type: 'button', class: 'btn small', onclick: close }, 'やめる');
     // shown：下見して名前を確かめた版。打ち込んだらすぐ消し、下見が済むまで「名前を変える」を押せなくする
     //（打ち込んでから下見の 300ms の間に Enter を押すと、前の下見のまま、まだ確かめていない版で名前を変えていた）
-    let timer = null, seq = 0, shown = null;
+    let cancelTimer = null, seq = 0, shown = null;
     const invalidate = () => { seq++; shown = null; ok.disabled = true; };
     const showPreview = async () => {
       invalidate();
       const my = seq;
       if (!input.value.trim()) { preview.replaceChildren(el('span', { class: 'faint' }, '新しい版を入れてください。')); return; }
       try {
-        const p = await api('POST', '/api/updates/preview', { code: r.code, version: input.value });
+        const p = await ctx.api('POST', '/api/updates/preview', { code: r.code, version: input.value });
         if (my !== seq) return;
         shown = input.value; ok.disabled = false;
         preview.replaceChildren(el('div', { class: 'faint' }, p.oldName), el('div', {}, '↓ ', el('strong', {}, p.newName)));
@@ -268,7 +260,7 @@ export function mountUpdates(root) {
         preview.replaceChildren(el('span', { class: 'error-text' }, e.message));
       }
     };
-    input.addEventListener('input', () => { invalidate(); clearTimeout(timer); timer = setTimeout(showPreview, 300); });
+    input.addEventListener('input', () => { invalidate(); cancelTimer?.(); cancelTimer = ctx.after(300, showPreview); });
     input.addEventListener('keydown', e => {
       if (e.key === 'Enter' && shown !== null && shown === input.value) ok.click();
       if (e.key === 'Escape') cancel.click();
@@ -290,5 +282,4 @@ export function mountUpdates(root) {
   }
 
   load();
-  return () => { s.alive = false; clearInterval(s.poll); clearBanner('waiting'); clearBanner('missing'); };
 }

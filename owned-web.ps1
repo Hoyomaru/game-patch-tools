@@ -151,6 +151,13 @@ function Complete-FinishedJobs {
   }
 }
 
+# 今動いている処理（なければ job が null）。/api/jobs/{id} より先に登録する（current を id として読まないように）
+Register-Route 'GET' '/api/jobs/current' {
+  param($Req)
+  $j = Get-CurrentOwnedJob $JobHost
+  $dto = if ($j) { $d = ConvertTo-JobDto $j; $d.result = $null; $d } else { $null }
+  @{ job = $dto }
+}
 Register-Route 'GET' '/api/jobs/{id}' {
   param($Req)
   $j = Get-OwnedJob $JobHost $Req.Params.id

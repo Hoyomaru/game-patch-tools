@@ -1,80 +1,34 @@
-/* 所持チェック（Web の画面）の見た目。色はすべて変数で、明るい／暗いを切り替える */
+/* 所持チェック（Web の画面）の見た目。色はすべて変数で、明るい／暗いを切り替える。
+   色は light-dark(明るい, 暗い) で 1 か所に書く。どちらを使うかは color-scheme で決まる
+   （最初は Windows の設定に合わせ、data-theme で選んだほうに固定する） */
 
 :root {
-  color-scheme: light;
-  --bg: #f6f7f9;
-  --surface: #ffffff;
-  --surface-2: #f8fafc;
-  --line: #e3e6eb;
-  --line-strong: #cfd4db;
-  --text: #1f2937;
-  --muted: #4b5563;
-  --faint: #6b7280;
+  color-scheme: light dark;
+  --bg: light-dark(#f6f7f9, #0f1115);
+  --surface: light-dark(#ffffff, #161a20);
+  --surface-2: light-dark(#f8fafc, #1b2028);
+  --line: light-dark(#e3e6eb, #262b34);
+  --line-strong: light-dark(#cfd4db, #353c48);
+  --text: light-dark(#1f2937, #e5e7eb);
+  --muted: light-dark(#4b5563, #b4bac5);
+  --faint: light-dark(#5f6673, #9aa1ad);
   --accent: #2563eb;
   --accent-text: #ffffff;
-  --accent-soft: #eaf1fe;
-  --accent-strong: #1d4ed8;
-  --ok: #15803d;
-  --ok-soft: #e8f5ec;
-  --warn: #92400e;
-  --warn-soft: #fdf3e2;
-  --error: #b91c1c;
-  --error-soft: #fdecec;
-  --focus: #2563eb;
-  --shadow: 0 6px 24px rgba(15, 23, 42, .12);
+  --accent-soft: light-dark(#eaf1fe, #1a2436);
+  --accent-strong: light-dark(#1d4ed8, #8cc4ff);
+  --ok: light-dark(#15803d, #6ee7a0);
+  --ok-soft: light-dark(#e8f5ec, #13261b);
+  --warn: light-dark(#92400e, #fbbf6a);
+  --warn-soft: light-dark(#fdf3e2, #2a2010);
+  --error: light-dark(#b91c1c, #fca5a5);
+  --error-soft: light-dark(#fdecec, #2c1414);
+  --focus: light-dark(#2563eb, #8cc4ff);
+  --shadow: 0 6px 24px light-dark(rgba(15, 23, 42, .12), rgba(0, 0, 0, .45));
   --radius: 8px;
   --font: system-ui, "Segoe UI", "Yu Gothic UI", "Meiryo UI", sans-serif;
 }
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --bg: #0f1115;
-    --surface: #161a20;
-    --surface-2: #1b2028;
-    --line: #262b34;
-    --line-strong: #353c48;
-    --text: #e5e7eb;
-    --muted: #b4bac5;
-    --faint: #9aa1ad;
-    --accent: #2563eb;
-    --accent-text: #ffffff;
-    --accent-soft: #1a2436;
-    --accent-strong: #8cc4ff;
-    --ok: #6ee7a0;
-    --ok-soft: #13261b;
-    --warn: #fbbf6a;
-    --warn-soft: #2a2010;
-    --error: #fca5a5;
-    --error-soft: #2c1414;
-    --focus: #8cc4ff;
-    --shadow: 0 6px 24px rgba(0, 0, 0, .45);
-  }
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0f1115;
-  --surface: #161a20;
-  --surface-2: #1b2028;
-  --line: #262b34;
-  --line-strong: #353c48;
-  --text: #e5e7eb;
-  --muted: #b4bac5;
-  --faint: #9aa1ad;
-  --accent: #2563eb;
-  --accent-text: #ffffff;
-  --accent-soft: #1a2436;
-  --accent-strong: #8cc4ff;
-  --ok: #6ee7a0;
-  --ok-soft: #13261b;
-  --warn: #fbbf6a;
-  --warn-soft: #2a2010;
-  --error: #fca5a5;
-  --error-soft: #2c1414;
-  --focus: #8cc4ff;
-  --shadow: 0 6px 24px rgba(0, 0, 0, .45);
-}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -101,7 +55,7 @@ a { color: var(--accent-strong); }
   .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 8px 16px; border-right: 0; border-bottom: 1px solid var(--line); gap: 8px; }
   .brand { padding: 0 8px 0 0; }
-  .nav { display: flex; flex: 1; }
+  .nav { display: flex; flex: 1; flex-wrap: wrap; }
   .nav a { border-left: 0; border-bottom: 3px solid transparent; padding: 8px 12px; }
   .nav a[aria-current="page"] { border-bottom-color: var(--accent); }
   .side-foot { flex-direction: row; padding: 0; }
@@ -123,7 +77,7 @@ a { color: var(--accent-strong); }
 .btn.ghost { border-color: transparent; background: transparent; }
 .btn.ghost:hover { background: var(--surface-2); }
 .btn.small { padding: 4px 10px; font-size: 13px; }
-.btn.link { border: 0; background: none; padding: 0; color: var(--accent-strong); text-decoration: underline; }
+.btn.link { border: 0; background: none; padding: 0; color: var(--accent-strong); text-decoration: underline; white-space: normal; text-align: left; }
 
 /* 入力 */
 .input { font: inherit; padding: 6px 10px; border-radius: var(--radius); border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); min-width: 0; }
@@ -159,7 +113,11 @@ label.field { display: flex; flex-direction: column; gap: 4px; }
 .toast.error { background: var(--error-soft); border-color: transparent; }
 .toast .close { background: none; border: 0; color: var(--muted); font-size: 16px; cursor: pointer; padding: 0 2px; }
 
-/* 一覧 */
+/* 一覧（狭い窓では、表だけを横に送る） */
+.table-wrap { overflow-x: auto; border-radius: var(--radius); }
+.more-rows { display: flex; justify-content: center; padding: 12px 0 0; }
+.loading { color: var(--muted); margin: 8px 0; }
+#page:focus { outline: none; }
 .table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .table th { text-align: left; font-weight: 500; font-size: 12px; color: var(--muted); background: var(--surface-2); padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .table td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
