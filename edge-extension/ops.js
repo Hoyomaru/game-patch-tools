@@ -68,14 +68,15 @@
   }
 
   // 何をするかを決める。書き換えはしない
+  // names: パネルに出す対象の名前（押す前に、何が変わるか確かめられるように）
   function planOps(tree, payload) {
-    const out = { folderLabel: payload.folder || '（ブックマーク全体）', remove: [], add: [], move: [], createSub: false };
+    const out = { folderLabel: payload.folder || '（ブックマーク全体）', remove: [], add: [], move: [], createSub: false, names: [] };
     const folders = findFolders(tree, payload.folder, payload.root);
     if (folders.length === 0) { out.error = `フォルダ「${payload.folder}」が見つかりません。何も変えていません。`; return out; }
     const codes = new Set((payload.codes || []).map((c) => String(c).toUpperCase()));
 
     if (payload.op === 'delete') {
-      for (const f of folders) eachBookmark(f, (b) => { if (codes.has(dlsiteCode(b))) out.remove.push(b.id); });
+      for (const f of folders) eachBookmark(f, (b) => { if (codes.has(dlsiteCode(b))) { out.remove.push(b.id); out.names.push(String(b.title || b.url)); } });
       return out;
     }
 
@@ -90,6 +91,7 @@
         if (!c || have.has(c) || typeof it.url !== 'string' || !DLSITE_RE.test(it.url) || codeOf(it.url) !== c) continue;
         have.add(c);
         out.add.push({ title: String(it.title || c), url: it.url });
+        out.names.push(String(it.title || c));
       }
       return out;
     }
@@ -103,12 +105,38 @@
     if (sub) { out.subId = sub.id; eachBookmark(sub, (b) => { const c = codeOf(b.url); if (c) have.add(c); }); } else out.createSub = true;
     eachBookmark(target, (b) => {
       const c = dlsiteCode(b);
-      if (c && codes.has(c) && !have.has(c)) { have.add(c); out.move.push(b.id); }
+      if (c && codes.has(c) && !have.has(c)) { have.add(c); out.move.push(b.id); out.names.push(String(b.title || b.url)); }
     }, sub);
     return out;
   }
 
-  const api = { parsePayload, codeOf, findFolders, planOps };
+  // パネルに出す名前：最初の limit 件と、残りの数
+  function namesText(names, limit = 5) {
+    const list = (names || []).slice(0, limit).map((n) => `・${n}`);
+    if ((names || []).length > limit) list.push(`…ほか ${names.length - limit} 件`);
+    return list.join('\n');
+  }
+
+  // 書き換えたあとの一言（所持チェックの画面のボタン「済んだ」に合わせる）
+  function resultText(op, done, plan) {
+    const parts = [];
+    if (op === 'delete') parts.push(`${done.removed} 件を消しました。`);
+    if (op === 'add') parts.push(`${done.added} 件を足しました。`);
+    if (op === 'move') parts.push(`${done.moved} 件を「${plan.sub}」に移しました。`);
+    if (done.failed) parts.push(`${done.failed} 件はできませんでした。`);
+    parts.push('所持チェックの画面に戻って「済んだ」を押してください。');
+    return parts.join('\n');
+  }
+
+  // この拡張機能の content script で、所持チェックが開く www.dlsite.com/maniax/ のページからの頼みか
+  function isTrustedSender(sender, extensionId) {
+    try {
+      const u = new URL(sender.url);
+      return sender.id === extensionId && u.origin === 'https://www.dlsite.com' && u.pathname.startsWith('/maniax/');
+    } catch (e) { return false; }
+  }
+
+  const api = { parsePayload, codeOf, findFolders, planOps, namesText, resultText, isTrustedSender };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GptBookmarkOps = api;
 })(typeof self !== 'undefined' ? self : this);

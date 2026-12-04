@@ -169,3 +169,57 @@ Describe '要求の値を型どおりに読む' {
     ConvertTo-StrictBool $null 'reuse' -Default $false | Should Be $false
   }
 }
+
+Describe 'Test-UserError（利用者向けの文言か、バグか）' {
+  It 'throw の文言は利用者向け' {
+    try { throw 'その作品は見つかりません' } catch { Test-UserError $_ | Should Be $true }
+    $n = '架空'; try { throw "「$n」は見つかりません" } catch { Test-UserError $_ | Should Be $true }
+  }
+  It 'null のメソッド・型の変換・コマンドの失敗はバグ（500 と記録）' {
+    try { $x = $null; $x.Foo() } catch { Test-UserError $_ | Should Be $false }
+    try { [void][int]'abc' } catch { Test-UserError $_ | Should Be $false }
+    try { Get-Item -LiteralPath (Join-Path $TestDrive 'nope') -ErrorAction Stop } catch { Test-UserError $_ | Should Be $false }
+  }
+}
+
+Describe 'Write-OwnedLog' {
+  It '日時を付けて足し、大きくなったら .1 に回す' {
+    $d = Join-Path $TestDrive 'log'
+    New-Item -ItemType Directory -Force $d | Out-Null
+    Write-OwnedLog $d '1 回目' -MaxBytes 200
+    Write-OwnedLog $d '2 回目' -MaxBytes 200
+    $log = Join-Path $d 'owned-web-error.log'
+    (Get-Content -LiteralPath $log -Raw -Encoding UTF8) | Should Match '(?s)^\d{4}-\d{2}-\d{2}T[\d:]+  1 回目.*2 回目'
+    Write-OwnedLog $d ('x' * 300) -MaxBytes 200
+    Write-OwnedLog $d '回したあと' -MaxBytes 200
+    (Get-Content -LiteralPath (Join-Path $d 'owned-web-error.1.log') -Raw -Encoding UTF8) | Should Match 'x{300}'
+    (Get-Content -LiteralPath $log -Raw -Encoding UTF8) | Should Match '回したあと'
+    (Get-Content -LiteralPath $log -Raw -Encoding UTF8) | Should Not Match '1 回目'
+  }
+  It '書けなくても例外にしない（記録のせいで画面の操作を失敗させない）' {
+    { Write-OwnedLog (Join-Path $TestDrive 'no\such\dir:bad') 'x' } | Should Not Throw
+  }
+}
+
+Describe 'Format-ErrorDetail' {
+  It '例外の種類・文言・スクリプトの場所' {
+    try { $x = $null; $x.Foo() } catch { $d = Format-ErrorDetail $_ }
+    $d | Should Match 'RuntimeException'
+    $d | Should Match 'null'
+    $d | Should Match 'owned-web-core\.Tests\.ps1'
+  }
+}
+
+Describe 'Update-IdleClock（スリープから戻ったとき）' {
+  $t0 = [datetime]'2026-12-04T10:00:00'
+  It 'ふつうは合図の時刻をそのまま返す' {
+    Update-IdleClock $t0 $t0.AddSeconds(100) $t0.AddSeconds(100.2) | Should Be $t0
+  }
+  It 'ループの間が大きく空いた（スリープ・休止から戻った）ら、今を合図の時刻にする' {
+    $now = $t0.AddHours(2)
+    Update-IdleClock $t0 $t0.AddSeconds(100) $now | Should Be $now
+  }
+  It '空きの基準は変えられる' {
+    Update-IdleClock $t0 $t0 $t0.AddSeconds(20) -GapSeconds 10 | Should Be $t0.AddSeconds(20)
+  }
+}

@@ -15,6 +15,7 @@ $ErrorActionPreference = 'Stop'
 
 # 窓なしで起動するので、起動できなかったとき・途中で止まったときは、ログに書いて知らせの窓を出す
 $script:Started = $false
+$script:StartedAt = Get-Date   # これより後に横に写した、読めなかった保存ファイルを画面に知らせる
 trap {
   $msg = $_.Exception.Message
   try {
@@ -136,7 +137,9 @@ Register-Route 'GET' '/api/ping' {
   param($Req)
   # 終わる途中なら 503。2 つ目の起動は、終わりかけのこちらを開かずに、新しく起動する
   if (-not $script:Running) { return (New-HttpResult 503 @{ error = '所持チェックを終了しています。' }) }
-  $script:LastPing = Get-Date; $script:PingSeen = $true; @{ ok = $true }
+  $script:LastPing = Get-Date; $script:PingSeen = $true
+  # 起動してから、読めなかった保存ファイルを横に写したもの（画面が帯で知らせる）
+  @{ ok = $true; broken = @(Get-BrokenCopies $DataDir $script:StartedAt) }
 }
 # 動いている処理があれば、区切りまで進むのを待ってから終わる（waiting が真）
 Register-Route 'POST' '/api/quit' { param($Req) $script:Running = $false; @{ ok = $true; waiting = [bool](Test-JobBusy $JobHost) } }
@@ -147,7 +150,15 @@ function Complete-FinishedJobs {
   foreach ($j in @(Get-UnfinishedJobs $JobHost $script:JobFinishers)) {
     $j.Finished = $true
     try { $j.Result = & $script:JobFinishers[$j.Kind] $j.Result }
-    catch { $j.Error = $_.Exception.Message; $j.State = 'failed'; $j.Result = $null }
+    catch {
+      $j.Error = $_.Exception.Message; $j.State = 'failed'; $j.Result = $null
+      if (-not (Test-UserError $_)) { $j.ErrorDetail = Format-ErrorDetail $_ }
+    }
+  }
+  # バグで失敗した処理は、1 回だけ記録に書く
+  foreach ($j in @(@($JobHost.Jobs.Values) | Where-Object { $_.State -eq 'failed' -and $_.ErrorDetail -and -not $_.Logged })) {
+    $j.Logged = $true
+    Write-OwnedLog $DataDir ("裏の処理 {0} が失敗しました`n{1}" -f $j.Kind, $j.ErrorDetail)
   }
 }
 
@@ -247,7 +258,12 @@ function Invoke-Request($Ctx) {
       if ($out -is [psobject] -and $out.PSObject.Properties['__http']) { Send-Json $Ctx $out.Status $out.Body }
       else { Send-Json $Ctx 200 $out }
     } catch {
-      Send-Json $Ctx 400 @{ error = $_.Exception.Message }
+      # throw '文言' は利用者向け（400）。それ以外はバグなので、中身を記録に書いて 500
+      if (Test-UserError $_) { Send-Json $Ctx 400 @{ error = $_.Exception.Message } }
+      else {
+        Write-OwnedLog $DataDir ("{0} {1}`n{2}" -f $r.HttpMethod, $path, (Format-ErrorDetail $_))
+        Send-Json $Ctx 500 @{ error = "$($_.Exception.Message)（くわしくは owned-web-error.log に書きました）" }
+      }
     }
     return
   }
@@ -261,12 +277,20 @@ Open-AppWindow "http://127.0.0.1:$Port/#token=$Token"
 # 待つ間も要求には答える（処理の様子を聞ける・2 つ目の起動が「動いている」と分かる）。
 # 待たずに打ち切ると、消している途中で止まり、記録や owned-links.json が書かれないことがある
 $stopUntil = $null
+$lastLoop = Get-Date
 try {
   $task = $listener.GetContextAsync()
   while ($true) {
+    # スリープ・休止から戻った直後に「合図が途絶えた」とみなして終わらない
+    $now = Get-Date
+    $script:LastPing = Update-IdleClock $script:LastPing $lastLoop $now
+    $lastLoop = $now
     if ($task.Wait(200)) {
       $ctx = $task.Result
-      try { Invoke-Request $ctx } catch { try { Send-Json $ctx 500 @{ error = $_.Exception.Message } } catch { } }
+      try { Invoke-Request $ctx } catch {
+        Write-OwnedLog $DataDir (Format-ErrorDetail $_)
+        try { Send-Json $ctx 500 @{ error = $_.Exception.Message } } catch { }
+      }
       # 要求を受けたら、画面が開いているとみなす（フォルダを選ぶ窓の間は合図を処理できず、待たせていた合図がまとめて届くため）
       if ($script:PingSeen) { $script:LastPing = Get-Date }
       $task = $listener.GetContextAsync()

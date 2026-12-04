@@ -120,3 +120,34 @@ test('planOps move: sub が空なら error', () => {
   const r = ops.planOps(sampleTree(), { v: 1, op: 'move', folder: 'お気に入りバー / 気になる', root: 0, codes: ['RJ01000002'], sub: ' ' });
   assert.ok(r.error);
 });
+
+test('planOps: パネルに出す対象の名前（消す・移すはブックマークの名前、足すは足す名前）', () => {
+  const d = ops.planOps(sampleTree(), { v: 1, op: 'delete', folder: 'お気に入りバー / 気になる', root: 0, codes: ['RJ01000001', 'RJ01000003'] });
+  assert.deepEqual(d.names.sort(), ['架空 RJ01000001', '架空 RJ01000003']);
+  const a = ops.planOps(sampleTree(), { v: 1, op: 'add', folder: 'お気に入りバー / 気になる', root: 0, items: [{ code: 'RJ01000007', title: '架空の新作', url: u('RJ01000007') }] });
+  assert.deepEqual(a.names, ['架空の新作']);
+});
+
+test('namesText: 最初の 5 件と、残りの数', () => {
+  assert.equal(ops.namesText(['a', 'b']), '・a\n・b');
+  assert.equal(ops.namesText(['1', '2', '3', '4', '5', '6', '7']), '・1\n・2\n・3\n・4\n・5\n…ほか 2 件');
+  assert.equal(ops.namesText([]), '');
+});
+
+test('resultText: 結果の一言は、所持チェックの画面のボタン名（済んだ）にそろえる', () => {
+  const t = ops.resultText('delete', { removed: 2, added: 0, moved: 0, failed: 1 }, {});
+  assert.match(t, /2 件を消しました/);
+  assert.match(t, /1 件はできませんでした/);
+  assert.match(t, /「済んだ」を押してください/);
+  assert.doesNotMatch(t, /OK/);
+  assert.match(ops.resultText('move', { removed: 0, added: 0, moved: 3, failed: 0 }, { sub: 'ASで見つかった' }), /3 件を「ASで見つかった」に移しました/);
+});
+
+test('isTrustedSender: 拡張機能の中の、www.dlsite.com/maniax/ のページからだけ受け付ける', () => {
+  const id = 'ext';
+  assert.equal(ops.isTrustedSender({ id, url: 'https://www.dlsite.com/maniax/' }, id), true);
+  assert.equal(ops.isTrustedSender({ id, url: 'https://www.dlsite.com/home/' }, id), false);
+  assert.equal(ops.isTrustedSender({ id, url: 'https://www.dlsite.com.evil.example/maniax/' }, id), false);
+  assert.equal(ops.isTrustedSender({ id: 'other', url: 'https://www.dlsite.com/maniax/' }, id), false);
+  assert.equal(ops.isTrustedSender({ id, url: 'not a url' }, id), false);
+});

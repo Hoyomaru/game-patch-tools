@@ -40,7 +40,14 @@ $script:JobWrapper = {
     $Job.State = 'done'
   } catch {
     if ($Job.CancelRequested -and $_.Exception.Message -eq 'cancelled') { $Job.State = 'cancelled' }
-    else { $Job.Error = $_.Exception.Message; $Job.State = 'failed' }
+    else {
+      $Job.Error = $_.Exception.Message
+      # throw '文言' でないもの（バグ）は、サーバーが記録に書けるように中身を残す
+      if ([string]$_.FullyQualifiedErrorId -ne [string]$_.Exception.Message) {
+        $Job.ErrorDetail = "$($_.Exception.GetType().FullName): $($_.Exception.Message)`n$($_.ScriptStackTrace)"
+      }
+      $Job.State = 'failed'
+    }
   } finally {
     $Job.EndedAt = (Get-Date).ToString('o')
   }
@@ -52,7 +59,7 @@ function Start-OwnedJob($JobHost, [string]$Kind, [scriptblock]$Body, [hashtable]
   $id = [guid]::NewGuid().ToString('N').Substring(0, 12)
   $job = [hashtable]::Synchronized(@{
     Id = $id; Kind = $Kind; State = 'running'; Message = ''; Done = 0; Total = 0
-    Result = $null; Error = ''; CancelRequested = $false; StartedAt = (Get-Date).ToString('o'); EndedAt = $null
+    Result = $null; Error = ''; ErrorDetail = ''; CancelRequested = $false; StartedAt = (Get-Date).ToString('o'); EndedAt = $null
   })
   $JobHost.Jobs[$id] = $job
   $ps = [powershell]::Create()

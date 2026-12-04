@@ -9,8 +9,9 @@ $script:ThresholdRange = @(0.3, 0.95) # 「判定の厳しさ」の範囲
 # ファイルの中身（知らない項目も残すため、読んだままの形）。ないときは初回の形（見つかったブラウザのブックマークを 1 つ）
 function Read-OwnedSettingsRaw {
   if (Test-Path -LiteralPath $SettingsPath) {
+    # 読めない（壊れている）ときは、横に写しを残して初回の形で続ける（画面から設定し直せるように。写しは帯で知らせる）
     try { return (Get-Content -LiteralPath $SettingsPath -Raw -Encoding UTF8 | ConvertFrom-Json) }
-    catch { throw "設定ファイルを読めません（$SettingsPath）: $($_.Exception.Message)" }
+    catch { [void](Save-BrokenCopy $SettingsPath) }
   }
   $first = @(Find-BrowserBookmarks | Select-Object -First 1 | ForEach-Object { $_.Path })
   return [pscustomobject]@{ Sources = $first; GameDirs = @(); Depth = 2; Threshold = 0.6; BookmarkFolder = ''; ExtensionReady = $false }
@@ -58,10 +59,14 @@ Register-Route 'PUT' '/api/settings' {
         $t -lt $script:ThresholdRange[0] -or $t -gt $script:ThresholdRange[1]) { throw "判定の厳しさは $($script:ThresholdRange[0])〜$($script:ThresholdRange[1]) で入れてください" }
     Set-RawProperty $o 'Threshold' ([Math]::Round($t, 2))
   }
-  if ($b.PSObject.Properties['sources']) { Set-RawProperty $o 'Sources' @(Get-CleanList $b.sources) }
-  if ($b.PSObject.Properties['gameDirs']) { Set-RawProperty $o 'GameDirs' @(Get-CleanList $b.gameDirs) }
+  # パスは絶対パスだけ（相対パスは、.NET と PowerShell で読む場所がずれる）
+  $rooted = { param($list, [string]$what)
+    foreach ($p in $list) { if (-not [IO.Path]::IsPathRooted($p)) { throw "$what は「C:\…」のような絶対パスで入れてください（$p）" } }
+    $list }
+  if ($b.PSObject.Properties['sources']) { Set-RawProperty $o 'Sources' @(& $rooted @(Get-CleanList $b.sources) '気になるリストのファイル') }
+  if ($b.PSObject.Properties['gameDirs']) { Set-RawProperty $o 'GameDirs' @(& $rooted @(Get-CleanList $b.gameDirs) 'ゲームフォルダ') }
   if ($b.PSObject.Properties['bookmarkFolder']) { Set-RawProperty $o 'BookmarkFolder' ([string]$b.bookmarkFolder) }
-  if ($b.PSObject.Properties['extensionReady']) { Set-RawProperty $o 'ExtensionReady' ([bool]$b.extensionReady) }
+  if ($b.PSObject.Properties['extensionReady']) { Set-RawProperty $o 'ExtensionReady' (ConvertTo-StrictBool $b.extensionReady 'extensionReady') }
   Write-TextFileSafely $SettingsPath (ConvertTo-Json -InputObject $o -Depth 5)
   ConvertTo-SettingsDto $o
 }

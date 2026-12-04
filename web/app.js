@@ -348,8 +348,18 @@ document.getElementById('quit').addEventListener('click', async () => {
       : '所持チェックを終了しました。この窓は閉じてかまいません。')));
 });
 
-pingTimer = setInterval(() => { api('GET', '/api/ping').catch(() => { /* lostServer が帯を出す */ }); }, 30000);
-api('GET', '/api/ping').catch(() => {});
+// 読めなかった保存ファイル（サーバーが横に写して、空の状態で続けたもの）を帯で知らせる。新しい写しが出たときだけ出し直す
+const brokenSeen = new Set();
+function showBroken(list) {
+  const fresh = (list || []).filter(b => !brokenSeen.has(b.copy));
+  if (!fresh.length) return;
+  for (const b of fresh) brokenSeen.add(b.copy);
+  const all = (list || []).map(b => `・${b.file} → ${b.copy}`);
+  banner(['読めなかったファイルがあったので、中身を横に写して、空の状態で続けました（写しはこのツールのフォルダにあります）。', ...all].join('\n'), 'warn', { key: 'broken' });
+}
+const ping = () => api('GET', '/api/ping').then(r => showBroken(r?.broken)).catch(() => { /* lostServer が帯を出す */ });
+pingTimer = setInterval(ping, 30000);
+ping();
 
 if (!token) banner('合言葉がありません。「所持チェック.bat」から開いてください。', 'error', { key: 'token', closable: false });
 addEventListener('hashchange', onHashChange);

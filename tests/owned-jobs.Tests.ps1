@@ -69,6 +69,17 @@ Describe '裏の処理' {
 
   It '知らない id は $null' { Get-OwnedJob $h 'nope' | Should Be $null }
 
+  It 'バグで失敗したら、記録用にスタックを残す（throw の文言なら残さない）' {
+    $id = Start-OwnedJob $h 'bug' { param($Job, $A) $x = $null; $x.Foo() } @{}
+    Wait-JobDone $h $id
+    $j = Get-OwnedJob $h $id
+    $j.State | Should Be 'failed'
+    $j.ErrorDetail | Should Match 'null'
+    $id = Start-OwnedJob $h 'user' { param($Job, $A) throw 'ドライブが見つかりません' } @{}
+    Wait-JobDone $h $id
+    (Get-OwnedJob $h $id).ErrorDetail | Should BeNullOrEmpty
+  }
+
   It '動いている処理を返し、終わったら $null（画面を読み込み直しても、進み具合を出し直せるように）' {
     Get-CurrentOwnedJob $h | Should Be $null
     $id = Start-OwnedJob $h 'current' {
