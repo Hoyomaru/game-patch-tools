@@ -76,9 +76,6 @@ public static class OwnedMatch2 {
 }
 '@
 
-# 2文字ずつに区切った重なり具合（0〜1）
-function Get-Similarity($bgA, $bgB) { [OwnedMatch2]::Dice($bgA, $bgB) }
-
 # ---------- 1. 気になるリストを読む ----------
 
 # 対応: Session Buddy のエクスポート（JSON/CSV/テキスト）、Chrome/Edge の Bookmarks、

@@ -169,6 +169,15 @@ Describe '設定の API' {
   It '空の行と重複は外す' {
     (Invoke-Api $srv 'PUT' '/api/settings' @{ gameDirs = @('C:\架空\ゲーム', '', 'C:\架空\ゲーム') }).gameDirs.Count | Should Be 1
   }
+  It 'フォルダ・ファイルは絶対パスだけ（相対パスは、読む場所が起動したフォルダでずれるので断る）' {
+    (Send-Http $srv 'PUT' '/api/settings' @{ gameDirs = @('架空\ゲーム') }).Status | Should Be 400
+    (Send-Http $srv 'PUT' '/api/settings' @{ sources = @('.\Bookmarks') }).Status | Should Be 400
+    (Invoke-Api $srv 'GET' '/api/settings').gameDirs[0] | Should Be 'C:\架空\ゲーム'
+  }
+  It '拡張機能の印は真偽だけ（文字の "false" を真にしない）' {
+    (Send-Http $srv 'PUT' '/api/settings' @{ extensionReady = 'false' }).Status | Should Be 400
+    (Invoke-Api $srv 'GET' '/api/settings').extensionReady | Should Be $true
+  }
   It 'ブックマークのフォルダの一覧' {
     $bm = Join-Path $data 'Bookmarks'
     [IO.File]::WriteAllText($bm, '{"roots":{"bookmark_bar":{"name":"ブックマーク バー","type":"folder","children":[{"name":"架空の棚","type":"folder","children":[]}]}}}', (New-Object Text.UTF8Encoding $false))

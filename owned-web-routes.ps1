@@ -59,10 +59,14 @@ Register-Route 'PUT' '/api/settings' {
         $t -lt $script:ThresholdRange[0] -or $t -gt $script:ThresholdRange[1]) { throw "判定の厳しさは $($script:ThresholdRange[0])〜$($script:ThresholdRange[1]) で入れてください" }
     Set-RawProperty $o 'Threshold' ([Math]::Round($t, 2))
   }
-  if ($b.PSObject.Properties['sources']) { Set-RawProperty $o 'Sources' @(Get-CleanList $b.sources) }
-  if ($b.PSObject.Properties['gameDirs']) { Set-RawProperty $o 'GameDirs' @(Get-CleanList $b.gameDirs) }
+  # パスは絶対パスだけ（相対パスは、.NET と PowerShell で読む場所がずれる）
+  $rooted = { param($list, [string]$what)
+    foreach ($p in $list) { if (-not [IO.Path]::IsPathRooted($p)) { throw "$what は「C:\…」のような絶対パスで入れてください（$p）" } }
+    $list }
+  if ($b.PSObject.Properties['sources']) { Set-RawProperty $o 'Sources' @(& $rooted @(Get-CleanList $b.sources) '気になるリストのファイル') }
+  if ($b.PSObject.Properties['gameDirs']) { Set-RawProperty $o 'GameDirs' @(& $rooted @(Get-CleanList $b.gameDirs) 'ゲームフォルダ') }
   if ($b.PSObject.Properties['bookmarkFolder']) { Set-RawProperty $o 'BookmarkFolder' ([string]$b.bookmarkFolder) }
-  if ($b.PSObject.Properties['extensionReady']) { Set-RawProperty $o 'ExtensionReady' ([bool]$b.extensionReady) }
+  if ($b.PSObject.Properties['extensionReady']) { Set-RawProperty $o 'ExtensionReady' (ConvertTo-StrictBool $b.extensionReady 'extensionReady') }
   Write-TextFileSafely $SettingsPath (ConvertTo-Json -InputObject $o -Depth 5)
   ConvertTo-SettingsDto $o
 }

@@ -19,5 +19,10 @@ dlsite-search-cache.json
 # Web の画面の状態（前回の AS の結果など）と、起動中の印
 as-results.json
 owned-web.lock
-# Edge のブックマークを戻す別プロセスの状態（パスが入る）
+# Edge のブックマークを戻す別プロセスの状態（パスが入る）と、「やめる」の印
 restore-status.json
+restore-status.json.cancel
+# 起動中の印を書く途中の一時ファイル
+owned-web.lock.tmp
+# テスト用の DLsite の答え（-FakeDLsite）
+fake-dlsite.json
