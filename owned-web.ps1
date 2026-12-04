@@ -150,7 +150,15 @@ function Complete-FinishedJobs {
   foreach ($j in @(Get-UnfinishedJobs $JobHost $script:JobFinishers)) {
     $j.Finished = $true
     try { $j.Result = & $script:JobFinishers[$j.Kind] $j.Result }
-    catch { $j.Error = $_.Exception.Message; $j.State = 'failed'; $j.Result = $null }
+    catch {
+      $j.Error = $_.Exception.Message; $j.State = 'failed'; $j.Result = $null
+      if (-not (Test-UserError $_)) { $j.ErrorDetail = Format-ErrorDetail $_ }
+    }
+  }
+  # バグで失敗した処理は、1 回だけ記録に書く
+  foreach ($j in @(@($JobHost.Jobs.Values) | Where-Object { $_.State -eq 'failed' -and $_.ErrorDetail -and -not $_.Logged })) {
+    $j.Logged = $true
+    Write-OwnedLog $DataDir ("裏の処理 {0} が失敗しました`n{1}" -f $j.Kind, $j.ErrorDetail)
   }
 }
 
@@ -250,7 +258,12 @@ function Invoke-Request($Ctx) {
       if ($out -is [psobject] -and $out.PSObject.Properties['__http']) { Send-Json $Ctx $out.Status $out.Body }
       else { Send-Json $Ctx 200 $out }
     } catch {
-      Send-Json $Ctx 400 @{ error = $_.Exception.Message }
+      # throw '文言' は利用者向け（400）。それ以外はバグなので、中身を記録に書いて 500
+      if (Test-UserError $_) { Send-Json $Ctx 400 @{ error = $_.Exception.Message } }
+      else {
+        Write-OwnedLog $DataDir ("{0} {1}`n{2}" -f $r.HttpMethod, $path, (Format-ErrorDetail $_))
+        Send-Json $Ctx 500 @{ error = "$($_.Exception.Message)（くわしくは owned-web-error.log に書きました）" }
+      }
     }
     return
   }
@@ -274,7 +287,10 @@ try {
     $lastLoop = $now
     if ($task.Wait(200)) {
       $ctx = $task.Result
-      try { Invoke-Request $ctx } catch { try { Send-Json $ctx 500 @{ error = $_.Exception.Message } } catch { } }
+      try { Invoke-Request $ctx } catch {
+        Write-OwnedLog $DataDir (Format-ErrorDetail $_)
+        try { Send-Json $ctx 500 @{ error = $_.Exception.Message } } catch { }
+      }
       # 要求を受けたら、画面が開いているとみなす（フォルダを選ぶ窓の間は合図を処理できず、待たせていた合図がまとめて届くため）
       if ($script:PingSeen) { $script:LastPing = Get-Date }
       $task = $listener.GetContextAsync()

@@ -148,6 +148,31 @@ function ConvertTo-StrictBool($Value, [string]$Name, $Default = $null) {
   throw "送られた $Name が真偽（true / false）ではありません。"
 }
 
+# ---------- 失敗の分け方と記録 ----------
+
+# 利用者向けの文言か（throw '文言' で投げたもの）。そうでないもの（null のメソッド・型の変換・コマンドの失敗など）はバグとして記録する
+function Test-UserError($ErrorRecord) {
+  return [string]$ErrorRecord.FullyQualifiedErrorId -eq [string]$ErrorRecord.Exception.Message
+}
+
+# 記録に書く、失敗の中身（例外の種類・文言・スクリプトの場所）
+function Format-ErrorDetail($ErrorRecord) {
+  $e = $ErrorRecord.Exception
+  "$($e.GetType().FullName): $($e.Message)`n$($ErrorRecord.ScriptStackTrace)"
+}
+
+# owned-web-error.log に日時を付けて足す。MaxBytes を超えたら owned-web-error.1.log に回す（1 つ前の分だけ残す）。
+# 書けなくても例外にしない（記録のせいで画面の操作を失敗させない）
+function Write-OwnedLog([string]$Dir, [string]$Text, [int]$MaxBytes = 524288) {
+  try {
+    $log = Join-Path $Dir 'owned-web-error.log'
+    if ((Test-Path -LiteralPath $log) -and (Get-Item -LiteralPath $log).Length -gt $MaxBytes) {
+      Move-Item -LiteralPath $log -Destination (Join-Path $Dir 'owned-web-error.1.log') -Force -ErrorAction Stop
+    }
+    Add-Content -LiteralPath $log -Value ('{0}  {1}' -f (Get-Date -Format 's'), $Text) -Encoding UTF8 -ErrorAction Stop
+  } catch { }
+}
+
 # 画面からの合図の時計。サーバーのループの 1 回の間が GapSeconds より空いたら（PC がスリープ・休止から戻ったなど）、
 # 今を合図の時刻にする（戻ってすぐ「合図が途絶えた」とみなして終わらないように。画面は戻れば合図を送り直す）
 function Update-IdleClock([datetime]$LastPing, [datetime]$LastLoop, [datetime]$Now, [int]$GapSeconds = 30) {
