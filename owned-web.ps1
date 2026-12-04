@@ -261,9 +261,14 @@ Open-AppWindow "http://127.0.0.1:$Port/#token=$Token"
 # 待つ間も要求には答える（処理の様子を聞ける・2 つ目の起動が「動いている」と分かる）。
 # 待たずに打ち切ると、消している途中で止まり、記録や owned-links.json が書かれないことがある
 $stopUntil = $null
+$lastLoop = Get-Date
 try {
   $task = $listener.GetContextAsync()
   while ($true) {
+    # スリープ・休止から戻った直後に「合図が途絶えた」とみなして終わらない
+    $now = Get-Date
+    $script:LastPing = Update-IdleClock $script:LastPing $lastLoop $now
+    $lastLoop = $now
     if ($task.Wait(200)) {
       $ctx = $task.Result
       try { Invoke-Request $ctx } catch { try { Send-Json $ctx 500 @{ error = $_.Exception.Message } } catch { } }

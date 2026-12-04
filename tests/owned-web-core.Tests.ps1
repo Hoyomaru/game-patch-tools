@@ -169,3 +169,17 @@ Describe '要求の値を型どおりに読む' {
     ConvertTo-StrictBool $null 'reuse' -Default $false | Should Be $false
   }
 }
+
+Describe 'Update-IdleClock（スリープから戻ったとき）' {
+  $t0 = [datetime]'2026-12-04T10:00:00'
+  It 'ふつうは合図の時刻をそのまま返す' {
+    Update-IdleClock $t0 $t0.AddSeconds(100) $t0.AddSeconds(100.2) | Should Be $t0
+  }
+  It 'ループの間が大きく空いた（スリープ・休止から戻った）ら、今を合図の時刻にする' {
+    $now = $t0.AddHours(2)
+    Update-IdleClock $t0 $t0.AddSeconds(100) $now | Should Be $now
+  }
+  It '空きの基準は変えられる' {
+    Update-IdleClock $t0 $t0 $t0.AddSeconds(20) -GapSeconds 10 | Should Be $t0.AddSeconds(20)
+  }
+}

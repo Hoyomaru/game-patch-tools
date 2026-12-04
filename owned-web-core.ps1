@@ -147,3 +147,10 @@ function ConvertTo-StrictBool($Value, [string]$Name, $Default = $null) {
   if ($null -eq $Value -and $null -ne $Default) { return [bool]$Default }
   throw "送られた $Name が真偽（true / false）ではありません。"
 }
+
+# 画面からの合図の時計。サーバーのループの 1 回の間が GapSeconds より空いたら（PC がスリープ・休止から戻ったなど）、
+# 今を合図の時刻にする（戻ってすぐ「合図が途絶えた」とみなして終わらないように。画面は戻れば合図を送り直す）
+function Update-IdleClock([datetime]$LastPing, [datetime]$LastLoop, [datetime]$Now, [int]$GapSeconds = 30) {
+  if (($Now - $LastLoop).TotalSeconds -gt $GapSeconds) { return $Now }
+  return $LastPing
+}
