@@ -1,5 +1,5 @@
 ﻿# owned-web-library.ps1 — 所持チェック（Web の画面）の道順のうち「ライブラリ」（持っている作品の一覧・起動・表紙・印とメモ）。
-# owned-web.ps1 から、owned-web-tools.ps1 のあとに読み込まれます（Get-OwnedSettings・Get-CandKey・$script:Check・$FakeDLsitePath を使います）。
+# owned-web.ps1 から、owned-web-tools.ps1 のあとに読み込まれます（Get-OwnedSettings・Get-CandKey・$script:Check・$FakeDLsitePath・$script:PlaySessions を使います）。
 # 目録は owned-library.json、印とメモと起動する exe は owned-library-notes.json、表紙は covers\ に置きます。
 
 # ---------- 目録を集める（裏の処理） ----------
@@ -60,7 +60,7 @@ Register-Route 'GET' '/api/library' {
   [ordered]@{
     scannedAt = $cat.ScannedAt; missingDirs = @($cat.MissingDirs); asReceivedAt = $st.ReceivedAt
     marks = @($script:LibraryMarks.Keys | ForEach-Object { [ordered]@{ value = $_; label = $script:LibraryMarks[$_] } })
-    items = @(Get-LibraryDtos $cat.Items $as (Read-LibraryNotes $LibraryNotesPath) (Read-CoverIndex $CoverDir))
+    items = @(Get-LibraryDtos $cat.Items $as (Read-LibraryNotes $LibraryNotesPath) (Read-CoverIndex $CoverDir) $script:PlaySessions)
   }
 }
 
@@ -100,13 +100,32 @@ Register-Route 'POST' '/api/library/launch' {
   $chosen = [string]$Req.Body.exe
   $t = Resolve-LaunchTarget $path $chosen $saved
   if (-not $t.File) { return [ordered]@{ launched = $false; choose = @($t.Choose) } }
-  if ($FakeLaunch) { Add-Content -LiteralPath (Join-Path $DataDir 'fake-launch.txt') -Value $t.File -Encoding UTF8 }
-  else {
+  $proc = $null
+  if ($FakeLaunch) {
+    Add-Content -LiteralPath (Join-Path $DataDir 'fake-launch.txt') -Value $t.File -Encoding UTF8
+    if ($FakePlaySeconds -gt 0) {
+      # テスト用：ランチャー型のゲームの代わり。powershell（ランチャー）が ping（FakePlaySeconds 秒ほど動く）を起動してすぐ終わる
+      $psi = New-Object Diagnostics.ProcessStartInfo 'powershell.exe'
+      $psi.Arguments = "-NoProfile -Command `"Start-Process ping.exe -ArgumentList '-n','$($FakePlaySeconds + 1)','127.0.0.1' -WindowStyle Hidden`""
+      $psi.UseShellExecute = $false
+      $psi.CreateNoWindow = $true
+      $proc = [Diagnostics.Process]::Start($psi)
+    }
+  } else {
     # Start-Process は [ ] をワイルドカードとして読むことがある（フォルダ名に [RJ…] が多い）ので、パスをそのまま渡す
     $psi = New-Object Diagnostics.ProcessStartInfo $t.File
     $psi.WorkingDirectory = $t.Dir
     $psi.UseShellExecute = $true
-    [void][Diagnostics.Process]::Start($psi)
+    $proc = [Diagnostics.Process]::Start($psi)
+  }
+  # 遊んだ時間を数え始める。起動したプロセスが分からなくても、作品のフォルダの中の exe で見る
+  if (-not $FakeLaunch -or $proc) {
+    $procId = 0; $created = [datetime]::MinValue
+    if ($proc) {
+      try { $procId = $proc.Id } catch { }
+      try { $created = $proc.StartTime } catch { }   # すぐ終わったときなどは取れない
+    }
+    Add-PlaySession $script:PlaySessions $key $path $procId $created (Get-Date)
   }
   if ($chosen -and $t.Rel -ne $saved) { Set-LibraryExe $notes $key $t.Rel; Save-LibraryNotes $LibraryNotesPath $notes }
   [ordered]@{ launched = $true; exe = $t.Rel }

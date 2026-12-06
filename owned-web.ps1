@@ -10,6 +10,8 @@ param(
   [switch]$FakeDLsite,                # DLsite の検索と作品名を <DataDir>\fake-dlsite.json の答えにする（テスト用）
   [switch]$NoRecycle,                 # 重なった作品を消すとき、ごみ箱を使わない（テスト用）
   [switch]$FakeLaunch,                # ライブラリの「起動」で、起動せずに <DataDir>\fake-launch.txt に書く（テスト用）
+  [int]$FakePlaySeconds = 0,          # -FakeLaunch のとき、ゲームの代わりに、すぐ終わるランチャーからこの秒数動くものを起動する（テスト用）
+  [int]$PlayPollSeconds = 5,          # 遊んでいるゲームが動いているかを確かめる間（秒）
   [int]$QuitWaitSeconds = 1800        # 終わるとき、動いている処理が区切りまで進むのをこの秒数まで待つ
 )
 $ErrorActionPreference = 'Stop'
@@ -137,6 +139,27 @@ function ConvertTo-JobDto($j) {
 $script:LastPing = Get-Date
 $script:PingSeen = $false
 $script:Running = $true
+
+# ---------- 遊んだ時間 ----------
+# ライブラリの「起動」で起動したゲームを数える（owned-library.ps1 の「遊んだ時間」）。待ち受けの輪の中で PlayPollSeconds ごとに確かめる。
+# 裏の処理は 1 つずつしか動かないので使わない。遊んでいる間は、画面からの合図が途絶えても終わらない
+
+$script:PlaySessions = @{}          # 作品の鍵 → 数えている途中のもの
+$script:PlayCheckedAt = Get-Date
+
+# -Final（終了のとき）は、そこまで数えて記録に書き、数えるのをやめる
+function Invoke-PlayTick([switch]$Final) {
+  $script:PlayCheckedAt = Get-Date
+  if (-not $script:PlaySessions.Count) { return }
+  $procs = @()
+  try { $procs = @(Get-ProcessSnapshot) }
+  catch {
+    Write-OwnedLog $DataDir ("遊んでいるゲームを確かめられませんでした`n" + (Format-ErrorDetail $_))
+    if (-not $Final) { return }   # その回は数えない（次に確かめ直す）
+  }
+  try { [void](Step-PlayTracking $script:PlaySessions $LibraryNotesPath $procs (Get-Date) -Final:$Final) }
+  catch { Write-OwnedLog $DataDir ("遊んだ時間を記録に書けませんでした（次の区切りで書き直します）`n" + (Format-ErrorDetail $_)) }
+}
 
 Register-Route 'GET' '/api/ping' {
   param($Req)
@@ -306,18 +329,26 @@ try {
       $task = $listener.GetContextAsync()
     }
     Complete-FinishedJobs
+    if ($script:PlaySessions.Count -and ((Get-Date) - $script:PlayCheckedAt).TotalSeconds -ge $PlayPollSeconds) { Invoke-PlayTick }
     if ($script:Running) {
-      # 最初の合図までは長めに待つ（Edge が開くまで時間がかかることがある）
+      # 最初の合図までは長めに待つ（Edge が開くまで時間がかかることがある）。
+      # 遊んでいるゲームがあれば、画面を閉じても終わらない（遊び終わってから終わる）
       $limit = if ($script:PingSeen) { $IdleSeconds } else { [Math]::Max(120, $IdleSeconds) }
-      if (((Get-Date) - $script:LastPing).TotalSeconds -gt $limit) { $script:Running = $false }
+      if (((Get-Date) - $script:LastPing).TotalSeconds -gt $limit -and -not $script:PlaySessions.Count) { $script:Running = $false }
     }
     if (-not $script:Running) {
-      if (-not $stopUntil) { $stopUntil = (Get-Date).AddSeconds($QuitWaitSeconds); [void](Request-JobHostStop $JobHost); Release-InstanceMutex }
+      if (-not $stopUntil) {
+        # 「終了」のときは、遊んでいる途中のものをそこまで記録する
+        Invoke-PlayTick -Final
+        $stopUntil = (Get-Date).AddSeconds($QuitWaitSeconds); [void](Request-JobHostStop $JobHost); Release-InstanceMutex
+      }
       if (-not (Test-JobBusy $JobHost) -or (Get-Date) -gt $stopUntil) { break }
     }
   }
   Complete-FinishedJobs
 } finally {
+  # 途中で止まったときも、遊んでいる途中のものは書けるだけ書く
+  try { Invoke-PlayTick -Final } catch { }
   try { $listener.Stop(); $listener.Close() } catch { }
   try { Close-JobHost $JobHost } catch { }
   Release-InstanceMutex
