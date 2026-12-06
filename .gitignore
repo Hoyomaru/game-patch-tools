@@ -9,6 +9,10 @@ bookmark-backups/
 rename-logs/
 # 重なった作品を消す前に退避したセーブ
 save-backups/
+# ライブラリの目録・印とメモ（パスが入る）と、DLsite から取った表紙
+owned-library.json
+owned-library-notes.json
+covers/
 # ブックマークの写し（Windows の git は大文字・小文字を区別しないので、画面の bookmarks.js は外す）
 Bookmarks*
 !web/pages/bookmarks.js
@@ -26,5 +30,6 @@ restore-status.json
 restore-status.json.cancel
 # 起動中の印を書く途中の一時ファイル
 owned-web.lock.tmp
-# テスト用の DLsite の答え（-FakeDLsite）
+# テスト用の DLsite の答え（-FakeDLsite）と、起動したことにした記録（-FakeLaunch）
 fake-dlsite.json
+fake-launch.txt
