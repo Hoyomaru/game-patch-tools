@@ -98,17 +98,30 @@ function Get-LibraryKey([string]$Code, [string]$Path) {
   return 'path:' + ([string]$Path).TrimEnd('\').ToLowerInvariant()
 }
 
-# owned-library-notes.json。形: { items: { 鍵: { mark; memo; exe; at } } }。戻り値: 鍵 → @{ mark; memo; exe; at }
+# 作品ごとの記録の形をそろえる（ない欄は空・0）。
+#   mark・memo・at（印・メモ・exe を変えた日時）・exe（起動する exe）・playSeconds（遊んだ秒数の合計）・lastPlayed（最後に遊んだ日時）・playCount（遊んだ回数）
+function ConvertTo-LibraryNote($V) {
+  $num = { param($x) $n = [long]0; if ($null -ne $x -and [long]::TryParse([string]$x, [ref]$n) -and $n -gt 0) { $n } else { [long]0 } }
+  @{
+    mark = [string]$V.mark; memo = [string]$V.memo; exe = [string]$V.exe; at = [string]$V.at
+    playSeconds = (& $num $V.playSeconds); lastPlayed = [string]$V.lastPlayed; playCount = [int](& $num $V.playCount)
+  }
+}
+
+# 印・メモ・exe・遊んだ記録のどれかがあるか（なければ記録から消す）
+function Test-LibraryNoteUsed($N) {
+  [bool]($N.mark -or $N.memo -or $N.exe -or [long]$N.playSeconds -gt 0 -or [int]$N.playCount -gt 0)
+}
+
+# owned-library-notes.json。形: { items: { 鍵: { mark; memo; exe; at; playSeconds; lastPlayed; playCount } } }。
+# 戻り値: 鍵 → ConvertTo-LibraryNote の形
 function Read-LibraryNotes([string]$Path) {
   $notes = @{}
   if (-not (Test-Path -LiteralPath $Path)) { return $notes }
   try {
     $o = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($o.items) {
-      foreach ($p in $o.items.PSObject.Properties) {
-        $v = $p.Value
-        $notes[$p.Name] = @{ mark = [string]$v.mark; memo = [string]$v.memo; exe = [string]$v.exe; at = [string]$v.at }
-      }
+      foreach ($p in $o.items.PSObject.Properties) { $notes[$p.Name] = ConvertTo-LibraryNote $p.Value }
     }
   } catch {
     Save-BrokenCopy $Path | Out-Null
@@ -122,29 +135,34 @@ function Save-LibraryNotes([string]$Path, $Notes) {
   if ($dir) { New-Item -ItemType Directory -Force $dir | Out-Null }
   $items = [ordered]@{}
   foreach ($k in @($Notes.Keys | Sort-Object)) {
-    $v = $Notes[$k]
-    $items[$k] = [ordered]@{ mark = [string]$v.mark; memo = [string]$v.memo; exe = [string]$v.exe; at = [string]$v.at }
+    $v = ConvertTo-LibraryNote $Notes[$k]
+    $items[$k] = [ordered]@{
+      mark = $v.mark; memo = $v.memo; exe = $v.exe; at = $v.at
+      playSeconds = $v.playSeconds; lastPlayed = $v.lastPlayed; playCount = $v.playCount
+    }
   }
   Write-TextFileSafely $Path (ConvertTo-Json -InputObject ([ordered]@{ items = $items }) -Depth 5)
 }
 
 # 印（$script:LibraryMarks の鍵か空）と 1 行のメモ（改行は空白に、前後の空白は取る、500 字まで）を付ける。
-# 全部空になり、起動する exe も覚えていなければ消す
+# 全部空になり、起動する exe も遊んだ記録もなければ消す
 function Set-LibraryNote($Notes, [string]$Key, [string]$Mark, [string]$Memo) {
   if (-not $Key) { throw '作品が指定されていません。' }
   $Mark = ([string]$Mark).Trim()
   if ($Mark -and -not $script:LibraryMarks.Contains($Mark)) { throw "知らない印です（$Mark）。" }
   $text = (([string]$Memo) -replace '[\r\n]+', ' ').Trim()
   if ($text.Length -gt $script:LibraryMemoMax) { throw "メモは $($script:LibraryMemoMax) 字までです（今 $($text.Length) 字）。" }
-  $exe = if ($Notes.ContainsKey($Key)) { [string]$Notes[$Key].exe } else { '' }
-  if (-not $Mark -and -not $text -and -not $exe) { $Notes.Remove($Key); return }
-  $Notes[$Key] = @{ mark = $Mark; memo = $text; exe = $exe; at = (Get-Date).ToString('s') }
+  $n = ConvertTo-LibraryNote $(if ($Notes.ContainsKey($Key)) { $Notes[$Key] } else { @{} })
+  $n.mark = $Mark; $n.memo = $text; $n.at = (Get-Date).ToString('s')
+  if (-not (Test-LibraryNoteUsed $n)) { $Notes.Remove($Key); return }
+  $Notes[$Key] = $n
 }
 
-# 起動する exe（作品のフォルダからの相対パス）を覚える。印とメモはそのまま
+# 起動する exe（作品のフォルダからの相対パス）を覚える。印・メモ・遊んだ記録はそのまま
 function Set-LibraryExe($Notes, [string]$Key, [string]$Exe) {
-  $cur = if ($Notes.ContainsKey($Key)) { $Notes[$Key] } else { @{ mark = ''; memo = '' } }
-  $Notes[$Key] = @{ mark = [string]$cur.mark; memo = [string]$cur.memo; exe = [string]$Exe; at = (Get-Date).ToString('s') }
+  $n = ConvertTo-LibraryNote $(if ($Notes.ContainsKey($Key)) { $Notes[$Key] } else { @{} })
+  $n.exe = [string]$Exe; $n.at = (Get-Date).ToString('s')
+  $Notes[$Key] = $n
 }
 
 # ---------- 3. 起動 ----------
@@ -306,15 +324,195 @@ function Update-Covers([string[]]$Codes, [string]$Dir, [scriptblock]$FetchText =
   return $r
 }
 
-# ---------- 5. 画面に渡す形 ----------
+# ---------- 5. 遊んだ時間 ----------
+# ライブラリの「起動」で起動したゲームが終わるまでを数える（所持チェックのサーバーの輪の中で 5 秒おきに確かめる）。
+# 「遊んでいる」とみなすのは、次のどれかが動いている間:
+#   ・起動したプロセス
+#   ・起動から 60 秒以内に生まれたその子・孫（Game.exe → nw.exe のように、ランチャーがすぐ終わるゲーム。親が終わっても親の番号は残る）
+#   ・作品のフォルダの中の exe（親が分からなくても）
+# 60 秒を過ぎて生まれたフォルダの外の子（ゲームから開いたブラウザなど）は数えない。番号の使い回しは、作られた時刻で見分ける
 
-# 目録の行に、AS の結果（ConvertFrom-ASRows の戻り値）・印とメモ・表紙を付ける。あるかないかもここで確かめる
-function Get-LibraryDtos($Items, $ASInfo, $Notes, $Covers) {
+$script:PlayHandoffSeconds = 60   # 起動からこの秒数までに生まれた子・孫を追う
+$script:PlayMaxGapSeconds = 60    # 確かめる間がこれを超えたら（スリープなど）、その間は数えない
+$script:PlayEndMisses = 2         # 続けてこの回数見つからなければ終わり
+$script:PlayFlushSeconds = 60     # これだけたまったら、遊んでいる途中でも記録に書く
+
+# 今のプロセスの一覧（Toolhelp のスナップショット。WMI より速い）。戻り値: Id / ParentId / Path（取れなければ空）/ Created（取れなければ MinValue）
+# C# は初めて呼んだときに作る（裏の処理の runspace では作らない）
+function Get-ProcessSnapshot {
+  if (-not ('OwnedProcs' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class OwnedProcs {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct PROCESSENTRY32W {
+    public uint dwSize; public uint cntUsage; public uint th32ProcessID; public IntPtr th32DefaultHeapID; public uint th32ModuleID;
+    public uint cntThreads; public uint th32ParentProcessID; public int pcPriClassBase; public uint dwFlags;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
+  }
+  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(IntPtr h, ref PROCESSENTRY32W e);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr h, ref PROCESSENTRY32W e);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageNameW(IntPtr h, uint flags, StringBuilder sb, ref uint size);
+  [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long created, out long exited, out long kernel, out long user);
+
+  public class Info { public int Id; public int ParentId; public string Path; public DateTime Created; }
+
+  public static List<Info> Snapshot() {
+    var list = new List<Info>();
+    IntPtr snap = CreateToolhelp32Snapshot(2 /* TH32CS_SNAPPROCESS */, 0);
+    if (snap == new IntPtr(-1)) throw new InvalidOperationException("プロセスの一覧を取れません（" + Marshal.GetLastWin32Error() + "）");
+    try {
+      var e = new PROCESSENTRY32W();
+      e.dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32W));
+      if (!Process32FirstW(snap, ref e)) return list;
+      do {
+        var i = new Info { Id = (int)e.th32ProcessID, ParentId = (int)e.th32ParentProcessID, Path = "", Created = DateTime.MinValue };
+        IntPtr h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, e.th32ProcessID);
+        if (h != IntPtr.Zero) {
+          try {
+            var sb = new StringBuilder(1024);
+            uint n = (uint)sb.Capacity;
+            if (QueryFullProcessImageNameW(h, 0, sb, ref n)) i.Path = sb.ToString(0, (int)n);
+            long c, x, k, u;
+            if (GetProcessTimes(h, out c, out x, out k, out u) && c > 0) i.Created = DateTime.FromFileTime(c);
+          } finally { CloseHandle(h); }
+        }
+        list.Add(i);
+      } while (Process32NextW(snap, ref e));
+    } finally { CloseHandle(snap); }
+    return list;
+  }
+}
+'@
+  }
+  [OwnedProcs]::Snapshot()
+}
+
+# 作られた時刻が同じか（どちらか分からなければ同じとみなす。取り方で 1 秒未満ずれることがある）
+function Test-SameCreated([datetime]$A, [datetime]$B) {
+  if ($A -eq [datetime]::MinValue -or $B -eq [datetime]::MinValue) { return $true }
+  [Math]::Abs(($A - $B).TotalSeconds) -lt 1
+}
+
+# 起動したものを数え始める。同じ作品を数えている途中なら、新しく数え始めず、そのプロセスも見る。
+# $ProcessId が 0（起動したプロセスが分からない）なら、作品のフォルダの中の exe だけで見る
+function Add-PlaySession([hashtable]$Sessions, [string]$Key, [string]$Path, [int]$ProcessId, [datetime]$Created, [datetime]$Now) {
+  $s = $Sessions[$Key]
+  if (-not $s) {
+    $s = [pscustomobject]@{
+      Key = $Key; Path = ([string]$Path).TrimEnd('\'); Started = $Now; LastCheck = $Now; LastSeen = $Now
+      Pending = [double]0; Counted = $false; Misses = 0; Known = @{}
+    }
+    $Sessions[$Key] = $s
+  }
+  # Known: 追っているプロセスの番号 → @{ Created; Until（この時刻までに生まれた子を追う） }
+  if ($ProcessId) { $s.Known[$ProcessId] = @{ Created = $Created; Until = $Now.AddSeconds($script:PlayHandoffSeconds) } }
+}
+
+# 遊んでいるか。起動から 60 秒以内に生まれた子・孫を Known に足していく
+function Test-PlayAlive($Session, $Procs) {
+  $procs = @($Procs | Where-Object { $_ })
+  $added = $true
+  while ($added) {
+    $added = $false
+    foreach ($p in $procs) {
+      if ($Session.Known.ContainsKey([int]$p.Id)) { continue }
+      $parent = $Session.Known[[int]$p.ParentId]
+      if (-not $parent -or $p.Created -eq [datetime]::MinValue) { continue }
+      if ($parent.Created -ne [datetime]::MinValue -and $p.Created -lt $parent.Created.AddSeconds(-1)) { continue }   # 親より前に作られた（番号の使い回し）
+      if ($p.Created -gt $parent.Until) { continue }
+      $Session.Known[[int]$p.Id] = @{ Created = $p.Created; Until = $parent.Until }
+      $added = $true
+    }
+  }
+  $prefix = $Session.Path + '\'
+  foreach ($p in $procs) {
+    $k = $Session.Known[[int]$p.Id]
+    if ($k -and (Test-SameCreated $k.Created $p.Created)) { return $true }
+    if ($p.Path -and ([string]$p.Path).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+  }
+  return $false
+}
+
+# 5 秒おきに呼ぶ。動いていれば前に確かめてからの秒数を足す（60 秒を超える間は足さない）。
+# 続けて 2 回見つからなければ終わり。戻り値: 終わったもの（$Sessions から外す）
+function Update-PlaySessions([hashtable]$Sessions, $Procs, [datetime]$Now) {
+  $ended = @()
+  foreach ($key in @($Sessions.Keys)) {
+    $s = $Sessions[$key]
+    $gap = ($Now - $s.LastCheck).TotalSeconds
+    if (Test-PlayAlive $s $Procs) {
+      if ($gap -gt 0 -and $gap -le $script:PlayMaxGapSeconds) { $s.Pending += $gap }
+      $s.LastSeen = $Now
+      $s.Misses = 0
+    } else {
+      $s.Misses++
+      if ($s.Misses -ge $script:PlayEndMisses) { $ended += $s; $Sessions.Remove($key) }
+    }
+    $s.LastCheck = $Now
+  }
+  $ended
+}
+
+# 数えた分（1 秒単位）を作品の記録に足す。最後に遊んだ日時は最後に動いているのを見た時刻。
+# 回数は、その起動で初めて足すときに 1 つ増やす（1 秒に満たないものは足さないので、すぐ落ちた起動は数えない）。戻り値: 足したか
+function Add-LibraryPlay($Notes, $Session) {
+  $secs = [long][Math]::Floor($Session.Pending)
+  if ($secs -le 0) { return $false }
+  $n = ConvertTo-LibraryNote $(if ($Notes.ContainsKey($Session.Key)) { $Notes[$Session.Key] } else { @{} })
+  $n.playSeconds += $secs
+  $n.lastPlayed = $Session.LastSeen.ToString('s')
+  if (-not $Session.Counted) { $n.playCount++; $Session.Counted = $true }
+  $Notes[$Session.Key] = $n
+  $Session.Pending -= $secs
+  return $true
+}
+
+# サーバーの輪から呼ぶ 1 回分。$Procs（Get-ProcessSnapshot）で確かめ、終わったもの・1 分たまったものを記録に書く。
+# -Final（終了のとき）は、そこまで数えて全部書き、数えるのをやめる。
+# 書けなければ、数えた分を戻して throw する（次の区切りで書き直す）。戻り値: 終わったもの
+function Step-PlayTracking([hashtable]$Sessions, [string]$NotesPath, $Procs, [datetime]$Now, [switch]$Final) {
+  $ended = @(Update-PlaySessions $Sessions $Procs $Now)
+  if ($Final) { $ended += @($Sessions.Values); $Sessions.Clear() }
+  $flush = @($ended) + @($Sessions.Values | Where-Object { $_.Pending -ge $script:PlayFlushSeconds })
+  $flush = @($flush | Where-Object { $_.Pending -ge 1 })
+  if ($flush.Count) {
+    $before = @($flush | ForEach-Object { @{ S = $_; Pending = $_.Pending; Counted = $_.Counted } })
+    try {
+      $notes = Read-LibraryNotes $NotesPath
+      foreach ($s in $flush) { [void](Add-LibraryPlay $notes $s) }
+      Save-LibraryNotes $NotesPath $notes
+    } catch {
+      foreach ($b in $before) { $b.S.Pending = $b.Pending; $b.S.Counted = $b.Counted }
+      # 終わったものは、次の区切りで書けるよう数えている一覧に戻す（終了のときは戻さない）
+      if (-not $Final) { foreach ($s in $ended) { if ($s.Pending -ge 1 -and -not $Sessions.ContainsKey($s.Key)) { $Sessions[$s.Key] = $s } } }
+      throw
+    }
+  }
+  $ended
+}
+
+# ---------- 6. 画面に渡す形 ----------
+
+# 目録の行に、AS の結果（ConvertFrom-ASRows の戻り値）・印とメモ・表紙・遊んだ記録を付ける。あるかないかもここで確かめる
+# $Sessions（数えている途中のもの）があれば、その分も足し、playing を真にする
+function Get-LibraryDtos($Items, $ASInfo, $Notes, $Covers, $Sessions = $null) {
   $date = { param($d) if ($d -is [datetime] -and $d -ne [datetime]::MinValue) { $d.ToString('s') } else { $null } }
   foreach ($it in @($Items)) {
     if (-not $it) { continue }
     $key = Get-LibraryKey $it.Code $it.Path
-    $n = if ($Notes -and $Notes.ContainsKey($key)) { $Notes[$key] } else { $null }
+    $n = if ($Notes -and $Notes.ContainsKey($key)) { ConvertTo-LibraryNote $Notes[$key] } else { $null }
+    $ses = if ($Sessions -and $Sessions.ContainsKey($key)) { $Sessions[$key] } else { $null }
+    $playSeconds = $(if ($n) { [long]$n.playSeconds } else { [long]0 }) + $(if ($ses) { [long][Math]::Floor($ses.Pending) } else { [long]0 })
+    $playCount = $(if ($n) { [int]$n.playCount } else { 0 }) + $(if ($ses -and -not $ses.Counted) { 1 } else { 0 })
+    $lastPlayed = if ($ses) { $ses.LastSeen.ToString('s') } elseif ($n -and $n.lastPlayed) { [string]$n.lastPlayed } else { $null }
     $c = if ($it.Code -and $Covers -and $Covers.ContainsKey($it.Code)) { $Covers[$it.Code] } else { $null }
     $a = if ($it.Code -and $ASInfo) { $ASInfo[$it.Code] } else { $null }
     [ordered]@{
@@ -326,6 +524,7 @@ function Get-LibraryDtos($Items, $ASInfo, $Notes, $Covers) {
       as = $(if ($a) { [ordered]@{ found = [bool]$a.Found; kind = [string]$a.Kind; cmp = [string]$a.Cmp; latest = [string]$a.Version; patch = [bool]$a.Patch; url = [string]$a.Url } } else { $null })
       cover = $(if ($c -and $c.file) { '/covers/' + $c.file } else { $null })
       mark = $(if ($n) { [string]$n.mark } else { '' }); memo = $(if ($n) { [string]$n.memo } else { '' }); exe = $(if ($n) { [string]$n.exe } else { '' })
+      playSeconds = $playSeconds; playCount = $playCount; lastPlayed = $lastPlayed; playing = [bool]$ses
     }
   }
 }

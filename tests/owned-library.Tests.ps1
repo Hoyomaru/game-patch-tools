@@ -124,6 +124,207 @@ Describe '印とメモ' {
     Set-LibraryNote $n 'k' '' ''
     $n['k'].exe | Should Be 'Game.exe'
   }
+  It '遊んだ記録があれば、印とメモを消しても残す' {
+    $n = @{ k = @{ mark = 'later'; memo = 'x'; exe = ''; playSeconds = 90; lastPlayed = '2026-12-01T10:00:00'; playCount = 1 } }
+    Set-LibraryNote $n 'k' '' ''
+    $n['k'].playSeconds | Should Be 90
+    $n['k'].playCount | Should Be 1
+    $n['k'].lastPlayed | Should Be '2026-12-01T10:00:00'
+  }
+  It '起動する exe を選び直しても、遊んだ記録は消えない' {
+    $n = @{ k = @{ mark = 'playing'; memo = ''; exe = 'A.exe'; playSeconds = 90; lastPlayed = '2026-12-01T10:00:00'; playCount = 2 } }
+    Set-LibraryExe $n 'k' 'B.exe'
+    $n['k'].exe | Should Be 'B.exe'
+    $n['k'].playSeconds | Should Be 90
+    $n['k'].playCount | Should Be 2
+  }
+  It '遊んだ記録も保存して読み直せる（前の形のファイルは 0 と空で読む）' {
+    $q = Join-Path $TestDrive 'notes2\owned-library-notes.json'
+    New-TextFile $q '{ "items": { "RJ01000002": { "mark": "later", "memo": "", "exe": "", "at": "" } } }'
+    $n = Read-LibraryNotes $q
+    $n['RJ01000002'].playSeconds | Should Be 0
+    $n['RJ01000002'].playCount | Should Be 0
+    $n['RJ01000002'].lastPlayed | Should Be ''
+    $n['RJ01000002'].playSeconds = 3600; $n['RJ01000002'].playCount = 3; $n['RJ01000002'].lastPlayed = '2026-12-02T21:00:00'
+    Save-LibraryNotes $q $n
+    $m = Read-LibraryNotes $q
+    $m['RJ01000002'].playSeconds | Should Be 3600
+    $m['RJ01000002'].playCount | Should Be 3
+    $m['RJ01000002'].lastPlayed | Should Be '2026-12-02T21:00:00'
+    $m['RJ01000002'].mark | Should Be 'later'
+  }
+}
+
+Describe '遊んだ時間' {
+  $game = 'C:\G\[RJ01000001] 架空の冒険'
+  $t0 = [datetime]'2026-12-07T20:00:00'
+  # 偽のプロセス（Get-ProcessSnapshot の形）
+  function P([int]$id, [int]$parent, [string]$path, [datetime]$created) { [pscustomobject]@{ Id = $id; ParentId = $parent; Path = $path; Created = $created } }
+  function New-Sessions { $s = @{}; Add-PlaySession $s 'RJ01000001' $game 100 $t0 $t0; $s }
+
+  It '起動したプロセスが動いている間、確かめた間の秒数を足す' {
+    $s = New-Sessions
+    $launcher = P 100 1 "$game\Game.exe" $t0
+    @(Update-PlaySessions $s @($launcher) $t0.AddSeconds(5)).Count | Should Be 0
+    @(Update-PlaySessions $s @($launcher) $t0.AddSeconds(10)).Count | Should Be 0
+    $s['RJ01000001'].Pending | Should Be 10
+    $s['RJ01000001'].LastSeen | Should Be $t0.AddSeconds(10)
+  }
+  It 'ランチャーがすぐ終わっても、起動から 60 秒以内に生まれた子・孫が動いていれば数え続ける（フォルダの外でも）' {
+    $s = New-Sessions
+    $child = P 200 100 'C:\Runtime\javaw.exe' $t0.AddSeconds(1)
+    $grand = P 300 200 'C:\Runtime\helper.exe' $t0.AddSeconds(2)
+    [void](Update-PlaySessions $s @($child) $t0.AddSeconds(5))
+    [void](Update-PlaySessions $s @($grand) $t0.AddSeconds(10))
+    @(Update-PlaySessions $s @($grand) $t0.AddSeconds(15)).Count | Should Be 0
+    $s['RJ01000001'].Pending | Should Be 15
+  }
+  It '作品のフォルダの中の exe が動いていれば数える（親が分からなくても）' {
+    $s = New-Sessions
+    $nw = P 400 9999 "$game\nwjs\nw.exe" $t0.AddSeconds(3)
+    [void](Update-PlaySessions $s @($nw) $t0.AddSeconds(5))
+    [void](Update-PlaySessions $s @($nw) $t0.AddSeconds(10))
+    $s['RJ01000001'].Pending | Should Be 10
+  }
+  It '似た名前のほかのフォルダの exe は数えない' {
+    $s = New-Sessions
+    $other = P 500 1 "$game 2\Game.exe" $t0
+    [void](Update-PlaySessions $s @($other) $t0.AddSeconds(5))
+    $s['RJ01000001'].Pending | Should Be 0
+  }
+  It '起動から 60 秒を過ぎて生まれたフォルダの外の子（ゲームから開いたブラウザなど）は数えない' {
+    $s = New-Sessions
+    $game1 = P 100 1 "$game\Game.exe" $t0
+    $browser = P 600 100 'C:\Browser\browser.exe' $t0.AddSeconds(120)
+    [void](Update-PlaySessions $s @($game1) $t0.AddSeconds(5))
+    @(Update-PlaySessions $s @($browser) $t0.AddSeconds(125)).Count | Should Be 0
+    @(Update-PlaySessions $s @($browser) $t0.AddSeconds(130)).Count | Should Be 1
+  }
+  It '番号を使い回した別のプロセス（起動したものより前に作られた・作られた時刻が違う）は数えない' {
+    $s = New-Sessions
+    $reused = P 100 1 'C:\Other\other.exe' $t0.AddSeconds(30)
+    $oldChild = P 201 100 'C:\Other\child.exe' $t0.AddSeconds(-30)
+    [void](Update-PlaySessions $s @($reused, $oldChild) $t0.AddSeconds(5))
+    @(Update-PlaySessions $s @($reused, $oldChild) $t0.AddSeconds(10)).Count | Should Be 1
+  }
+  It '1 回見つからなくても終わらず、2 回続けて見つからなければ終わる' {
+    $s = New-Sessions
+    $g1 = P 100 1 "$game\Game.exe" $t0
+    [void](Update-PlaySessions $s @($g1) $t0.AddSeconds(5))
+    @(Update-PlaySessions $s @() $t0.AddSeconds(10)).Count | Should Be 0
+    $ended = @(Update-PlaySessions $s @() $t0.AddSeconds(15))
+    $ended.Count | Should Be 1
+    $ended[0].Key | Should Be 'RJ01000001'
+    $ended[0].Pending | Should Be 5
+    $ended[0].LastSeen | Should Be $t0.AddSeconds(5)
+    $s.Count | Should Be 0
+  }
+  It 'スリープなどで確かめる間が 60 秒を超えたら、その間は数えない' {
+    $s = New-Sessions
+    $g1 = P 100 1 "$game\Game.exe" $t0
+    [void](Update-PlaySessions $s @($g1) $t0.AddSeconds(5))
+    [void](Update-PlaySessions $s @($g1) $t0.AddSeconds(3605))
+    [void](Update-PlaySessions $s @($g1) $t0.AddSeconds(3610))
+    $s['RJ01000001'].Pending | Should Be 10
+    $s['RJ01000001'].LastSeen | Should Be $t0.AddSeconds(3610)
+  }
+  It '同じ作品をもう一度起動したら、新しく数え始めず、そのプロセスも見る' {
+    $s = New-Sessions
+    Add-PlaySession $s 'RJ01000001' $game 700 $t0.AddSeconds(30) $t0.AddSeconds(30)
+    $s.Count | Should Be 1
+    $second = P 700 1 'C:\Other\launcher2.exe' $t0.AddSeconds(30)
+    [void](Update-PlaySessions $s @($second) $t0.AddSeconds(35))
+    @(Update-PlaySessions $s @($second) $t0.AddSeconds(40)).Count | Should Be 0
+  }
+
+  Context 'Add-LibraryPlay（数えた分を記録に足す）' {
+    It '秒数を足し、最後に遊んだ日時を書き、初めて足すときだけ回数を 1 つ増やす' {
+      $n = @{ RJ01000001 = @{ mark = 'playing'; memo = 'めも'; exe = 'Game.exe'; at = 'x'; playSeconds = 100; lastPlayed = ''; playCount = 2 } }
+      $s = New-Sessions
+      $s['RJ01000001'].Pending = 61.5; $s['RJ01000001'].LastSeen = $t0.AddSeconds(61)
+      Add-LibraryPlay $n $s['RJ01000001'] | Should Be $true
+      $n['RJ01000001'].playSeconds | Should Be 161
+      $n['RJ01000001'].playCount | Should Be 3
+      $n['RJ01000001'].lastPlayed | Should Be '2026-12-07T20:01:01'
+      $n['RJ01000001'].mark | Should Be 'playing'
+      $n['RJ01000001'].memo | Should Be 'めも'
+      $n['RJ01000001'].exe | Should Be 'Game.exe'
+      $s['RJ01000001'].Pending | Should Be 0.5
+      $s['RJ01000001'].Pending = 30
+      Add-LibraryPlay $n $s['RJ01000001'] | Should Be $true
+      $n['RJ01000001'].playSeconds | Should Be 191
+      $n['RJ01000001'].playCount | Should Be 3
+    }
+    It '記録のない作品にも足す' {
+      $n = @{}
+      $s = New-Sessions
+      $s['RJ01000001'].Pending = 5
+      Add-LibraryPlay $n $s['RJ01000001'] | Should Be $true
+      $n['RJ01000001'].playSeconds | Should Be 5
+      $n['RJ01000001'].playCount | Should Be 1
+      $n['RJ01000001'].mark | Should Be ''
+    }
+    It '1 秒に満たなければ何もしない（起動してすぐ落ちたものは回数に入れない）' {
+      $n = @{}
+      $s = New-Sessions
+      $s['RJ01000001'].Pending = 0.4
+      Add-LibraryPlay $n $s['RJ01000001'] | Should Be $false
+      $n.Count | Should Be 0
+    }
+  }
+
+  Context 'Step-PlayTracking（区切りで記録に書く）' {
+    $p = Join-Path $TestDrive 'play\owned-library-notes.json'
+    $g1 = P 100 1 "$game\Game.exe" $t0
+
+    It '1 分たまるまでは書かず、たまったら書く' {
+      $s = New-Sessions
+      for ($i = 5; $i -le 55; $i += 5) { [void](Step-PlayTracking $s $p @($g1) $t0.AddSeconds($i)) }
+      Test-Path -LiteralPath $p | Should Be $false
+      [void](Step-PlayTracking $s $p @($g1) $t0.AddSeconds(60))
+      (Read-LibraryNotes $p)['RJ01000001'].playSeconds | Should Be 60
+      $s['RJ01000001'].Pending | Should Be 0
+    }
+    It '終わったら残りを書き、数えるのをやめる' {
+      $s = New-Sessions
+      [void](Step-PlayTracking $s $p @($g1) $t0.AddSeconds(5))
+      [void](Step-PlayTracking $s $p @() $t0.AddSeconds(10))
+      $ended = @(Step-PlayTracking $s $p @() $t0.AddSeconds(15))
+      $ended.Count | Should Be 1
+      $s.Count | Should Be 0
+      $r = (Read-LibraryNotes $p)['RJ01000001']
+      $r.playSeconds | Should Be 65
+      $r.playCount | Should Be 2
+      $r.lastPlayed | Should Be '2026-12-07T20:00:05'
+    }
+    It '-Final（終了のとき）は、そこまで数えて全部書き、数えるのをやめる' {
+      $s = New-Sessions
+      [void](Step-PlayTracking $s $p @($g1) $t0.AddSeconds(5))
+      [void](Step-PlayTracking $s $p @($g1) $t0.AddSeconds(8) -Final)
+      $s.Count | Should Be 0
+      (Read-LibraryNotes $p)['RJ01000001'].playSeconds | Should Be 73
+      (Read-LibraryNotes $p)['RJ01000001'].playCount | Should Be 3
+    }
+    It '書けなかったら、数えた分は次の区切りまで残す' {
+      $bad = Join-Path $TestDrive 'play-bad'
+      New-Item -ItemType Directory -Force (Join-Path $bad 'owned-library-notes.json') | Out-Null   # ファイルの名前のフォルダがあって書けない
+      $s = New-Sessions
+      [void](Step-PlayTracking $s (Join-Path $bad 'owned-library-notes.json') @($g1) $t0.AddSeconds(30))
+      { Step-PlayTracking $s (Join-Path $bad 'owned-library-notes.json') @($g1) $t0.AddSeconds(60) } | Should Throw
+      $s['RJ01000001'].Pending | Should Be 60
+      $s['RJ01000001'].Counted | Should Be $false
+    }
+  }
+
+  Context 'Get-ProcessSnapshot（本物のプロセスの一覧）' {
+    It '自分のプロセスが、親の番号・exe のパス・作られた時刻付きで入っている' {
+      $me = @(Get-ProcessSnapshot | Where-Object { $_.Id -eq $PID })[0]
+      $me | Should Not BeNullOrEmpty
+      $me.ParentId | Should BeGreaterThan 0
+      $me.Path | Should Match 'powershell(_ise)?\.exe$'
+      [Math]::Abs(($me.Created - (Get-Process -Id $PID).StartTime).TotalSeconds) | Should BeLessThan 2
+    }
+  }
 }
 
 Describe 'Get-GameExes（起動できる exe）' {
@@ -265,4 +466,20 @@ Describe 'Get-LibraryDtos（画面に渡す形）' {
   It '印・メモ・覚えた exe' { $d[0].mark | Should Be 'playing'; $d[0].memo | Should Be 'めも'; $d[0].exe | Should Be 'Game.exe'; $d[1].mark | Should Be '' }
   It '表紙はローカルの /covers/' { $d[0].cover | Should Be '/covers/RJ01000001.jpg'; $d[1].cover | Should Be $null }
   It 'あるかないか' { $d[0].exists | Should Be $true; $d[1].exists | Should Be $false }
+  It '遊んだ記録がなければ 0・null・遊んでいない' {
+    $d[0].playSeconds | Should Be 0; $d[0].playCount | Should Be 0; $d[0].lastPlayed | Should Be $null; $d[0].playing | Should Be $false
+  }
+  It '遊んだ記録と、数えている途中の分（遊んでいる最中）' {
+    $n2 = @{ RJ01000001 = @{ mark = ''; memo = ''; exe = ''; playSeconds = 600; lastPlayed = '2026-12-01T22:00:00'; playCount = 2 }
+             ('path:' + (Join-Path $g 'なくなった').ToLowerInvariant()) = @{ mark = ''; memo = ''; exe = ''; playSeconds = 30; lastPlayed = '2026-11-01T08:00:00'; playCount = 1 } }
+    $sessions = @{}
+    Add-PlaySession $sessions 'RJ01000001' (Join-Path $g '作品A') 100 ([datetime]'2026-12-07T20:00:00') ([datetime]'2026-12-07T20:00:00')
+    $sessions['RJ01000001'].Pending = 90.7; $sessions['RJ01000001'].LastSeen = [datetime]'2026-12-07T20:01:30'
+    $e = @(Get-LibraryDtos $items $as $n2 $covers $sessions)
+    $e[0].playSeconds | Should Be 690
+    $e[0].playCount | Should Be 3
+    $e[0].lastPlayed | Should Be '2026-12-07T20:01:30'
+    $e[0].playing | Should Be $true
+    $e[1].playSeconds | Should Be 30; $e[1].playCount | Should Be 1; $e[1].lastPlayed | Should Be '2026-11-01T08:00:00'; $e[1].playing | Should Be $false
+  }
 }

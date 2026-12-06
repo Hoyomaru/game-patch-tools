@@ -238,6 +238,8 @@ textarea.input { resize: vertical; }
 .tag.lib-mark.playing { border-color: var(--accent); color: var(--accent-strong); }
 .tag.lib-mark.cleared { border-color: var(--ok); color: var(--ok); }
 .tag.lib-mark.dropped { color: var(--faint); }
+.tag.lib-playing { background: var(--accent-strong); color: var(--surface); font-weight: 600; }
+.lib-play { font-variant-numeric: tabular-nums; }
 .lib-editor { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .lib-editor .lib-memo-input { flex: 1; min-width: 220px; max-width: 520px; }
 .lib-chooser { margin-top: 0; }
