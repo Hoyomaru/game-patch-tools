@@ -39,6 +39,16 @@ function Resolve-WebFile([string]$WebRoot, [string]$UrlPath) {
   return $full
 }
 
+# URL のパス /covers/<RJ番号>.(jpg|png|webp) を表紙の置き場（$CoverDir）の中のファイルにする。形が違う・ないものは $null
+# （名前の形を決めてあるので、.. や index.json は通らない）
+function Resolve-CoverFile([string]$CoverDir, [string]$UrlPath) {
+  $m = [regex]::Match([string]$UrlPath, '^/covers/((?:RJ|VJ|BJ|RE)\d{6,8}\.(?:jpg|png|webp))$', 'IgnoreCase')
+  if (-not $m.Success -or -not $CoverDir) { return $null }
+  $full = Join-Path $CoverDir $m.Groups[1].Value
+  if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { return $null }
+  return $full
+}
+
 function Get-WebContentType([string]$Path) {
   switch ([IO.Path]::GetExtension($Path).ToLowerInvariant()) {
     '.html' { 'text/html; charset=utf-8' }
@@ -47,6 +57,8 @@ function Get-WebContentType([string]$Path) {
     '.json' { 'application/json; charset=utf-8' }
     '.svg'  { 'image/svg+xml' }
     '.png'  { 'image/png' }
+    '.jpg'  { 'image/jpeg' }
+    '.webp' { 'image/webp' }
     '.ico'  { 'image/x-icon' }
     default { 'application/octet-stream' }
   }

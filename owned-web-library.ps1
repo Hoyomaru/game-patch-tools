@@ -1,0 +1,144 @@
+﻿# owned-web-library.ps1 — 所持チェック（Web の画面）の道順のうち「ライブラリ」（持っている作品の一覧・起動・表紙・印とメモ）。
+# owned-web.ps1 から、owned-web-tools.ps1 のあとに読み込まれます（Get-OwnedSettings・Get-CandKey・$script:Check・$FakeDLsitePath を使います）。
+# 目録は owned-library.json、印とメモと起動する exe は owned-library-notes.json、表紙は covers\ に置きます。
+
+# ---------- 目録を集める（裏の処理） ----------
+
+$script:LibraryCollectBody = {
+  param($Job, $A)
+  $Job.Message = 'ゲームフォルダを調べています…'
+  $missing = @($A.GameDirs | Where-Object { -not (Test-Path -LiteralPath $_) })
+  $cands = if ($A.Cands) { $A.Cands } else { Get-GameCandidates $A.GameDirs $A.Depth }
+  if ($Job.CancelRequested) { throw 'cancelled' }
+  $Job.Message = '作品を見分けています…'
+  # ブックマークで「持っている」になった作品の番号（名前に番号のない作品に付ける）。読めなくても、名前の番号で作る
+  $owned = @()
+  try {
+    $links = Read-OwnedLinks $A.LinksPath
+    $owned = @(Get-OwnedWorks $A.Sources $A.Folder $A.BackupDir $cands $A.Threshold $links)
+  } catch { }
+  $items = @(Get-LibraryItems $cands $A.GameDirs $owned)
+  $Job.Message = '大きさとセーブを数えています…'
+  $Job.Total = $items.Count; $Job.Done = 0
+  for ($i = 0; $i -lt $items.Count; $i += 16) {
+    if ($Job.CancelRequested) { throw 'cancelled' }
+    $chunk = @($items[$i..([Math]::Min($i + 15, $items.Count - 1))])
+    Set-LibraryScans $chunk (Get-ItemScansMany @($chunk | ForEach-Object Path))
+    $Job.Done = [Math]::Min($i + 16, $items.Count)
+  }
+  @{ Items = $items; Missing = $missing }
+}
+
+Register-Route 'POST' '/api/library/collect' {
+  param($Req)
+  $s = Get-OwnedSettings
+  if (-not @($s.gameDirs).Count) { throw '設定で「ゲームフォルダ」を足してください。' }
+  $key = Get-CandKey $s
+  $id = Start-OwnedJob $JobHost 'library-collect' $script:LibraryCollectBody @{
+    GameDirs = @($s.gameDirs); Depth = $s.depth; Sources = @($s.sources); Folder = $s.bookmarkFolder; Threshold = $s.threshold
+    BackupDir = $BackupDir; LinksPath = $LinksPath
+    Cands = $(if ($script:Check.Cands -and $script:Check.CandKey -eq $key) { $script:Check.Cands } else { $null })
+  }
+  @{ id = $id }
+}
+
+$script:JobFinishers['library-collect'] = {
+  param($Result)
+  $items = @($Result.Items | Where-Object { $_ })
+  Save-LibraryCatalog $LibraryPath ([pscustomobject]@{ ScannedAt = (Get-Date).ToString('s'); MissingDirs = @($Result.Missing); Items = $items })
+  [ordered]@{ count = $items.Count; missingDirs = @($Result.Missing) }
+}
+
+# ---------- 一覧 ----------
+
+Register-Route 'GET' '/api/library' {
+  param($Req)
+  $cat = Read-LibraryCatalog $LibraryPath
+  $st = Read-WebState $StatePath
+  $as = $null
+  if ($st.ReceivedAt -and @($st.Head).Count) { try { $as = ConvertFrom-ASRows $st.Head $st.Rows } catch { $as = $null } }
+  [ordered]@{
+    scannedAt = $cat.ScannedAt; missingDirs = @($cat.MissingDirs); asReceivedAt = $st.ReceivedAt
+    marks = @($script:LibraryMarks.Keys | ForEach-Object { [ordered]@{ value = $_; label = $script:LibraryMarks[$_] } })
+    items = @(Get-LibraryDtos $cat.Items $as (Read-LibraryNotes $LibraryNotesPath) (Read-CoverIndex $CoverDir))
+  }
+}
+
+# 目録の中の作品（パスで探す。大文字小文字は問わない）。なければ $null
+function Find-LibraryItem([string]$Path) {
+  $p = ([string]$Path).TrimEnd('\')
+  @((Read-LibraryCatalog $LibraryPath).Items | Where-Object { $_.Path.TrimEnd('\') -eq $p })[0]
+}
+
+# ---------- 印とメモ ----------
+
+Register-Route 'PUT' '/api/library/note' {
+  param($Req)
+  $key = [string]$Req.Body.key
+  $known = @{}
+  foreach ($it in @((Read-LibraryCatalog $LibraryPath).Items)) { $known[(Get-LibraryKey $it.Code $it.Path)] = $true }
+  if (-not $key -or -not $known.ContainsKey($key)) { throw 'その作品はライブラリにありません。集め直してください。' }
+  $notes = Read-LibraryNotes $LibraryNotesPath
+  Set-LibraryNote $notes $key ([string]$Req.Body.mark) ([string]$Req.Body.memo)
+  Save-LibraryNotes $LibraryNotesPath $notes
+  @{ ok = $true }
+}
+
+# ---------- 起動 ----------
+# 起動するのは、作品の中でサーバーが見つけた exe だけ（画面から任意のパスは起動させない）。
+# 2 つ以上あって決まらなければ choose で一覧を返し、画面で選んだものを覚える
+
+Register-Route 'POST' '/api/library/launch' {
+  param($Req)
+  $path = [string]$Req.Body.path
+  if (-not (Test-PathUnderDirs $path @((Get-OwnedSettings).gameDirs))) { throw 'ゲームフォルダの中の作品だけ起動できます。' }
+  if (-not [IO.Directory]::Exists($path)) { throw 'フォルダの作品だけ起動できます（アーカイブは展開してから）。' }
+  $it = Find-LibraryItem $path
+  $key = Get-LibraryKey $(if ($it) { $it.Code } else { '' }) $path
+  $notes = Read-LibraryNotes $LibraryNotesPath
+  $saved = if ($notes.ContainsKey($key)) { [string]$notes[$key].exe } else { '' }
+  $chosen = [string]$Req.Body.exe
+  $t = Resolve-LaunchTarget $path $chosen $saved
+  if (-not $t.File) { return [ordered]@{ launched = $false; choose = @($t.Choose) } }
+  if ($FakeLaunch) { Add-Content -LiteralPath (Join-Path $DataDir 'fake-launch.txt') -Value $t.File -Encoding UTF8 }
+  else {
+    # Start-Process は [ ] をワイルドカードとして読むことがある（フォルダ名に [RJ…] が多い）ので、パスをそのまま渡す
+    $psi = New-Object Diagnostics.ProcessStartInfo $t.File
+    $psi.WorkingDirectory = $t.Dir
+    $psi.UseShellExecute = $true
+    [void][Diagnostics.Process]::Start($psi)
+  }
+  if ($chosen -and $t.Rel -ne $saved) { Set-LibraryExe $notes $key $t.Rel; Save-LibraryNotes $LibraryNotesPath $notes }
+  [ordered]@{ launched = $true; exe = $t.Rel }
+}
+
+# ---------- 表紙（裏の処理） ----------
+
+$script:LibraryCoversBody = {
+  param($Job, $A)
+  $Job.Message = 'DLsite から表紙を取っています…'
+  $ft = $null; $fb = $null; $gap = 800
+  if ($null -ne $A.FakeInfo) {
+    # テスト用：作品情報は fake-dlsite.json の info、画像は小さな JPEG の頭だけ
+    $info = [string]$A.FakeInfo
+    $ft = { param($u) $info }.GetNewClosure()
+    $fb = { param($u) @{ Bytes = [byte[]](0xFF, 0xD8, 0xFF, 0xE0, 0, 0); Type = 'image/jpeg' } }
+    $gap = 0
+  }
+  $r = Update-Covers $A.Codes $A.Dir $ft $fb $gap $Job
+  if ($Job.CancelRequested) { throw 'cancelled' }
+  [ordered]@{ got = $r.Got; missing = $r.Missing; failed = $r.Failed; error = $r.Error }
+}
+
+Register-Route 'POST' '/api/library/covers' {
+  param($Req)
+  $codes = @((Read-LibraryCatalog $LibraryPath).Items | Where-Object { $_.Code } | ForEach-Object { $_.Code } | Select-Object -Unique)
+  if (-not $codes.Count) { throw '表紙を取れる作品（RJ番号のわかる作品）がありません。先に「集め直す」を押してください。' }
+  $fakeInfo = $null
+  if ($FakeDLsite) {
+    $o = Get-Content -LiteralPath $FakeDLsitePath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $fakeInfo = if ($o.info) { ConvertTo-Json -InputObject $o.info -Depth 5 -Compress } else { '{}' }
+  }
+  $id = Start-OwnedJob $JobHost 'library-covers' $script:LibraryCoversBody @{ Codes = $codes; Dir = $CoverDir; FakeInfo = $fakeInfo }
+  @{ id = $id }
+}

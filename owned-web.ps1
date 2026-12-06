@@ -9,6 +9,7 @@ param(
   [switch]$SkipBrowserCheck,          # ブックマークを直接書き換える前のブラウザの起動確認を飛ばす（テスト用）
   [switch]$FakeDLsite,                # DLsite の検索と作品名を <DataDir>\fake-dlsite.json の答えにする（テスト用）
   [switch]$NoRecycle,                 # 重なった作品を消すとき、ごみ箱を使わない（テスト用）
+  [switch]$FakeLaunch,                # ライブラリの「起動」で、起動せずに <DataDir>\fake-launch.txt に書く（テスト用）
   [int]$QuitWaitSeconds = 1800        # 終わるとき、動いている処理が区切りまで進むのをこの秒数まで待つ
 )
 $ErrorActionPreference = 'Stop'
@@ -32,7 +33,7 @@ trap {
   exit 1
 }
 
-$CoreScripts = @('owned-core.ps1', 'owned-identify.ps1', 'owned-stores.ps1', 'owned-rename.ps1', 'owned-dedupe.ps1', 'owned-updates.ps1', 'owned-web-core.ps1') |
+$CoreScripts = @('owned-core.ps1', 'owned-identify.ps1', 'owned-stores.ps1', 'owned-rename.ps1', 'owned-dedupe.ps1', 'owned-library.ps1', 'owned-updates.ps1', 'owned-web-core.ps1') |
   ForEach-Object { Join-Path $PSScriptRoot $_ }
 foreach ($s in $CoreScripts) { . $s }
 . (Join-Path $PSScriptRoot 'owned-jobs.ps1')
@@ -45,6 +46,9 @@ $LinksPath    = Join-Path $DataDir 'owned-links.json'
 $RenameLogDir = Join-Path $DataDir 'rename-logs'
 $BackupDir    = Join-Path $DataDir 'bookmark-backups'
 $SaveBackupDir = Join-Path $DataDir 'save-backups'
+$LibraryPath  = Join-Path $DataDir 'owned-library.json'         # ライブラリの目録
+$LibraryNotesPath = Join-Path $DataDir 'owned-library-notes.json'  # ライブラリの印・メモ・起動する exe
+$CoverDir     = Join-Path $DataDir 'covers'                     # 表紙の画像（DLsite から取ったもの）と index.json
 
 # ---------- 画面を開く ----------
 
@@ -195,6 +199,8 @@ $RoutesScript = Join-Path $PSScriptRoot 'owned-web-routes.ps1'
 if (Test-Path -LiteralPath $RoutesScript) { . $RoutesScript }
 $ToolsScript = Join-Path $PSScriptRoot 'owned-web-tools.ps1'
 if (Test-Path -LiteralPath $ToolsScript) { . $ToolsScript }
+$LibraryScript = Join-Path $PSScriptRoot 'owned-web-library.ps1'
+if (Test-Path -LiteralPath $LibraryScript) { . $LibraryScript }
 
 # ---------- 1 つの要求 ----------
 
@@ -231,6 +237,9 @@ function Invoke-Request($Ctx) {
   }
 
   if (-not $path.StartsWith('/api/')) {
+    # 表紙の画像（covers\RJ番号.jpg など）。名前の形が合うものだけ
+    $cover = Resolve-CoverFile $CoverDir $path
+    if ($cover) { Send-Response $Ctx 200 ([IO.File]::ReadAllBytes($cover)) (Get-WebContentType $cover); return }
     $file = Resolve-WebFile $WebRoot $path
     if (-not $file) { Send-Response $Ctx 404 ([Text.Encoding]::UTF8.GetBytes('見つかりません')) 'text/plain; charset=utf-8'; return }
     Send-Response $Ctx 200 ([IO.File]::ReadAllBytes($file)) (Get-WebContentType $file) -NoCache
