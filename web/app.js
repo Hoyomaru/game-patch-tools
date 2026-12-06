@@ -126,6 +126,8 @@ const JOB_TITLES = {
   'dedupe-collect': '重なった作品を探しています…',
   'dedupe-delete': '消しています…',
   'bulk-preview': '下見しています…',
+  'library-collect': '作品を集めています…',
+  'library-covers': 'DLsite から表紙を取っています…',
 };
 
 const progress = {
@@ -275,6 +277,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => appl
 // ---------- 画面の切り替え ----------
 
 const pages = {
+  library: () => import('./pages/library.js').then(m => m.mountLibrary),
   updates: () => import('./pages/updates.js').then(m => m.mountUpdates),
   check: () => import('./pages/check.js').then(m => m.mountCheck),
   rename: () => import('./pages/rename.js').then(m => m.mountRename),
@@ -282,7 +285,7 @@ const pages = {
   bookmarks: () => import('./pages/bookmarks.js').then(m => m.mountBookmarks),
   settings: () => import('./pages/settings.js').then(m => m.mountSettings),
 };
-const TITLES = { updates: '更新', check: '照らし合わせ', rename: 'フォルダ名', dedupe: '重なった作品', bookmarks: 'ブックマーク', settings: '設定' };
+const TITLES = { library: 'ライブラリ', updates: '更新', check: '照らし合わせ', rename: 'フォルダ名', dedupe: '重なった作品', bookmarks: 'ブックマーク', settings: '設定' };
 
 let routeSeq = 0;
 let active = null;   // { ctx, unmount }

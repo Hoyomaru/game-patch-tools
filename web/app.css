@@ -202,3 +202,53 @@ label.check { display: flex; gap: 6px; align-items: center; }
 textarea.input { resize: vertical; }
 .table.rename td:nth-child(4) { min-width: 220px; }
 .table.rename th, .table.dedupe th { white-space: nowrap; }
+
+/* ライブラリの画面 */
+.lib-tools { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+.lib-tools .input.search { width: 260px; }
+.lib-view { display: inline-flex; gap: 4px; }
+.lib-count { font-size: 13px; margin-left: auto; }
+.lib-cover { display: block; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; object-fit: cover; }
+.lib-cover.none { display: grid; place-items: center; color: var(--faint); font-weight: 600; background: linear-gradient(135deg, var(--surface-2), var(--accent-soft)); }
+.lib-cover.thumb { width: 64px; height: 48px; font-size: 18px; }
+.lib-cover.large { width: 100%; aspect-ratio: 4 / 3; height: auto; border-radius: var(--radius) var(--radius) 0 0; border: 0; border-bottom: 1px solid var(--line); font-size: 40px; }
+.lib-title { font-weight: 600; word-break: break-word; }
+.lib-sub { font-size: 12px; font-variant-numeric: tabular-nums; word-break: break-all; }
+.lib-links { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; margin-top: 2px; }
+.lib-badges { display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start; }
+.table.library td { font-size: 13px; vertical-align: top; }
+.table.library td.cover-cell { width: 76px; padding-right: 0; }
+.table.library td.work { min-width: 220px; }
+.table.library td.lib-badges { display: table-cell; min-width: 120px; }
+.table.library td.lib-badges .tag { margin: 0 4px 4px 0; }
+.table.library td.lib-facts { white-space: nowrap; }
+.table.library .lib-memo { color: var(--muted); font-size: 12px; word-break: break-word; margin-top: 2px; }
+.table.library td.actions { width: 1%; }
+.lib-actions { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.table.library .lib-actions .btn + .btn { margin-left: 0; }
+.lib-actions .btn { justify-content: center; }
+.table.library tr.detail > td { background: var(--surface-2); padding: 12px 16px; }
+.tag.lib-as.new { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.tag.lib-as.latest { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); }
+.tag.lib-as.none, .tag.lib-as.unchecked, .tag.lib-plain { background: var(--line); color: var(--muted); }
+.tag.lib-as.error, .tag.lib-missing { background: var(--warn-soft); color: var(--warn); }
+.tag.lib-missing { border-radius: 6px; }
+.tag.lib-patch { background: var(--ok-soft); color: var(--ok); font-weight: 600; }
+.tag.lib-mark { border: 1px solid var(--line-strong); color: var(--text); }
+.tag.lib-mark.playing { border-color: var(--accent); color: var(--accent-strong); }
+.tag.lib-mark.cleared { border-color: var(--ok); color: var(--ok); }
+.tag.lib-mark.dropped { color: var(--faint); }
+.lib-editor { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.lib-editor .lib-memo-input { flex: 1; min-width: 220px; max-width: 520px; }
+.lib-chooser { margin-top: 0; }
+.lib-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
+.lib-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); display: flex; flex-direction: column; min-width: 0; }
+.lib-card.gone { opacity: .7; }
+.lib-card-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.lib-card h3.lib-title { font-size: 14px; margin: 0; line-height: 1.4; }
+.lib-card .lib-facts { font-size: 12px; }
+.lib-card .lib-memo { font-size: 12px; color: var(--muted); margin: 0; word-break: break-word; }
+.lib-card .buttons { margin-top: auto; padding-top: 4px; }
+.lib-card .lib-editor, .lib-card .lib-chooser { padding: 8px; border-radius: var(--radius); background: var(--surface-2); }
+.lib-card .lib-editor .lib-memo-input { min-width: 0; width: 100%; }
+@media (max-width: 480px) { .lib-cards { grid-template-columns: 1fr; } .lib-tools .input.search { width: 100%; } .lib-count { margin-left: 0; } }
