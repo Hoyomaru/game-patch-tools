@@ -101,7 +101,13 @@ Register-Route 'POST' '/api/library/launch' {
   $t = Resolve-LaunchTarget $path $chosen $saved
   if (-not $t.File) { return [ordered]@{ launched = $false; choose = @($t.Choose) } }
   if ($FakeLaunch) { Add-Content -LiteralPath (Join-Path $DataDir 'fake-launch.txt') -Value $t.File -Encoding UTF8 }
-  else { Start-Process -FilePath $t.File -WorkingDirectory $t.Dir }
+  else {
+    # Start-Process は [ ] をワイルドカードとして読むことがある（フォルダ名に [RJ…] が多い）ので、パスをそのまま渡す
+    $psi = New-Object Diagnostics.ProcessStartInfo $t.File
+    $psi.WorkingDirectory = $t.Dir
+    $psi.UseShellExecute = $true
+    [void][Diagnostics.Process]::Start($psi)
+  }
   if ($chosen -and $t.Rel -ne $saved) { Set-LibraryExe $notes $key $t.Rel; Save-LibraryNotes $LibraryNotesPath $notes }
   [ordered]@{ launched = $true; exe = $t.Rel }
 }
