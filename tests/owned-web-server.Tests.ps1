@@ -959,3 +959,99 @@ Describe 'サーバー：起動できないとき' {
     Get-Content -LiteralPath $log -Raw -Encoding UTF8 | Should Match 'port'
   }
 }
+
+Describe 'ライブラリの API' {
+  $data = Join-Path $TestDrive 'lib'
+  $games = Join-Path $TestDrive 'ゲーム-lib'
+  $house = Join-Path $games '[RJ01000060] 架空の館 v1.0'
+  $garden = Join-Path $games '番号のない庭'
+  $zip = Join-Path $games '[RJ01000061] 包みの話.zip'
+  New-Item -ItemType Directory -Force (Join-Path $house 'www\save'), $garden | Out-Null
+  Set-Content -LiteralPath (Join-Path $house 'Game.exe') 'x'
+  Set-Content -LiteralPath (Join-Path $house 'unins000.exe') 'x'
+  [IO.File]::WriteAllText((Join-Path $house 'www\save\file1.rpgsave'), 'save-1')
+  Set-Content -LiteralPath (Join-Path $garden 'Game.exe') 'x'
+  Set-Content -LiteralPath (Join-Path $garden 'Config.exe') 'x'
+  Set-Content -LiteralPath $zip 'zip'
+  New-UpdatesData $data @($games)
+  $fake = [ordered]@{
+    search = [ordered]@{}; titles = [ordered]@{}
+    info = [ordered]@{ RJ01000060 = [ordered]@{ work_name = '架空の館（DLsite）'; work_image = '//img.dlsite.jp/x/RJ01000060_img_main.jpg' } }
+  }
+  [IO.File]::WriteAllText((Join-Path $data 'fake-dlsite.json'), (ConvertTo-Json -InputObject $fake -Depth 5), (New-Object Text.UTF8Encoding $false))
+  $srv = Start-TestServer $data 18781 -ExtraArgs @('-FakeDLsite', '-FakeLaunch')
+  function Get-LibRow([string]$name) { @((Invoke-Api $srv 'GET' '/api/library').items | Where-Object { $_.name -eq $name })[0] }
+
+  It '集める前は空' {
+    $r = Invoke-Api $srv 'GET' '/api/library'
+    $r.scannedAt | Should BeNullOrEmpty
+    @($r.items).Count | Should Be 0
+    @($r.marks).Count | Should Be 4
+  }
+  It '集め直すと、番号のない作品・アーカイブも入り、目録が保存される' {
+    $j = Invoke-JobWait $srv '/api/library/collect'
+    $j.state | Should Be 'done'
+    $j.result.count | Should Be 3
+    $r = Invoke-Api $srv 'GET' '/api/library'
+    $r.scannedAt | Should Match '^\d{4}-'
+    @($r.items).Count | Should Be 3
+    Test-Path -LiteralPath (Join-Path $data 'owned-library.json') | Should Be $true
+  }
+  It '版・大きさ・セーブ・あるかないか' {
+    $h = Get-LibRow '[RJ01000060] 架空の館 v1.0'
+    $h.code | Should Be 'RJ01000060'
+    $h.version | Should Be '1.0'
+    $h.size | Should BeGreaterThan 0
+    $h.saves.count | Should Be 1
+    $h.exists | Should Be $true
+    (Get-LibRow '[RJ01000061] 包みの話').isArchive | Should Be $true
+  }
+  It 'AS の結果を付ける' {
+    [void](Invoke-Api $srv 'POST' '/api/as-results' @{ head = $script:Head; rows = @(Row 'RJ01000060' '1.1' '1.0' '新しい版あり'); done = $true })
+    $h = Get-LibRow '[RJ01000060] 架空の館 v1.0'
+    $h.as.cmp | Should Be '新しい版あり'
+    $h.as.latest | Should Be '1.1'
+  }
+  It '印とメモを付けられ、知らない印は断る' {
+    [void](Invoke-Api $srv 'PUT' '/api/library/note' @{ key = 'RJ01000060'; mark = 'playing'; memo = '2 章' })
+    $h = Get-LibRow '[RJ01000060] 架空の館 v1.0'
+    $h.mark | Should Be 'playing'
+    $h.memo | Should Be '2 章'
+    (Send-Http $srv 'PUT' '/api/library/note' @{ key = 'RJ01000060'; mark = 'nope'; memo = '' }).Status | Should Be 400
+    Test-Path -LiteralPath (Join-Path $data 'owned-library-notes.json') | Should Be $true
+  }
+  It 'exe が 1 つなら起動する（アンインストーラーは数えない）' {
+    $r = Invoke-Api $srv 'POST' '/api/library/launch' @{ path = $house }
+    $r.launched | Should Be $true
+    Get-Content -LiteralPath (Join-Path $data 'fake-launch.txt') -Raw -Encoding UTF8 | Should Match ([regex]::Escape((Join-Path $house 'Game.exe')))
+  }
+  It '2 つ以上なら選ばせ、選んだら起動して覚える' {
+    $r = Invoke-Api $srv 'POST' '/api/library/launch' @{ path = $garden }
+    $r.launched | Should Be $false
+    @($r.choose) -join '|' | Should Be 'Config.exe|Game.exe'
+    (Invoke-Api $srv 'POST' '/api/library/launch' @{ path = $garden; exe = 'Game.exe' }).launched | Should Be $true
+    (Get-LibRow '番号のない庭').exe | Should Be 'Game.exe'
+    (Invoke-Api $srv 'POST' '/api/library/launch' @{ path = $garden }).launched | Should Be $true
+  }
+  It 'ゲームフォルダの外・アーカイブ・一覧にない exe は断る' {
+    (Send-Http $srv 'POST' '/api/library/launch' @{ path = 'C:\Windows' }).Status | Should Be 400
+    (Send-Http $srv 'POST' '/api/library/launch' @{ path = $zip }).Status | Should Be 400
+    (Send-Http $srv 'POST' '/api/library/launch' @{ path = $house; exe = 'unins000.exe' }).Status | Should Be 400
+  }
+  It '表紙を取ると、作品名と画像が付き、見つからない作品は覚える' {
+    $j = Invoke-JobWait $srv '/api/library/covers'
+    $j.state | Should Be 'done'
+    $j.result.got | Should Be 1
+    $j.result.missing | Should Be 1
+    $h = Get-LibRow '[RJ01000060] 架空の館 v1.0'
+    $h.title | Should Be '架空の館（DLsite）'
+    $h.cover | Should Be '/covers/RJ01000060.jpg'
+    (Get-LibRow '[RJ01000061] 包みの話').cover | Should BeNullOrEmpty
+  }
+  It '表紙の画像は合言葉なしの GET で出し、ほかの名前は 404' {
+    (Send-Http $srv 'GET' '/covers/RJ01000060.jpg' -NoToken -Origin '').Status | Should Be 200
+    (Send-Http $srv 'GET' '/covers/RJ01000061.jpg' -NoToken -Origin '').Status | Should Be 404
+    (Send-Http $srv 'GET' '/covers/index.json' -NoToken -Origin '').Status | Should Be 404
+  }
+  Stop-TestServer $srv
+}

@@ -69,7 +69,27 @@ Describe 'Resolve-WebFile' {
   It 'フォルダは $null' { Resolve-WebFile $web '/lib' | Should Be $null }
 }
 
+Describe 'Resolve-CoverFile（表紙の画像）' {
+  $covers = Join-Path $TestDrive 'covers'
+  New-Item -ItemType Directory -Force $covers | Out-Null
+  Set-Content (Join-Path $covers 'RJ01000001.jpg') 'x'
+  Set-Content (Join-Path $covers 'index.json') '{}'
+  Set-Content (Join-Path $TestDrive 'RJ01000002.jpg') 'x'
+  It 'RJ番号.jpg はそのファイル' { Resolve-CoverFile $covers '/covers/RJ01000001.jpg' | Should Be (Join-Path $covers 'RJ01000001.jpg') }
+  It 'ないものは $null' { Resolve-CoverFile $covers '/covers/RJ01000009.jpg' | Should Be $null }
+  It '番号の形でない名前は $null（index.json も出さない）' { Resolve-CoverFile $covers '/covers/index.json' | Should Be $null }
+  It '外に出られない' {
+    Resolve-CoverFile $covers '/covers/../RJ01000002.jpg' | Should Be $null
+    Resolve-CoverFile $covers '/covers/%2e%2e%5cRJ01000002.jpg' | Should Be $null
+  }
+  It '/covers/ 以外は $null' { Resolve-CoverFile $covers '/RJ01000001.jpg' | Should Be $null }
+}
+
 Describe 'Get-WebContentType' {
+  It '画像（表紙）' {
+    Get-WebContentType 'a.jpg' | Should Be 'image/jpeg'
+    Get-WebContentType 'a.webp' | Should Be 'image/webp'
+  }
   It '拡張子ごと' {
     Get-WebContentType 'a.html' | Should Be 'text/html; charset=utf-8'
     Get-WebContentType 'a.js' | Should Be 'text/javascript; charset=utf-8'
