@@ -680,6 +680,44 @@ Describe '重なった作品の API' {
   Stop-TestServer $srv
 }
 
+Describe '重なった作品の API（セーブを守る）' {
+  $data = Join-Path $TestDrive 'dd-save'
+  $games = Join-Path $TestDrive 'ゲーム-save'
+  $old = Join-Path $games '架空の冒険3 v1.00 [RJ01000050]'; $new = Join-Path $games '架空の冒険3 v1.10 [RJ01000050]'
+  foreach ($d in $old, $new) { New-Item -ItemType Directory -Force (Join-Path $d 'www') | Out-Null; Set-Content -LiteralPath (Join-Path $d 'Game.exe') 'x' }
+  New-Item -ItemType Directory -Force (Join-Path $old 'www\save') | Out-Null
+  [IO.File]::WriteAllText((Join-Path $old 'www\save\file1.rpgsave'), 'old-save')
+  New-UpdatesData $data @($games)
+  $srv = Start-TestServer $data 18764 -ExtraArgs @('-NoRecycle')
+
+  It '探すと、セーブのあるものに数が付く（ないものは null）' {
+    [void](Invoke-JobWait $srv '/api/dedupe/collect')
+    $g = (Invoke-Api $srv 'GET' '/api/dedupe').groups[0]
+    $o = @($g.items | Where-Object { $_.path -eq $old })[0]
+    $o.saves.count | Should Be 1
+    $o.saves.bytes | Should Be 8
+    $o.saves.tooBig | Should Be $false
+    $o.saves.latest | Should Match '^\d{4}-\d{2}-\d{2}T'
+    (@($g.items | Where-Object { $_.path -eq $new })[0]).saves | Should BeNullOrEmpty
+  }
+  It '退避先の外のフォルダは開かない' {
+    (Send-Http $srv 'POST' '/api/save-backups/open-folder' @{ dir = 'C:\Windows' }).Status | Should Be 400
+  }
+  It '消すと、退避してから残すほうへ写し、結果に数と退避先が出る' {
+    $d = Invoke-Api $srv 'GET' '/api/dedupe'
+    $oid = (@($d.groups[0].items | Where-Object { $_.path -eq $old })[0]).id
+    $j = Invoke-JobWait $srv '/api/dedupe/delete' @{ deletes = @($oid); hard = 'yes'; gen = $d.gen; saves = 'copy' }
+    $j.state | Should Be 'done'
+    $j.result.done | Should Be 1
+    $j.result.savesBackedUp | Should Be 1
+    $j.result.savesCopied | Should Be 1
+    $j.result.saveBackupDir | Should Match ([regex]::Escape((Join-Path $data 'save-backups')))
+    Get-Content -LiteralPath (Join-Path $new 'www\save\file1.rpgsave') -Raw | Should Be 'old-save'
+    @(Get-ChildItem -LiteralPath (Join-Path $data 'save-backups') -Recurse -Filter 'file1.rpgsave').Count | Should Be 1
+  }
+  Stop-TestServer $srv
+}
+
 Describe '裏の処理の後始末（画面が様子を聞かなくても）' {
   $data = Join-Path $TestDrive 'fin'
   $games = Join-Path $TestDrive 'ゲーム-fin'

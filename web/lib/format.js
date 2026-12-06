@@ -102,6 +102,33 @@ export function sizeText(n) {
   return `${Math.ceil(v / KB)} KB`;
 }
 
+// 「セーブ」の欄：「3 件・11/30」（今年でなければ「2025/2/1」）。上限を超えるものは消さないことを書く。なければ空
+export function saveText(saves, now = new Date()) {
+  if (!saves) return '';
+  if (saves.tooBig) return '多すぎます（消しません）';
+  const d = new Date(saves.latest);
+  if (Number.isNaN(d.getTime())) return `${saves.count} 件`;
+  const day = d.getFullYear() === now.getFullYear() ? `${d.getMonth() + 1}/${d.getDate()}` : `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+  return `${saves.count} 件・${day}`;
+}
+
+// 消すもの（marked）のうち、セーブのあるもの・上限を超えて消さないものの数
+export function saveSummary(items, marked) {
+  const sel = items.filter(it => marked.has(it.id) && it.saves);
+  return { withSaves: sel.filter(it => !it.saves.tooBig).length, tooBig: sel.filter(it => it.saves.tooBig).length };
+}
+
+// 消したあとの、セーブについての知らせの行（何もなければ空の並び）
+export function saveResultLines(r) {
+  const lines = [];
+  if (r.savesBackedUp) {
+    const where = String(r.saveBackupDir || '').split(/[\\/]/).slice(-2).join('\\');
+    lines.push(`セーブ：${r.savesBackedUp} 件のフォルダから退避しました（${where}）。` + (r.savesCopied ? `${r.savesCopied} 個のファイルを残すほうへ写しました。` : ''));
+  }
+  for (const n of r.saveNotes || []) lines.push(`・${n}`);
+  return lines;
+}
+
 // その品に「消す」を付けてよいか（組の中で 1 つは残す）。もう付いているものは外せる
 export function canMarkDelete(group, marked, id) {
   if (marked.has(id)) return true;

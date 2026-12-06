@@ -195,6 +195,8 @@ select.input { padding-right: 28px; }
 .table.rename .path, .table.dedupe .path { word-break: break-all; }
 .table.rename select.input { max-width: 260px; font-size: 13px; padding: 4px 8px; }
 .table.dedupe tr.marked > td { background: var(--error-soft); }
+.table.dedupe td.saves { white-space: nowrap; }
+.table.dedupe td.save-warn { color: var(--warn); font-weight: 600; }
 .card.group h2 { margin-bottom: 8px; }
 label.check { display: flex; gap: 6px; align-items: center; }
 textarea.input { resize: vertical; }

@@ -44,6 +44,7 @@ $StatePath    = Join-Path $DataDir 'as-results.json'
 $LinksPath    = Join-Path $DataDir 'owned-links.json'
 $RenameLogDir = Join-Path $DataDir 'rename-logs'
 $BackupDir    = Join-Path $DataDir 'bookmark-backups'
+$SaveBackupDir = Join-Path $DataDir 'save-backups'
 
 # ---------- 画面を開く ----------
 

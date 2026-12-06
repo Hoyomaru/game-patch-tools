@@ -7,6 +7,8 @@ owned-links.json
 owned-report.html
 bookmark-backups/
 rename-logs/
+# 重なった作品を消す前に退避したセーブ
+save-backups/
 # ブックマークの写し（Windows の git は大文字・小文字を区別しないので、画面の bookmarks.js は外す）
 Bookmarks*
 !web/pages/bookmarks.js

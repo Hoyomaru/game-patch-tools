@@ -187,3 +187,39 @@ test('ブックマークの書き換えの結果を一言に（Edge の手順の
   assert.match(f.bookmarkResultLine({ kind: 'browserRunning', file, browsers: ['chrome'] }, '消しました'), /chrome）が起動中/);
   assert.equal(f.bookmarkResultLine({ kind: 'edge', file }, '消しました'), null);
 });
+
+test('重なった作品：セーブの欄の文字', async () => {
+  const f = await load();
+  const now = new Date(2026, 11, 6);
+  assert.equal(f.saveText(null, now), '');
+  assert.equal(f.saveText({ count: 3, latest: '2026-11-30T21:15:00', tooBig: false }, now), '3 件・11/30');
+  assert.equal(f.saveText({ count: 1, latest: '2025-02-01T09:00:00', tooBig: false }, now), '1 件・2025/2/1');
+  assert.equal(f.saveText({ count: 1, latest: 'こわれた', tooBig: false }, now), '1 件');
+  assert.equal(f.saveText({ count: 9, latest: '2026-11-30T21:15:00', tooBig: true }, now), '多すぎます（消しません）');
+});
+
+test('重なった作品：消すものの中のセーブ', async () => {
+  const f = await load();
+  const items = [
+    { id: 'a', saves: { count: 2, tooBig: false } },
+    { id: 'b', saves: null },
+    { id: 'c', saves: { count: 9, tooBig: true } },
+    { id: 'd', saves: { count: 1, tooBig: false } },
+  ];
+  assert.deepEqual(f.saveSummary(items, new Set(['a', 'b', 'c'])), { withSaves: 1, tooBig: 1 });
+  assert.deepEqual(f.saveSummary(items, new Set(['b'])), { withSaves: 0, tooBig: 0 });
+});
+
+test('重なった作品：消したあとのセーブの知らせ', async () => {
+  const f = await load();
+  assert.deepEqual(f.saveResultLines({ savesBackedUp: 0, savesCopied: 0, saveNotes: [] }), []);
+  assert.deepEqual(f.saveResultLines({ savesBackedUp: 2, savesCopied: 5, saveBackupDir: 'C:\\t\\save-backups\\20261206-101010-000', saveNotes: ['「RJ01000001」は残すほうにもセーブがあるので…'] }), [
+    'セーブ：2 件のフォルダから退避しました（save-backups\\20261206-101010-000）。5 個のファイルを残すほうへ写しました。',
+    '・「RJ01000001」は残すほうにもセーブがあるので…',
+  ]);
+  assert.deepEqual(f.saveResultLines({ savesBackedUp: 1, savesCopied: 0, saveBackupDir: 'D:\\x\\save-backups\\1', saveNotes: [] }), [
+    'セーブ：1 件のフォルダから退避しました（save-backups\\1）。',
+  ]);
+  // 退避しなくても（上限超えで消さなかった・写せなかったなど）、知らせは出す
+  assert.deepEqual(f.saveResultLines({ savesBackedUp: 0, savesCopied: 0, saveNotes: ['あ'] }), ['・あ']);
+});
