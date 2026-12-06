@@ -274,9 +274,8 @@ $script:DedupeCollectBody = {
   foreach ($g in $groups) { Set-DefaultKeep $g }
   $all = @($groups | ForEach-Object { $_.Items })
   if ($all.Count) {
-    $Job.Message = "大きさを数えています…（$($all.Count) 件）"
-    $sizes = Get-ItemSizesMany @($all | ForEach-Object Path)
-    foreach ($it in $all) { $it.Size = [long]$sizes[$it.Path] }
+    $Job.Message = "大きさとセーブを数えています…（$($all.Count) 件）"
+    Set-DedupeScans $groups
   }
   @{ Groups = $groups }
 }
@@ -315,6 +314,7 @@ Register-Route 'GET' '/api/dedupe' {
         [ordered]@{
           id = "$g-$i"; name = $it.Name; path = $it.Path; version = [string]$it.Version; size = [long]$it.Size
           canRecycle = [bool]$it.CanRecycle; delete = [bool]$it.Delete; isArchive = [bool]$it.IsArchive
+          saves = $(if ($it.Saves) { [ordered]@{ count = [int]$it.Saves.Count; bytes = [long]$it.Saves.Bytes; latest = $it.Saves.Latest.ToString('s'); tooBig = [bool]$it.Saves.TooBig } } else { $null })
           how = $(if ($grp.How -eq 'code' -and $it.Code) { '番号が一致' } else { '作品名が一致' })
         }
       })
@@ -330,6 +330,8 @@ Register-Route 'POST' '/api/dedupe/delete' {
   $ids = @($Req.Body.deletes | ForEach-Object { [string]$_ })
   if (-not $ids.Count) { throw '消すものにチェックを入れてください。' }
   $hardOk = [string]$Req.Body.hard -eq 'yes'
+  # セーブ：'copy'（退避して、残すほうへ写す。省略したとき）か 'backup'（退避だけ）。どちらでも退避はする
+  $saveMode = if ([string]$Req.Body.saves -eq 'backup') { 'backup' } else { 'copy' }
   $touched = New-Object System.Collections.Generic.List[object]
   for ($g = 0; $g -lt @($script:Dedupe.Groups).Count; $g++) {
     $grp = $script:Dedupe.Groups[$g]
@@ -345,8 +347,8 @@ Register-Route 'POST' '/api/dedupe/delete' {
     $Job.Message = '消しています…'
     $remover = if ($A.NoRecycle) { { param([string]$Path, [bool]$IsArchive, [bool]$Recycle) Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop } } else { $null }
     $links = Read-OwnedLinks $A.LinksPath
-    Invoke-DedupeDelete $A.Groups $A.LogDir $links $A.LinksPath $remover
-  } @{ Groups = $touched.ToArray(); LogDir = $RenameLogDir; LinksPath = $LinksPath; NoRecycle = [bool]$NoRecycle }
+    Invoke-DedupeDelete $A.Groups $A.LogDir $links $A.LinksPath $remover $A.SaveMode $A.SaveBackupDir
+  } @{ Groups = $touched.ToArray(); LogDir = $RenameLogDir; LinksPath = $LinksPath; NoRecycle = [bool]$NoRecycle; SaveMode = $saveMode; SaveBackupDir = $SaveBackupDir }
   @{ id = $id }
 }
 
@@ -363,7 +365,24 @@ $script:JobFinishers['dedupe-delete'] = {
   [ordered]@{
     done = [int]$Result.Done; freed = [long]$Result.Freed; log = [string]$Result.Log
     failed = @(@($Result.Failed) | ForEach-Object { [ordered]@{ name = [string]$_.Name; reason = [string]$_.Reason } })
+    savesBackedUp = [int]$Result.SavesBackedUp; savesCopied = [int]$Result.SavesCopied
+    saveBackupDir = [string]$Result.SaveBackupDir; saveNotes = @(@($Result.SaveNotes) | ForEach-Object { [string]$_ })
   }
+}
+
+# 退避したセーブのフォルダを開く。dir（今回の退避先）を渡すとそこを、なければ save-backups を開く
+Register-Route 'POST' '/api/save-backups/open-folder' {
+  param($Req)
+  $dir = [string]$Req.Body.dir
+  if ($dir) {
+    if (-not (Test-PathUnderDirs $dir @($SaveBackupDir))) { throw 'セーブの退避先の中だけ開けます。' }
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { throw "見つかりません: $dir" }
+  } else {
+    New-Item -ItemType Directory -Force $SaveBackupDir | Out-Null
+    $dir = $SaveBackupDir
+  }
+  Start-Process explorer.exe "`"$dir`""
+  @{ ok = $true }
 }
 
 # ---------- ブックマークを書き換える（まとめて追加・まとめる・バックアップから戻す） ----------
