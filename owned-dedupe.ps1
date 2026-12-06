@@ -66,6 +66,7 @@ function New-DedupeItem([string]$Path, [bool]$IsArchive) {
     Path = $Path; Name = $name; IsArchive = $IsArchive
     Code = (Get-WorkCode $name); NameKey = (Get-WorkNameKey $name); Version = (Get-FolderVersion $name)
     Modified = $mod; Size = [long]-1; CanRecycle = (Test-RecycleAvailable $Path); Keep = $false; Delete = $false
+    Saves = $null
   }
 }
 
@@ -229,6 +230,158 @@ public static class OwnedSize {
 '@
 }
 
+# ---------- 4a. セーブ ----------
+# 大きさを数えるついでに、セーブらしいファイルを集める（ディスクを 2 回たどらない。NAS だと遅いため）。
+# セーブとみなすもの：
+#   ・名前が save・saves・savedata・save_data・savefile・savefiles・save data のフォルダの中のファイル全部
+#     （ツクール MV の www\save、MZ・ウディタの save / Save、ティラノなどの savedata、Ren'Py の game\saves）
+#   ・どこにあっても *.rpgsave・*.rmmzsave・*.sav、ツクールの古い形の Save数字.rvdata2 / .rvdata / .rxdata、Save数字.lsd
+# つなぎ（ジャンクションなど）の先は見ない。アーカイブは大きさだけ
+if (-not ('OwnedScan' -as [type])) {
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.RegularExpressions;
+public class OwnedSaveFile { public string Rel; public long Length; public DateTime Modified; }
+public class OwnedScanResult {
+  public long Size;
+  public List<OwnedSaveFile> Saves = new List<OwnedSaveFile>();
+  public long SaveBytes;
+  public bool TooMany;
+}
+public static class OwnedScan {
+  public const int MaxSaveFiles = 20000;
+  static readonly Regex DirRe = new Regex(@"^(save|saves|savedata|save_data|savefile|savefiles|save data)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+  static readonly Regex FileRe = new Regex(@"(\.(rpgsave|rmmzsave|sav)$)|(^save\d*\.(rvdata2|rvdata|rxdata)$)|(^save\d+\.lsd$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+  public static bool IsSaveDirName(string name) { return DirRe.IsMatch(name); }
+  public static OwnedScanResult Of(string path) {
+    var r = new OwnedScanResult();
+    try { if (File.Exists(path)) { r.Size = new FileInfo(path).Length; return r; } } catch { return r; }
+    if (!Directory.Exists(path)) return r;
+    // (場所, 中の相対パス, セーブのフォルダの中か)
+    var stack = new Stack<Tuple<string, string, bool>>();
+    stack.Push(Tuple.Create(path, "", false));
+    while (stack.Count > 0) {
+      var cur = stack.Pop();
+      var d = new DirectoryInfo(cur.Item1);
+      try {
+        foreach (var f in d.EnumerateFiles()) {
+          long len = 0;
+          try { len = f.Length; } catch { }
+          r.Size += len;
+          if (!cur.Item3 && !FileRe.IsMatch(f.Name)) continue;
+          if (r.Saves.Count >= MaxSaveFiles) { r.TooMany = true; continue; }
+          var m = DateTime.MinValue;
+          try { m = f.LastWriteTime; } catch { }
+          r.Saves.Add(new OwnedSaveFile { Rel = cur.Item2.Length == 0 ? f.Name : cur.Item2 + "\\" + f.Name, Length = len, Modified = m });
+          r.SaveBytes += len;
+        }
+        foreach (var s in d.EnumerateDirectories()) {
+          if ((s.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+          stack.Push(Tuple.Create(s.FullName, cur.Item2.Length == 0 ? s.Name : cur.Item2 + "\\" + s.Name, cur.Item3 || DirRe.IsMatch(s.Name)));
+        }
+      } catch { }
+    }
+    return r;
+  }
+  public static OwnedScanResult[] Many(string[] paths, int parallel) {
+    var result = new OwnedScanResult[paths.Length];
+    var opt = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, parallel) };
+    System.Threading.Tasks.Parallel.For(0, paths.Length, opt, i => { result[i] = Of(paths[i]); });
+    return result;
+  }
+}
+'@
+}
+
+# 1 つの作品で、これを超えるセーブは自動で扱わない（セーブ以外が混ざっている恐れがあるため）。消さずに知らせる
+$script:SaveMaxBytes = 1GB
+
+# OwnedScanResult → セーブの情報（Files：作品のフォルダからの相対パス / Count / Bytes / Latest / TooBig）。セーブがなければ $null
+function ConvertTo-SaveInfo($Scan) {
+  if (-not $Scan -or $Scan.Saves.Count -eq 0) { return $null }
+  $latest = [datetime]::MinValue
+  foreach ($f in $Scan.Saves) { if ($f.Modified -gt $latest) { $latest = $f.Modified } }
+  [pscustomobject]@{
+    Files = @($Scan.Saves | ForEach-Object { $_.Rel }); Count = $Scan.Saves.Count; Bytes = [long]$Scan.SaveBytes
+    Latest = $latest; TooBig = [bool]($Scan.TooMany -or $Scan.SaveBytes -gt $script:SaveMaxBytes)
+  }
+}
+
+# パス → @{ Size; Saves }（Saves は ConvertTo-SaveInfo の形か $null）
+function Get-ItemScansMany([string[]]$Paths) {
+  $out = @{}
+  $ps = @($Paths | Where-Object { $_ })
+  if ($ps.Count -eq 0) { return $out }
+  $scans = [OwnedScan]::Many([string[]]$ps, 4)
+  for ($i = 0; $i -lt $ps.Count; $i++) { $out[$ps[$i]] = @{ Size = [long]$scans[$i].Size; Saves = (ConvertTo-SaveInfo $scans[$i]) } }
+  return $out
+}
+
+# 組の各行の大きさとセーブを埋める
+function Set-DedupeScans($Groups) {
+  $all = @($Groups | ForEach-Object { $_.Items })
+  if (-not $all.Count) { return }
+  $scans = Get-ItemScansMany @($all | ForEach-Object Path)
+  foreach ($it in $all) { $s = $scans[$it.Path]; $it.Size = [long]$s.Size; $it.Saves = $s.Saves }
+}
+
+# ゲームの本体の場所：$Path から 3 階層下までで、いちばん浅いところにある「印のあるフォルダ」（Test-GameFolder）。
+# 二重に展開した「作品\作品\Game.exe」や「作品\Game\www」でも、セーブの場所を同じ形でそろえるため。なければ $Path
+function Get-GameRoot([string]$Path) {
+  $level = @($Path)
+  for ($depth = 0; $depth -le 3 -and $level.Count; $depth++) {
+    foreach ($p in $level) { if (Test-GameFolder $p) { return $p } }
+    $next = New-Object System.Collections.Generic.List[string]
+    foreach ($p in $level) {
+      try {
+        foreach ($d in [IO.Directory]::EnumerateDirectories($p)) {
+          if (([IO.File]::GetAttributes($d) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+          if ([OwnedScan]::IsSaveDirName([IO.Path]::GetFileName($d))) { continue }
+          $next.Add($d)
+          if ($next.Count -ge 200) { break }
+        }
+      } catch { }
+    }
+    $level = $next.ToArray()
+  }
+  return $Path
+}
+
+# $SrcRoot の中の $Rels を $DestRoot へ写す（行き先の相対パスは $DestRels、なければ同じ相対パス）。あるものは上書きしない（飛ばす）。
+# 写したあとで大きさを確かめる。戻り値 @{ Copied; Skipped }。写せなければ throw
+function Copy-SaveFiles([string]$SrcRoot, [string[]]$Rels, [string]$DestRoot, [string[]]$DestRels = $null) {
+  $copied = 0; $skipped = 0
+  $Rels = @($Rels)
+  for ($i = 0; $i -lt $Rels.Count; $i++) {
+    $rel = $Rels[$i]
+    $src = Join-Path $SrcRoot $rel
+    $dst = Join-Path $DestRoot $(if ($DestRels) { $DestRels[$i] } else { $rel })
+    if ([IO.File]::Exists($dst) -or [IO.Directory]::Exists($dst)) { $skipped++; continue }
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dst))
+    [IO.File]::Copy($src, $dst, $false)
+    [IO.File]::SetLastWriteTime($dst, [IO.File]::GetLastWriteTime($src))
+    if ((New-Object IO.FileInfo $dst).Length -ne (New-Object IO.FileInfo $src).Length) { throw "写したファイルの大きさが合いません：$rel" }
+    $copied++
+  }
+  @{ Copied = $copied; Skipped = $skipped }
+}
+
+# 消すものの中のセーブ（作品のフォルダからの相対パス）を、残すもののゲームの本体の位置にそろえた相対パスにする。
+# ゲームの本体の外にあるセーブは、作品のフォルダからの相対パスのまま
+function Get-SaveTargetRels([string]$SrcPath, [string[]]$Rels, [string]$KeptPath) {
+  $srcRoot = Get-GameRoot $SrcPath
+  $keptRoot = Get-GameRoot $KeptPath
+  $prefix = if ($srcRoot.Length -gt $SrcPath.Length) { $srcRoot.Substring($SrcPath.TrimEnd('\').Length + 1) + '\' } else { '' }
+  $keptPrefix = if ($keptRoot.Length -gt $KeptPath.Length) { $keptRoot.Substring($KeptPath.TrimEnd('\').Length + 1) + '\' } else { '' }
+  foreach ($rel in @($Rels)) {
+    if ($prefix -and $rel.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { $keptPrefix + $rel.Substring($prefix.Length) }
+    elseif ($prefix) { $rel }
+    else { $keptPrefix + $rel }
+  }
+}
+
 # パス → バイト数
 function Get-ItemSizesMany([string[]]$Paths) {
   $out = @{}
@@ -305,11 +458,20 @@ $script:DefaultRemover = {
 # Delete = $true のものを消す。組ごとに、残すもの（Delete = $false）が今もあるか確かめ、なければその組は消さない。
 # 消す前に記録ファイル（$LogDir\dedupe-日時.json）に全件を書き、1件ごとに done を書き足す。
 # owned-links.json があれば、先に同じ名前の .links.json にコピーし、消せたものだけ直す。
-# 戻り値: Log / Done（消した数）/ Freed（消したものの大きさの合計）/ Failed（@{ Name; Reason } の一覧）
-function Invoke-DedupeDelete($Groups, [string]$LogDir, $Links, [string]$LinksPath, [scriptblock]$Remover = $null) {
+# セーブ（消すときにもう一度数える。集めたあとで遊んだ分も守るため）：
+#   ・セーブのあるものは、消す前に $SaveBackupDir\<日時>\<組の名前>\<消すものの名前>\ へ写す（退避）。退避できなければ消さない。
+#     $SaveBackupDir がないときや、セーブが $script:SaveMaxBytes を超えるときも消さない
+#   ・$SaveMode が 'copy' なら、組の中でセーブを最後に書いたのが一番新しいものから、残すほうへ写す（ゲームの本体の位置をそろえる）。
+#     残すほうがアーカイブのとき・残すほうにもうセーブがあるときは写さない（混ぜると片方のセーブが見えなくなることがあるため）
+# 戻り値: Log / Done（消した数）/ Freed（消したものの大きさの合計）/ Failed（@{ Name; Reason } の一覧）/
+#   SavesBackedUp（セーブを退避したものの数）/ SavesCopied（残すほうへ写したファイルの数）/ SaveBackupDir（今回の退避先。なければ ''）/ SaveNotes（知らせ）
+function Invoke-DedupeDelete($Groups, [string]$LogDir, $Links, [string]$LinksPath, [scriptblock]$Remover = $null, [string]$SaveMode = 'copy', [string]$SaveBackupDir = '') {
   if (-not $Remover) { $Remover = $script:DefaultRemover }
   $failed = New-Object System.Collections.Generic.List[object]
+  $notes = New-Object System.Collections.Generic.List[string]
   $todo = New-Object System.Collections.Generic.List[object]
+  $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+  $saveRun = if ($SaveBackupDir) { Join-Path $SaveBackupDir $stamp } else { '' }
   foreach ($g in @($Groups)) {
     $keep = @($g.Items | Where-Object { -not $_.Delete })
     $dels = @($g.Items | Where-Object { $_.Delete })
@@ -319,6 +481,7 @@ function Invoke-DedupeDelete($Groups, [string]$LogDir, $Links, [string]$LinksPat
       continue
     }
     $keepId = Get-FileIdentity $keep[0].Path
+    $mine = New-Object System.Collections.Generic.List[object]
     foreach ($d in $dels) {
       $delId = Get-FileIdentity $d.Path
       # 残すものと同じ実体（つなぎや、同じ場所の別の書き方）なら、消すと残すものも消えるので消さない
@@ -332,22 +495,65 @@ function Invoke-DedupeDelete($Groups, [string]$LogDir, $Links, [string]$LinksPat
         $failed.Add([pscustomobject]@{ Name = (Split-Path -Leaf $d.Path); Reason = '残すものと同じ場所かどうか確かめられず、ごみ箱も使えない場所なので、消しませんでした' })
         continue
       }
-      $todo.Add([pscustomobject]@{ Item = $d; Kept = $keep[0].Path })
+      $saves = if ($d.IsArchive) { $null } else { ConvertTo-SaveInfo ([OwnedScan]::Of($d.Path)) }
+      if ($saves -and $saves.TooBig) {
+        $failed.Add([pscustomobject]@{ Name = (Split-Path -Leaf $d.Path); Reason = 'セーブらしいものが 1 GB を超える（か多すぎる）ので、消しませんでした。中を確かめてから手で消してください' })
+        continue
+      }
+      if ($saves -and -not $saveRun) {
+        $failed.Add([pscustomobject]@{ Name = (Split-Path -Leaf $d.Path); Reason = 'セーブを退避する場所がないので、消しませんでした' })
+        continue
+      }
+      $mine.Add([pscustomobject]@{ Item = $d; Kept = $keep[0].Path; Group = $g; Saves = $saves; CopyFrom = $false })
     }
+    # 残すほうへ写すのは、セーブを最後に書いたのが一番新しいもの 1 つだけ
+    $savers = @($mine | Where-Object { $_.Saves })
+    if ($savers.Count -and $SaveMode -eq 'copy') {
+      $label = [string]$g.Key
+      if ($keep[0].IsArchive) {
+        $notes.Add("「$label」は残すほうがアーカイブなので、セーブは写さずに退避だけしました。")
+      } elseif ((ConvertTo-SaveInfo ([OwnedScan]::Of($keep[0].Path)))) {
+        $notes.Add("「$label」は残すほうにもセーブがあるので、写さずに退避だけしました（混ぜると、片方のセーブが見えなくなることがあるため）。")
+      } else {
+        $src = $savers[0]
+        foreach ($t in $savers) { if ($t.Saves.Latest -gt $src.Saves.Latest) { $src = $t } }
+        $src.CopyFrom = $true
+      }
+    }
+    foreach ($t in $mine) { $todo.Add($t) }
   }
-  if ($todo.Count -eq 0) { return [pscustomobject]@{ Log = ''; Done = 0; Freed = [long]0; Failed = $failed.ToArray() } }
+  $empty = { param($log) [pscustomobject]@{ Log = $log; Done = 0; Freed = [long]0; Failed = $failed.ToArray(); SavesBackedUp = 0; SavesCopied = 0; SaveBackupDir = ''; SaveNotes = $notes.ToArray() } }
+  if ($todo.Count -eq 0) { return (& $empty '') }
   $todo = @($todo | Sort-Object { ([string]$_.Item.Path).Split('\').Count } -Descending)
   New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
-  $log = Join-Path $LogDir ('dedupe-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '.json')
+  $log = Join-Path $LogDir ('dedupe-' + $stamp + '.json')
   if ($LinksPath -and (Test-Path -LiteralPath $LinksPath)) { Copy-Item -LiteralPath $LinksPath -Destination ($log -replace '\.json$', '.links.json') }
   $entries = @($todo | ForEach-Object {
-    [pscustomobject]@{ path = $_.Item.Path; size = [long]$_.Item.Size; recycle = [bool]$_.Item.CanRecycle; kept = $_.Kept; done = $false } })
+    [pscustomobject]@{ path = $_.Item.Path; size = [long]$_.Item.Size; recycle = [bool]$_.Item.CanRecycle; kept = $_.Kept; done = $false; saveBackup = ''; savesCopied = 0 } })
   Write-DedupeLog $log $entries
-  $done = 0; [long]$freed = 0
+  $done = 0; [long]$freed = 0; $backedUp = 0; $copiedFiles = 0
   $moved = New-Object System.Collections.Generic.List[object]
   for ($i = 0; $i -lt $todo.Count; $i++) {
-    $it = $todo[$i].Item
+    $t = $todo[$i]
+    $it = $t.Item
     try {
+      if ($t.Saves) {
+        $dest = Join-Path (Join-Path $saveRun (ConvertTo-SafeFileName ([string]$t.Group.Key))) (Split-Path -Leaf $it.Path)
+        for ($n = 2; Test-Path -LiteralPath $dest; $n++) { $dest = ($dest -replace ' \(\d+\)$', '') + " ($n)" }
+        try { [void](Copy-SaveFiles $it.Path $t.Saves.Files $dest) }
+        catch { throw "セーブを退避できなかったので、消しませんでした（$($_.Exception.Message)）" }
+        $entries[$i].saveBackup = $dest; $backedUp++
+        if ($t.CopyFrom) {
+          try {
+            $c = Copy-SaveFiles $it.Path $t.Saves.Files $t.Kept @(Get-SaveTargetRels $it.Path $t.Saves.Files $t.Kept)
+            $entries[$i].savesCopied = [int]$c.Copied; $copiedFiles += $c.Copied
+            if ($c.Skipped) { $notes.Add("「$($t.Group.Key)」のセーブのうち $($c.Skipped) 個は、残すほうに同じ名前のものがあったので写していません（退避先にあります）。") }
+          } catch {
+            $notes.Add("「$($t.Group.Key)」のセーブを残すほうへ写せませんでした（$($_.Exception.Message)）。退避先にあります。")
+          }
+        }
+        Write-DedupeLog $log $entries
+      }
       & $Remover ([string]$it.Path) ([bool]$it.IsArchive) ([bool]$it.CanRecycle)
       $entries[$i].done = $true; $done++
       if ($it.Size -gt 0) { $freed += $it.Size }
@@ -363,7 +569,10 @@ function Invoke-DedupeDelete($Groups, [string]$LogDir, $Links, [string]$LinksPat
     $pairs = $moved.ToArray()
     [void](Update-OwnedLinks $LinksPath { param($l, $ps) foreach ($p in $ps) { Update-LinksAfterDelete $l $p[0] $p[1] } } @(, $pairs))
   }
-  return [pscustomobject]@{ Log = $log; Done = $done; Freed = $freed; Failed = $failed.ToArray() }
+  return [pscustomobject]@{
+    Log = $log; Done = $done; Freed = $freed; Failed = $failed.ToArray()
+    SavesBackedUp = $backedUp; SavesCopied = $copiedFiles; SaveBackupDir = $(if ($backedUp) { $saveRun } else { '' }); SaveNotes = $notes.ToArray()
+  }
 }
 
 # ---------- 5. 同じ場所を2つの道すじで見ているもの ----------
