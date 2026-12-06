@@ -13,11 +13,14 @@ const item = (o) => ({
   key: o.code || `path:${o.name}`, path: `C:\\g\\${o.name}`, name: o.name, title: o.title || o.name, code: o.code || '',
   version: o.version || '', isArchive: !!o.isArchive, exists: o.exists !== false, size: o.size ?? -1, modified: o.modified || null,
   saves: o.saves || null, as: o.as || null, cover: o.cover || null, mark: o.mark || '', memo: o.memo || '', exe: '',
+  playSeconds: o.playSeconds || 0, playCount: o.playCount || 0, lastPlayed: o.lastPlayed || null, playing: !!o.playing,
 });
 const rows = [
-  item({ name: '架空の冒険', code: 'RJ01000003', size: 300, modified: '2026-11-01T00:00:00', as: { found: true, kind: '見つかった', cmp: '新しい版あり', latest: '1.10', patch: true, url: 'https://example.invalid/a' }, mark: 'playing', memo: '2 章の途中' }),
+  item({ name: '架空の冒険', code: 'RJ01000003', size: 300, modified: '2026-11-01T00:00:00', as: { found: true, kind: '見つかった', cmp: '新しい版あり', latest: '1.10', patch: true, url: 'https://example.invalid/a' }, mark: 'playing', memo: '2 章の途中',
+    playSeconds: 7200, playCount: 3, lastPlayed: '2026-12-01T22:00:00' }),
   item({ name: 'ｱｲｳ迷宮', code: 'RJ01000001', size: 100, modified: '2026-12-01T00:00:00', saves: { count: 2, latest: '2026-11-30T09:00:00' }, as: { found: true, kind: '見つかった', cmp: '', latest: '1.0', patch: false, url: '' } }),
-  item({ name: '番号のない庭', size: -1, modified: '2026-10-01T00:00:00', saves: { count: 1, latest: '2026-12-05T09:00:00' }, mark: 'cleared' }),
+  item({ name: '番号のない庭', size: -1, modified: '2026-10-01T00:00:00', saves: { count: 1, latest: '2026-12-05T09:00:00' }, mark: 'cleared',
+    playSeconds: 600, playCount: 1, lastPlayed: '2026-12-06T10:00:00' }),
   item({ name: '包みの話', code: 'RJ01000002', isArchive: true, size: 200, as: { found: false, kind: 'なし', cmp: '', latest: '', patch: false, url: '' } }),
   item({ name: '消えた村', code: 'RJ01000004', exists: false }),
 ];
@@ -56,6 +59,15 @@ test('種類で絞り込む', async () => {
   assert.equal(L.filterLibrary(rows, { show: 'all' }).length, rows.length);
 });
 
+test('遊んだ記録で絞り込む（遊んでいる最中のものは「あり」）', async () => {
+  const L = await load();
+  assert.deepEqual(names(L.filterLibrary(rows, { show: 'played' })), ['架空の冒険', '番号のない庭']);
+  assert.deepEqual(names(L.filterLibrary(rows, { show: 'unplayed' })), ['ｱｲｳ迷宮', '包みの話', '消えた村']);
+  const now = item({ name: '今遊んでいる', playing: true });
+  assert.equal(L.filterLibrary([now], { show: 'played' }).length, 1);
+  assert.equal(L.filterLibrary([now], { show: 'unplayed' }).length, 0);
+});
+
 test('印で絞り込む（none は印のないもの）', async () => {
   const L = await load();
   assert.deepEqual(names(L.filterLibrary(rows, { mark: 'cleared' })), ['番号のない庭']);
@@ -65,7 +77,56 @@ test('印で絞り込む（none は印のないもの）', async () => {
 
 test('数える（絞り込みの選択肢に出す）', async () => {
   const L = await load();
-  assert.deepEqual(L.libraryCounts(rows), { all: 5, new: 1, patch: 1, nocode: 1, saves: 2, archive: 1, missing: 1 });
+  assert.deepEqual(L.libraryCounts(rows), { all: 5, new: 1, patch: 1, nocode: 1, saves: 2, archive: 1, missing: 1, played: 2, unplayed: 3 });
+});
+
+test('遊んだ記録で並べ替える（記録のないものは後ろに作品名の順）', async () => {
+  const L = await load();
+  assert.deepEqual(names(L.sortLibrary(rows, 'played')).slice(0, 2), ['番号のない庭', '架空の冒険']);
+  assert.deepEqual(names(L.sortLibrary(rows, 'playtime')).slice(0, 2), ['架空の冒険', '番号のない庭']);
+  const rest = names(L.sortLibrary(rows, 'played')).slice(2);
+  assert.deepEqual(rest, names(L.sortLibrary(rows.filter(r => !r.playCount), 'title')));
+  assert.ok(L.LIBRARY_SORTS.some(([k]) => k === 'played'));
+  assert.ok(L.LIBRARY_SORTS.some(([k]) => k === 'playtime'));
+});
+
+test('遊んだ時間の書き方', async () => {
+  const L = await load();
+  assert.equal(L.playTimeText(0), '');
+  assert.equal(L.playTimeText(59), '1 分未満');
+  assert.equal(L.playTimeText(60), '1 分');
+  assert.equal(L.playTimeText(45 * 60 + 59), '45 分');
+  assert.equal(L.playTimeText(3600), '1 時間');
+  assert.equal(L.playTimeText(3 * 3600 + 12 * 60 + 5), '3 時間 12 分');
+  assert.equal(L.playTimeText(120 * 3600), '120 時間');
+});
+
+test('遊んだ記録の一言', async () => {
+  const L = await load();
+  const now = new Date('2026-12-07T12:00:00');
+  assert.equal(L.playText(rows[0], now), '遊んだ時間 2 時間（3 回）・最後 12/1 22:00');
+  assert.equal(L.playText(rows[1], now), '遊んだ記録なし');
+  assert.equal(L.playText(item({ name: 'x', playSeconds: 30, playCount: 1, lastPlayed: '2026-12-07T09:05:00' }), now), '遊んだ時間 1 分未満（1 回）・最後 今日 9:05');
+  // 遊んでいる最中で、まだ 1 秒も数えていない
+  assert.equal(L.playText(item({ name: 'x', playing: true, playCount: 1, lastPlayed: '2026-12-07T11:59:00' }), now), '遊んだ時間 1 分未満（1 回）・最後 今日 11:59');
+});
+
+test('読み直した遊んだ記録を差し替える（まだ遊んでいるものがあるかを返す）', async () => {
+  const L = await load();
+  const mine = [item({ name: 'a', code: 'RJ01000001', playing: true, mark: 'later' }), item({ name: 'b', code: 'RJ01000002' })];
+  const fresh = [
+    item({ name: 'a', code: 'RJ01000001', playSeconds: 95, playCount: 1, lastPlayed: '2026-12-07T10:00:00', playing: false, mark: 'cleared' }),
+    item({ name: 'b', code: 'RJ01000002', playSeconds: 10, playCount: 1, lastPlayed: '2026-12-07T10:01:00', playing: true }),
+  ];
+  assert.equal(L.mergePlay(mine, fresh), true);
+  assert.deepEqual([mine[0].playSeconds, mine[0].playCount, mine[0].lastPlayed, mine[0].playing], [95, 1, '2026-12-07T10:00:00', false]);
+  assert.equal(mine[0].mark, 'later');   // 遊んだ記録のほかは変えない
+  assert.equal(mine[1].playing, true);
+  // 戻り値は読み直したほう（サーバー）に遊んでいるものがあるか。読み直したほうにない作品は前の値のまま
+  assert.equal(L.mergePlay(mine, [fresh[0]]), false);
+  assert.equal(mine[1].playing, true);
+  assert.equal(L.anyPlaying([item({ name: 'x' })]), false);
+  assert.equal(L.anyPlaying([item({ name: 'x', playing: true })]), true);
 });
 
 test('並べ替え', async () => {

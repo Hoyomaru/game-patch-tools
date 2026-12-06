@@ -1,5 +1,5 @@
 // ライブラリの画面の、絞り込み・並べ替え・表示の形を作る関数（DOM を触らない）。画面と node のテストの両方から読み込みます。
-import { fold, verText } from './format.js';
+import { fold, verText, whenText } from './format.js';
 
 // AS の結果の一言。key: new（新しい版あり）/ latest（AS にあり）/ none（AS になし）/ error / unchecked（未検索）/ ''（番号なし）
 // patch: 翻訳・パッチあり
@@ -20,8 +20,12 @@ export function asState(it) {
 // 絞り込みの種類（選択肢の順）
 export const LIBRARY_SHOWS = [
   ['all', 'すべて'], ['new', '新しい版あり'], ['patch', '翻訳あり'], ['saves', 'セーブあり'],
+  ['played', '遊んだ記録あり'], ['unplayed', '遊んだ記録なし'],
   ['nocode', '番号なし'], ['archive', 'アーカイブ'], ['missing', '見つからない'],
 ];
+
+// 遊んだ記録があるか（ライブラリから起動して数えたもの。遊んでいる最中も「あり」）
+const hasPlayed = it => !!(it.playing || it.playCount > 0 || it.playSeconds > 0);
 
 const SHOW_TEST = {
   all: () => true,
@@ -29,6 +33,8 @@ const SHOW_TEST = {
   patch: it => asState(it).patch,
   nocode: it => !it.code,
   saves: it => !!it.saves,
+  played: hasPlayed,
+  unplayed: it => !hasPlayed(it),
   archive: it => it.isArchive,
   missing: it => !it.exists,
 };
@@ -54,6 +60,7 @@ export function libraryCounts(items) {
 // 並べ替えの種類（選択肢の順）
 export const LIBRARY_SORTS = [
   ['title', '作品名'], ['code', 'RJ 番号'], ['modified', '更新日（新しい順）'], ['save', 'セーブ（新しい順）'],
+  ['played', '最後に遊んだ日（新しい順）'], ['playtime', '遊んだ時間（長い順）'],
   ['size', '大きさ（大きい順）'], ['mark', '印'],
 ];
 
@@ -71,6 +78,8 @@ const SORTS = {
   size: desc(it => (it.size >= 0 ? it.size : -1)),
   modified: desc(it => time(it.modified)),
   save: desc(it => (it.saves ? time(it.saves.latest) : -Infinity)),
+  played: desc(it => time(it.lastPlayed)),
+  playtime: desc(it => (hasPlayed(it) ? it.playSeconds || 0 : -1)),
   mark: (a, b) => {
     const r = x => { const i = MARK_ORDER.indexOf(x.mark); return i < 0 ? MARK_ORDER.length : i; };
     return (r(a) - r(b)) || byTitle(a, b);
@@ -97,6 +106,39 @@ export function coverInitial(title) {
 // 印の名前（知らないもの・なしは空）
 export function markLabel(marks, value) {
   return (marks || []).find(m => m.value === value)?.label || '';
+}
+
+// 遊んだ時間：「3 時間 12 分」「1 時間」「45 分」「1 分未満」。0 は空
+export function playTimeText(seconds) {
+  const sec = Math.max(0, Math.floor(Number(seconds) || 0));
+  if (!sec) return '';
+  if (sec < 60) return '1 分未満';
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+  if (!h) return `${m} 分`;
+  return m ? `${h} 時間 ${m} 分` : `${h} 時間`;
+}
+
+// 遊んだ記録の一言：「遊んだ時間 2 時間（3 回）・最後 12/1 22:00」。記録がなければ「遊んだ記録なし」
+export function playText(it, now = new Date()) {
+  if (!hasPlayed(it)) return '遊んだ記録なし';
+  const parts = [`遊んだ時間 ${playTimeText(it.playSeconds) || '1 分未満'}${it.playCount ? `（${it.playCount} 回）` : ''}`];
+  const last = whenText(it.lastPlayed, now);
+  if (last) parts.push(`最後 ${last}`);
+  return parts.join('・');
+}
+
+export const anyPlaying = items => items.some(it => it.playing);
+
+// 読み直した一覧（fresh）の遊んだ記録だけを、今の一覧（items）に写す（印・メモなどは画面の値のまま）。
+// 戻り値: 読み直したほうに、遊んでいる最中のものがあるか
+export function mergePlay(items, fresh) {
+  const byKey = new Map(fresh.map(f => [f.key, f]));
+  for (const it of items) {
+    const f = byKey.get(it.key);
+    if (!f) continue;
+    it.playSeconds = f.playSeconds; it.playCount = f.playCount; it.lastPlayed = f.lastPlayed; it.playing = f.playing;
+  }
+  return anyPlaying(fresh);
 }
 
 // 「5 作品」「5 作品中 2 作品」

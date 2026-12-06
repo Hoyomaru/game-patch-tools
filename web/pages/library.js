@@ -1,8 +1,11 @@
 // 「ライブラリ」の画面：持っている作品の一覧（探す・絞り込む・並べ替える・表とカード）と、起動・表紙・印とメモ
 import { el, runJob, isJobBusy } from '../app.js';
 import { verText, whenText, sizeText, saveText, limitRows } from '../lib/format.js';
-import { asState, filterLibrary, libraryCounts, sortLibrary, coverInitial, markLabel, countText, LIBRARY_SHOWS, LIBRARY_SORTS } from '../lib/library.js';
+import { asState, filterLibrary, libraryCounts, sortLibrary, coverInitial, markLabel, countText, playText, mergePlay, anyPlaying, LIBRARY_SHOWS, LIBRARY_SORTS } from '../lib/library.js';
 import { dlsiteUrl, extLink, openFolder, reportError, tableWrap, moreRows, keepFocus, failedState, searchInput, ROW_LIMIT } from '../ui/common.js';
+
+// 遊んでいる作品があるとき、遊んだ時間を読み直す間
+const PLAY_REFRESH_MS = 30000;
 
 // 表とカードのどちらで並べるかを覚える（覚えられなくても動く）
 const VIEW_KEY = 'owned-library-view';
@@ -19,12 +22,27 @@ export function mountLibrary(root, ctx) {
     choose: null,               // 起動する exe を選んでいる作品 { key, list }
   };
   let listBox = null, countBox = null, showSelect = null;
+  let stopPlayWatch = null;     // 遊んだ時間の読み直しを止める
 
   async function load() {
     try {
       s.data = await ctx.api('GET', '/api/library');
       render();
+      watchPlay();
     } catch (e) { if (ctx.alive) root.replaceChildren(failedState(e.message, load)); }
+  }
+
+  // 遊んでいる作品がある間、遊んだ時間だけを読み直す（印・メモの欄や exe の選択を開いているときは次に回す）
+  function watchPlay() {
+    if (stopPlayWatch || !s.data || !anyPlaying(s.data.items)) return;
+    stopPlayWatch = ctx.every(PLAY_REFRESH_MS, async () => {
+      if (s.edit || s.choose) return;
+      const d = await ctx.api('GET', '/api/library');
+      const still = mergePlay(s.data.items, d.items);
+      refreshCounts();
+      keepFocus(refreshList);
+      if (!still) { stopPlayWatch?.(); stopPlayWatch = null; }
+    });
   }
 
   const busy = () => { if (isJobBusy()) { ctx.toast('ほかの処理が動いています。終わるのを待ってください。', 'warn'); return true; } return false; };
@@ -57,10 +75,13 @@ export function mountLibrary(root, ctx) {
       const r = await ctx.api('POST', '/api/library/launch', { path: it.path, exe });
       if (r.launched) {
         if (exe) it.exe = r.exe;
+        it.playing = true;
         s.choose = null;
-        ctx.toast(`「${it.title}」を起動しました（${r.exe}）。`, 'ok');
+        ctx.toast(`「${it.title}」を起動しました（${r.exe}）。終わるまでの時間を数えます。`, 'ok');
+        refreshCounts();
         keepFocus(refreshList);
         focusKey(`launch-${it.key}`);
+        watchPlay();
       } else {
         s.choose = { key: it.key, list: r.choose };
         s.edit = null;
@@ -130,6 +151,7 @@ export function mountLibrary(root, ctx) {
     const mark = markLabel(s.data.marks, it.mark);
     return [
       !it.exists ? el('span', { class: 'tag lib-missing' }, '見つかりません（集め直してください）') : null,
+      it.playing ? el('span', { class: 'tag lib-playing' }, '遊んでいます') : null,
       it.isArchive ? el('span', { class: 'tag lib-plain' }, 'アーカイブ') : null,
       a.key ? el('span', { class: `tag lib-as ${a.key}` }, a.label) : null,
       a.patch ? el('span', { class: 'tag lib-patch' }, '翻訳あり') : null,
@@ -175,7 +197,8 @@ export function mountLibrary(root, ctx) {
         el('td', { class: 'lib-badges' }, badges(it)),
         el('td', { class: 'lib-facts' },
           el('div', { class: 'num' }, it.size >= 0 ? sizeText(it.size) : '—'),
-          el('div', { class: it.saves ? null : 'faint' }, it.saves ? `セーブ ${saveText(it.saves)}` : 'セーブなし')),
+          el('div', { class: it.saves ? null : 'faint' }, it.saves ? `セーブ ${saveText(it.saves)}` : 'セーブなし'),
+          playText(it).split('・').map(t => el('div', { class: `lib-play${it.playCount || it.playing ? '' : ' faint'}` }, t))),
         el('td', { class: 'actions' }, el('div', { class: 'lib-actions' }, actions(it)))));
       if (s.edit === it.key) body.push(el('tr', { class: 'detail' }, el('td', { colspan: '5' }, noteEditor(it))));
       if (s.choose?.key === it.key) body.push(el('tr', { class: 'detail' }, el('td', { colspan: '5' }, chooser(it))));
@@ -183,7 +206,7 @@ export function mountLibrary(root, ctx) {
     return tableWrap(el('table', { class: 'table library' },
       el('thead', {}, el('tr', {},
         el('th', {}, el('span', { class: 'sr-only' }, '表紙')), el('th', {}, '作品'), el('th', {}, 'AS・印'),
-        el('th', {}, '大きさ・セーブ'), el('th', {}, el('span', { class: 'sr-only' }, '操作')))),
+        el('th', {}, '大きさ・セーブ・遊んだ時間'), el('th', {}, el('span', { class: 'sr-only' }, '操作')))),
       el('tbody', {}, body)));
   }
 
@@ -198,6 +221,7 @@ export function mountLibrary(root, ctx) {
         el('div', { class: 'lib-badges' }, badges(it)),
         el('div', { class: 'lib-facts muted' },
           `${it.size >= 0 ? sizeText(it.size) : '大きさ —'}`, saveText(it.saves) ? ` ・ セーブ ${saveText(it.saves)}` : ''),
+        el('div', { class: 'lib-facts lib-play muted' }, playText(it)),
         it.memo ? el('p', { class: 'lib-memo' }, it.memo) : null,
         el('div', { class: 'buttons' }, actions(it)),
         el('div', { class: 'lib-links' }, links(it)),
