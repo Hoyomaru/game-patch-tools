@@ -240,7 +240,11 @@ export function mountLibrary(root, ctx) {
     const all = visible();
     countBox.textContent = countText(all.length, s.data.items.length);
     if (!all.length) {
-      listBox.replaceChildren(el('div', { class: 'empty' }, el('p', {}, '当てはまる作品はありません。言葉や絞り込みを変えてください。')));
+      // 集めた作品が 0 件なのと、絞り込みで 0 件なのとで、することが違う
+      const text = s.data.items.length
+        ? '当てはまる作品はありません。言葉や絞り込みを変えてください。'
+        : 'ゲームフォルダに作品が見つかりませんでした。設定のゲームフォルダが合っているか確かめて、「集め直す」を押してください。';
+      listBox.replaceChildren(el('div', { class: 'empty' }, el('p', {}, text)));
       return;
     }
     const { shown, rest } = limitRows(all, s.limit);
@@ -274,7 +278,7 @@ export function mountLibrary(root, ctx) {
     if (!d.scannedAt) {
       listBox = null;
       root.replaceChildren(head, el('div', { class: 'empty' },
-        el('p', {}, 'まだ作品を集めていません。「集め直す」で、設定のゲームフォルダから持っている作品を集めます（番号のない作品やアーカイブも入ります）。'),
+        el('p', {}, 'まだ作品を集めていません。「作品を集める」で、設定のゲームフォルダから持っている作品を集めます（番号のない作品やアーカイブも入ります）。'),
         el('button', { type: 'button', class: 'btn primary', onclick: collect }, '作品を集める')));
       return;
     }

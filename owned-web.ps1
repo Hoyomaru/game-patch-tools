@@ -251,7 +251,14 @@ function Invoke-Request($Ctx) {
   $r = $Ctx.Request
   $path = $r.Url.AbsolutePath
   $check = Test-WebRequest ([string]$r.Headers['Host']) ([string]$r.Headers['Origin']) ([string]$r.Headers['X-Owned-Token']) $path $r.HttpMethod $Port $Token
-  if (-not $check.Ok) { Send-Json $Ctx $check.Status @{ error = $check.Reason }; return }
+  if (-not $check.Ok) {
+    # 画面を localhost などで開いたときは、JSON ではなく、開き直す場所を文で出す
+    if (-not $path.StartsWith('/api/') -and $check.Status -eq 403) {
+      $msg = "この画面は http://127.0.0.1:$Port/ で開いてください（$($check.Reason)）。デスクトップの「所持チェック」から開くと、正しい場所で開きます。"
+      Send-Response $Ctx 403 ([Text.Encoding]::UTF8.GetBytes($msg)) 'text/plain; charset=utf-8' -NoCache; return
+    }
+    Send-Json $Ctx $check.Status @{ error = $check.Reason }; return
+  }
   # 先に、終わった処理の後始末を済ませる（後始末の前の古い一覧で答えないように）
   Complete-FinishedJobs
   # 終わる途中（動いている処理を待っている間）は、様子を聞く・やめる・合図のほかは受けない

@@ -273,9 +273,9 @@ test('飛ばしたゲームフォルダの知らせ（見つからない・開�
   const f = await load();
   assert.equal(f.skippedDirsText({}), '');
   assert.equal(f.skippedDirsText({ missingDirs: [], unreadableDirs: [] }), '');
-  assert.equal(f.skippedDirsText({ missingDirs: ['X:\games'] }, { missingTail: '（持っていない扱い）' }),
-    '見つからないゲームフォルダ 1 か所を飛ばしました。ドライブがつながっているか確かめてください（持っていない扱い）。\nX:\games');
-  const bad = Array.from({ length: 12 }, (_, i) => `D:\games\f${i}`);
+  assert.equal(f.skippedDirsText({ missingDirs: ['X:\\games'] }, { missingTail: '（持っていない扱い）' }),
+    '見つからないゲームフォルダ 1 か所を飛ばしました。ドライブがつながっているか確かめてください（持っていない扱い）。\nX:\\games');
+  const bad = Array.from({ length: 12 }, (_, i) => `D:\\games\\f${i}`);
   const lines = f.skippedDirsText({ unreadableDirs: bad }).split('\n');
   assert.match(lines[0], /^開けないフォルダ 12 か所を飛ばしました/);
   assert.equal(lines.length, 1 + 10 + 1);           // 見出し・最初の 10 か所・「ほか 2 か所」

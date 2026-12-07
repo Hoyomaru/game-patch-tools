@@ -46,9 +46,15 @@ export function mountUpdates(root, ctx) {
       await load();
       return;
     }
-    if (w) { w.opener = null; w.location.href = result.url; } else { location.assign(result.url); }
-    ctx.banner(`持っている ${result.ownedCount} 作品（フォルダ名に版があるもの ${result.withVersion} 作品）を AS Patch Finder に渡しました。\n開いた AS のページで「開始」を押してください。検索が進むと、結果がここに届きます。`,
-      'info', { key: 'waiting' });
+    const head = `持っている ${result.ownedCount} 作品（フォルダ名に版があるもの ${result.withVersion} 作品）を AS Patch Finder に渡しました。\n`;
+    if (w) {
+      w.opener = null; w.location.href = result.url;
+      ctx.banner(`${head}開いた AS のページで「開始」を押してください。検索が進むと、結果がここに届きます。`, 'info', { key: 'waiting' });
+    } else {
+      // 新しいタブを開けなかった（止められた）ときも、この画面は AS に移さない（結果が届くのを待てなくなるので）。リンクで開いてもらう
+      const link = el('a', { href: result.url, target: '_blank', rel: 'noopener noreferrer' }, 'AS のページ');
+      ctx.banner([head + '新しいタブを開けませんでした。', link, ' を開いて「開始」を押してください。検索が進むと、結果がここに届きます。'], 'info', { key: 'waiting' });
+    }
     await load();
   });
 
@@ -215,9 +221,9 @@ export function mountUpdates(root, ctx) {
       el('span', { class: 'title' }, r.title || r.name), el('span', { class: 'code faint' }, r.code));
     const actions = r.fixed
       ? [el('span', { class: 'tag done' }, '直した'),
-         r.undoLog ? el('button', { type: 'button', class: 'btn small', 'data-focus': `u:${r.code}`, onclick: () => undo(r) }, '戻す') : null]
+         r.undoLog ? el('button', { type: 'button', class: 'btn small', 'aria-label': `${r.title || r.name} のフォルダ名を戻す`, 'data-focus': `u:${r.code}`, onclick: () => undo(r) }, '戻す') : null]
       : [extLink(r.url, 'スレッド'),
-         el('button', { type: 'button', class: 'btn small', 'data-focus': `i:${r.code}`, onclick: () => openImport(r) }, '取り込む…'),
+         el('button', { type: 'button', class: 'btn small', 'aria-label': `${r.title || r.name} の新しい版を取り込む`, 'data-focus': `i:${r.code}`, onclick: () => openImport(r) }, '取り込む…'),
          el('button', { type: 'button', class: 'btn small primary', 'data-focus': `f:${r.code}`, onclick: () => { s.open = r.code; s.edit = r.code; s.imp = null; renderTable(); } }, fixLabel(r.suggested))];
     const tr = el('tr', { class: [r.fixed ? 'fixed' : '', isOpen ? 'open' : ''].join(' ').trim() || null },
       el('td', {}, title),
