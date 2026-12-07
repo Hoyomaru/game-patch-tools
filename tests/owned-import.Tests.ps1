@@ -1,7 +1,7 @@
 ﻿# 所持チェックの「新しい版を取り込む」処理（画面を触らない部分）のテスト。
 # 実行: powershell.exe -NoProfile -Command "Invoke-Pester -Script tests/owned-import.Tests.ps1 -EnableExit"
 # 作品名はすべて架空のものです。Pester 3.4（Windows に最初から入っているもの）で動きます。
-# 展開は Windows に入っている tar.exe を本当に動かして確かめます。
+# 展開は本当に動かして確かめます（zip は .NET、7z は 7-Zip か NanaZip があればそれで、なければ Windows の tar.exe で）。
 
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $root 'owned-core.ps1')
@@ -36,6 +36,9 @@ function New-TestZip([string]$Path, [hashtable]$Files) {
 }
 
 function New-TestJob { [hashtable]::Synchronized(@{ Message = ''; Done = 0; Total = 0; CancelRequested = $false }) }
+
+# ♥ は日本語の Windows の文字コード（CP932）にない文字。tar.exe はこれを含む名前を扱えない
+$H = [string][char]0x2665
 
 $script:RemoveNow = { param([string]$Path, [bool]$IsArchive, [bool]$Recycle) Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop }
 
@@ -85,7 +88,19 @@ Describe 'Get-ImportContentRoot' {
   }
 }
 
-Describe 'Expand-ImportArchive' {
+Describe 'Get-ImportExtractor' {
+  It 'zip はいつも .NET で' {
+    Get-ImportExtractor 'C:\x\a.ZIP' '' | Should Be 'zip'
+    Get-ImportExtractor 'C:\x\a.zip' 'C:\7z.exe' | Should Be 'zip'
+  }
+  It '7z・rar は 7-Zip があればそれで、なければ tar.exe で' {
+    Get-ImportExtractor 'C:\x\a.7z' 'C:\7z.exe' | Should Be '7zip'
+    Get-ImportExtractor 'C:\x\a.rar' 'C:\7z.exe' | Should Be '7zip'
+    Get-ImportExtractor 'C:\x\a.rar' '' | Should Be 'tar'
+  }
+}
+
+Describe 'Expand-ImportArchive（zip）' {
   It '日本語の名前の zip を展開し、進み具合を数える' {
     $zip = New-TestZip (Join-Path $TestDrive '落とした\RJ01000001 かくう v2.zip') @{ 'かくうのげーむ v2\Game.exe' = 'x'; 'かくうのげーむ v2\www\save\file1.rpgsave' = 'y' }
     $dest = Join-Path $TestDrive 'ex1'
@@ -95,25 +110,28 @@ Describe 'Expand-ImportArchive' {
     $job.Total | Should BeGreaterThan 0
     $job.Done | Should Be $job.Total
   }
-  It '名前が UTF-8 の zip も正しく展開する' {
+  It '名前が UTF-8 の zip も、♥ を含む名前も正しく展開する（アーカイブの名前に ♥ があってもよい）' {
     $src = Join-Path $TestDrive 'u8src'
-    New-TestTree $src @{ 'かくうのげーむ v3\Game.exe' = 'x' }
-    $zip = Join-Path $TestDrive 'utf8.zip'
+    New-TestTree $src @{ "かくう${H}げーむ v3\Game.exe" = 'x' }
+    $zip = Join-Path $TestDrive "かくう${H}.zip"
     [IO.Compression.ZipFile]::CreateFromDirectory($src, $zip, [IO.Compression.CompressionLevel]::Fastest, $false, [Text.Encoding]::UTF8)
-    $dest = Join-Path $TestDrive 'ex-u8'
+    $dest = Join-Path $TestDrive "ex-u8${H}"
     Expand-ImportArchive $zip $dest (New-TestJob)
-    Test-Path -LiteralPath (Join-Path $dest 'かくうのげーむ v3\Game.exe') | Should Be $true
+    Test-Path -LiteralPath (Join-Path $dest "かくう${H}げーむ v3\Game.exe") | Should Be $true
   }
-  It '..・ドライブ名で外へ書き出す名前は、外へ書き出さない' {
+  It '..・ドライブ名で外へ書き出す名前があれば、何も書き出さずに断る' {
     $base = Join-Path $TestDrive 'slip'
     New-Item -ItemType Directory -Force (Join-Path $base 'out') | Out-Null
-    $zip = Join-Path $base 'evil.zip'
-    $z = [IO.Compression.ZipFile]::Open($zip, 'Create')
-    foreach ($n in '../evil1.txt', '..\evil2.txt', 'ok\Game.exe') { $e = $z.CreateEntry($n); $w = New-Object IO.StreamWriter($e.Open()); $w.Write('x'); $w.Close() }
-    $z.Dispose()
-    try { Expand-ImportArchive $zip (Join-Path $base 'out\x') (New-TestJob) } catch { }
-    @(Get-ChildItem -LiteralPath $base -Recurse -Filter 'evil*.txt').Count | Should Be 0
-    @(Get-ChildItem -LiteralPath (Split-Path -Parent $base) -Filter 'evil*.txt').Count | Should Be 0
+    foreach ($bad in '../evil1.txt', '..\evil2.txt', 'C:/evil3.txt') {
+      $zip = Join-Path $base ('evil' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '.zip')
+      $z = [IO.Compression.ZipFile]::Open($zip, 'Create')
+      foreach ($n in 'ok\Game.exe', $bad) { $e = $z.CreateEntry($n); $w = New-Object IO.StreamWriter($e.Open()); $w.Write('x'); $w.Close() }
+      $z.Dispose()
+      $dest = Join-Path $base 'out\x'
+      { Expand-ImportArchive $zip $dest (New-TestJob) } | Should Throw '展開しませんでした'
+      Test-Path -LiteralPath $dest | Should Be $false
+    }
+    @(Get-ChildItem -LiteralPath (Split-Path -Parent $base) -Recurse -Filter 'evil*.txt').Count | Should Be 0
   }
   It '壊れたアーカイブは理由を言い、展開先を残さない' {
     $bad = Join-Path $TestDrive 'bad.zip'
@@ -121,6 +139,20 @@ Describe 'Expand-ImportArchive' {
     [IO.File]::WriteAllBytes($bad, [IO.File]::ReadAllBytes($zip)[0..40])
     $dest = Join-Path $TestDrive 'ex2'
     { Expand-ImportArchive $bad $dest (New-TestJob) } | Should Throw '壊れているか'
+    Test-Path -LiteralPath $dest | Should Be $false
+  }
+  It 'パスワード付きの zip は、壊れた中身を書き出さずに断る' {
+    # 汎用フラグの 1 ビット目（暗号）を立てた zip を作る（中身は暗号でないが、印で断ることを確かめる）
+    $zip = New-TestZip (Join-Path $TestDrive 'enc.zip') @{ 'a\Game.exe' = 'x' }
+    $b = [IO.File]::ReadAllBytes($zip)
+    for ($i = 0; $i -lt $b.Length - 4; $i++) {
+      # ローカルヘッダー（PK 3 4）は 6 バイト目、中央ディレクトリ（PK 1 2）は 8 バイト目が汎用フラグ
+      if ($b[$i] -eq 0x50 -and $b[$i + 1] -eq 0x4b -and $b[$i + 2] -eq 3 -and $b[$i + 3] -eq 4) { $b[$i + 6] = $b[$i + 6] -bor 1 }
+      if ($b[$i] -eq 0x50 -and $b[$i + 1] -eq 0x4b -and $b[$i + 2] -eq 1 -and $b[$i + 3] -eq 2) { $b[$i + 8] = $b[$i + 8] -bor 1 }
+    }
+    [IO.File]::WriteAllBytes($zip, $b)
+    $dest = Join-Path $TestDrive 'ex-enc'
+    { Expand-ImportArchive $zip $dest (New-TestJob) } | Should Throw 'パスワード'
     Test-Path -LiteralPath $dest | Should Be $false
   }
   It 'やめると止めて、展開先を残さない' {
@@ -137,15 +169,65 @@ Describe 'Expand-ImportArchive' {
     { Expand-ImportArchive $zip $dest (New-TestJob) } | Should Throw
     Test-Path -LiteralPath (Join-Path $dest 'keep.txt') | Should Be $true
   }
-  It '7z も展開できる（tar.exe が 7z を作れる Windows だけ）' {
-    $src = Join-Path $TestDrive 'sz'
-    New-TestTree $src @{ 'かくう\Game.exe' = 'x' }
-    $sz = Join-Path $TestDrive 'e.7z'
-    & (Get-TarPath) -cf $sz --format 7zip -C $src . 2>$null
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $sz)) { Set-TestInconclusive '7z を作れない tar.exe でした'; return }
-    $dest = Join-Path $TestDrive 'ex5'
-    Expand-ImportArchive $sz $dest (New-TestJob)
-    Test-Path -LiteralPath (Join-Path $dest 'かくう\Game.exe') | Should Be $true
+}
+
+Describe 'Expand-ImportArchive（7z・rar）' {
+  $sz = Get-SevenZipPath
+  # 7z を作る。7-Zip がなければ tar.exe で（作れなければ ''）
+  function New-Test7z([string]$Path, [hashtable]$Files, [string]$Password = '') {
+    $src = Join-Path $TestDrive ('7zsrc-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    New-TestTree $src $Files
+    if ($sz) {
+      $a = @('a', '-t7z', '-bso0', '-bsp0', $Path, (Join-Path $src '*'))
+      if ($Password) { $a += @("-p$Password", '-mhe=on') }
+      & $sz @a | Out-Null
+    } elseif (-not $Password) {
+      & (Get-TarPath) -cf $Path --format 7zip -C $src . 2>$null
+    }
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $Path)) { return '' }
+    $Path
+  }
+
+  It '7-Zip（NanaZip）があれば、♥ を含む名前も展開し、進み具合を数える' {
+    if (-not $sz) { Set-TestInconclusive '7-Zip も NanaZip もない PC でした'; return }
+    $a = New-Test7z (Join-Path $TestDrive "かくう${H}.7z") @{ "かくう${H}\Game.exe" = 'x'; "かくう${H}\www\save\file1.rpgsave" = 'y' }
+    $dest = Join-Path $TestDrive 'sz1'
+    $job = New-TestJob
+    Expand-ImportArchive $a $dest $job
+    Test-Path -LiteralPath (Join-Path $dest "かくう${H}\www\save\file1.rpgsave") | Should Be $true
+    $job.Total | Should BeGreaterThan 0
+    $job.Done | Should Be $job.Total
+  }
+  It '7-Zip でも、パスワード付きは聞かずに断り、展開先を残さない' {
+    if (-not $sz) { Set-TestInconclusive '7-Zip も NanaZip もない PC でした'; return }
+    $a = New-Test7z (Join-Path $TestDrive 'pw.7z') @{ 'a\Game.exe' = 'x' } 'secret'
+    $dest = Join-Path $TestDrive 'sz2'
+    { Expand-ImportArchive $a $dest (New-TestJob) } | Should Throw 'パスワード'
+    Test-Path -LiteralPath $dest | Should Be $false
+  }
+  It '7-Zip が壊れていると言えば、壊れていると言う' {
+    if (-not $sz) { Set-TestInconclusive '7-Zip も NanaZip もない PC でした'; return }
+    $bad = Join-Path $TestDrive 'bad.7z'
+    [IO.File]::WriteAllBytes($bad, [byte[]](1..200))
+    $dest = Join-Path $TestDrive 'sz3'
+    { Expand-ImportArchive $bad $dest (New-TestJob) } | Should Throw '壊れているか'
+    Test-Path -LiteralPath $dest | Should Be $false
+  }
+  It '7-Zip がなければ tar.exe で展開する' {
+    $a = New-Test7z (Join-Path $TestDrive 'tar.7z') @{ 'kakuu\Game.exe' = 'x' }
+    if (-not $a) { Set-TestInconclusive '7z を作れませんでした'; return }
+    $dest = Join-Path $TestDrive 'sz4'
+    $job = New-TestJob
+    Expand-ImportArchive $a $dest $job ''
+    Test-Path -LiteralPath (Join-Path $dest 'kakuu\Game.exe') | Should Be $true
+    $job.Done | Should Be $job.Total
+  }
+  It 'tar.exe で読めない名前（♥ など）なら、7-Zip を入れるよう言い、展開先を残さない' {
+    $a = New-Test7z (Join-Path $TestDrive 'heart.7z') @{ "kakuu${H}\Game.exe" = 'x' }
+    if (-not $a) { Set-TestInconclusive '7z を作れませんでした'; return }
+    $dest = Join-Path $TestDrive 'sz5'
+    { Expand-ImportArchive $a $dest (New-TestJob) '' } | Should Throw '7-Zip'
+    Test-Path -LiteralPath $dest | Should Be $false
   }
 }
 
@@ -153,10 +235,18 @@ Describe 'ConvertTo-ImportExpandError' {
   It 'パスワード付き' {
     ConvertTo-ImportExpandError "tar.exe: Couldn't read passphrase: No such file or directory" | Should Match 'パスワード'
     ConvertTo-ImportExpandError 'tar.exe: The archive header is encrypted, but currently not supported' | Should Match 'パスワード'
+    ConvertTo-ImportExpandError 'ERROR: Data Error in encrypted file. Wrong password? : a\Game.exe' | Should Match 'パスワード'
+    ConvertTo-ImportExpandError 'ERROR: C:\x\a.7z : Cannot open encrypted archive. Wrong password?' | Should Match 'パスワード'
   }
   It '壊れている・読めない形式' {
     ConvertTo-ImportExpandError 'tar.exe: Truncated ZIP file header' | Should Match '壊れているか'
     ConvertTo-ImportExpandError 'tar.exe: Unrecognized archive format' | Should Match '壊れているか'
+    ConvertTo-ImportExpandError 'ERROR: C:\x\a.7z : Cannot open the file as archive' | Should Match '壊れているか'
+    ConvertTo-ImportExpandError 'ERROR: C:\x\a.7z : Is not archive' | Should Match '壊れているか'
+  }
+  It 'PC の文字コードで表せない名前（tar.exe）は、7-Zip を入れるよう言う' {
+    ConvertTo-ImportExpandError 'tar.exe: Archive entry has empty or unreadable filename ... skipping.' | Should Match '7-Zip か NanaZip を入れる'
+    ConvertTo-ImportExpandError "tar.exe: Error opening archive: Failed to open 'C:\x\a?.7z'" | Should Match '7-Zip か NanaZip を入れる'
   }
   It 'ほかは最後の行を添える' {
     ConvertTo-ImportExpandError "a`ntar.exe: Something odd" | Should Match 'Something odd'

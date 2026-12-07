@@ -1,7 +1,11 @@
 ﻿# owned-import.ps1 — 所持チェックの「新しい版を取り込む」処理（画面なし）。
 # owned-core.ps1・owned-identify.ps1・owned-rename.ps1・owned-dedupe.ps1・owned-updates.ps1・owned-web-core.ps1 のあとに読み込みます。
-# 落としたアーカイブ（zip・7z・rar）を Windows に入っている tar.exe（libarchive）で古い版の横に展開し、
-# セーブを引き継いで古い版を片付け、フォルダ名の版を新しくします。ネットには何も送りません。
+# 落としたアーカイブを古い版の横に展開し、セーブを引き継いで古い版を片付け、フォルダ名の版を新しくします。ネットには何も送りません。
+# 展開のしかた：
+#   ・zip は .NET で読む（追加のインストールなし。名前は UTF-8 の印があれば UTF-8、なければ日本語の Windows の CP932）
+#   ・7z・rar は 7-Zip か NanaZip があればそれで（♥ などを含む名前も、パスワード付きの判定も確か）、
+#     なければ Windows に入っている tar.exe（libarchive）で。tar.exe は PC の文字コード（日本語の Windows なら CP932）で
+#     表せない文字（♥ など）を含む名前・パスを扱えないので、そのときは理由を出して 7-Zip を入れるか展開したフォルダを選んでもらう
 
 # 展開の途中に置く作業用のフォルダの名前の頭（古い版と同じフォルダに作る。最後は名前を変えるだけで済むように）
 $script:ImportTempPrefix = '.gpt-import-'
@@ -10,11 +14,37 @@ $script:ImportTempPrefix = '.gpt-import-'
 $script:ImportJunkDirs = @('__MACOSX')
 $script:ImportJunkFiles = @('desktop.ini', 'Thumbs.db', '.DS_Store')
 
-# Windows に入っている tar.exe（bsdtar）。Git などの GNU tar を拾わないよう、場所を決めて使う
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+
+# Windows に入っている tar.exe（bsdtar）。Git などの GNU tar を拾わないよう、場所を決めて使う。なければ ''
 function Get-TarPath {
   $p = Join-Path $env:SystemRoot 'System32\tar.exe'
-  if (-not [IO.File]::Exists($p)) { throw 'この Windows にはアーカイブを展開する tar.exe がありません。ほかのツールで展開して、「展開したフォルダを選ぶ」で選んでください。' }
-  return $p
+  if ([IO.File]::Exists($p)) { return $p }
+  return ''
+}
+
+# 7-Zip（7z.exe）か NanaZip（NanaZipC.exe）。なければ ''
+function Get-SevenZipPath {
+  foreach ($pf in @($env:ProgramW6432, $env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+    if (-not $pf) { continue }
+    $p = Join-Path $pf '7-Zip\7z.exe'
+    if ([IO.File]::Exists($p)) { return $p }
+  }
+  # NanaZip（ストアのアプリ）は WindowsApps の実行エイリアスで呼べる
+  if ($env:LOCALAPPDATA) {
+    $n = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\NanaZipC.exe'
+    if (Test-Path -LiteralPath $n) { return $n }
+  }
+  return ''
+}
+
+# アーカイブを何で展開するか：'zip'（.NET）/ '7zip' / 'tar' / ''（展開できるものがない）
+function Get-ImportExtractor([string]$Archive, $SevenZip = 'auto') {
+  if ($Archive -match '(?i)\.zip$') { return 'zip' }
+  $sz = if ($SevenZip -eq 'auto') { Get-SevenZipPath } else { [string]$SevenZip }
+  if ($sz) { return '7zip' }
+  if (Get-TarPath) { return 'tar' }
+  return ''
 }
 
 # 取り込めるアーカイブの名前か。だめなら理由、よければ ''
@@ -30,47 +60,59 @@ function Get-ImportArchiveProblem([string]$Path) {
   return ''
 }
 
-# tar.exe のエラーの文を、することがわかる文にする
+# 展開のエラーの文（tar.exe・7-Zip）を、することがわかる文にする
 function ConvertTo-ImportExpandError([string]$Err) {
   $tool = 'ほかのツール（7-Zip など）で展開して、「展開したフォルダを選ぶ」で選んでください。'
-  if ($Err -match '(?i)passphrase|encrypt') { return "パスワード付きのアーカイブは展開できません。$tool" }
+  if ($Err -match '(?i)passphrase|encrypt|wrong password') { return "パスワード付きのアーカイブは展開できません。$tool" }
   if ($Err -match '(?i)no space|disk full|not enough space') { return 'ドライブの空きが足りないので、展開できませんでした。古い版と同じドライブの空きを増やしてください。' }
-  if ($Err -match '(?i)unrecognized archive format|truncated|damaged|corrupt|invalid|bad .* header|unsupported') {
+  if ($Err -match '(?i)unreadable filename|failed to open') {
+    return "名前に、この PC の文字コードで表せない文字（♥ など）があるので、Windows の機能では展開できませんでした。7-Zip か NanaZip を入れると展開できます。または、$tool"
+  }
+  if ($Err -match '(?i)unrecognized archive format|truncated|damaged|corrupt|invalid|bad .* header|unsupported|can ?not open the file as archive|is not archive|unexpected end|data error|crc failed|headers error') {
     return "アーカイブが壊れているか、読めない形式です。落とし直すか、$tool"
   }
   $last = @($Err -split "`r?`n" | Where-Object { $_.Trim() } | Where-Object { $_ -notmatch 'Error exit delayed' }) | Select-Object -Last 1
   return "展開できませんでした（$(([string]$last).Trim())）。$tool"
 }
 
-# tar.exe を動かす。-v の展開なら、標準エラーの「x 名前」の行を数えて $Job.Done を進める。
-# $Job.CancelRequested が立ったら止めて throw 'cancelled'。戻り値: ExitCode / Out / Err（エラーの行。最後の 30 行まで）
-function Invoke-TarProcess([string]$TarPath, [string[]]$Arguments, $Job = $null) {
-  $quoted = @($Arguments | ForEach-Object { if ($_.StartsWith('-')) { $_ } else { '"' + $_.TrimEnd('\') + '"' } })
-  $psi = New-Object Diagnostics.ProcessStartInfo $TarPath, ($quoted -join ' ')
+# 展開のコマンドを動かす。標準出力・標準エラーの行のうち $ProgressRe に当たるものを数えて $Job.Done を進める。
+# $Job.CancelRequested が立ったら止めて throw 'cancelled'。
+# 戻り値: ExitCode / OutCount（進み具合でない標準出力の空でない行の数）/ Err（標準エラーの行。最後の 30 行まで）
+function Invoke-ExtractProcess([string]$Exe, [string[]]$Arguments, $Job = $null, [string]$ProgressRe = '') {
+  $quoted = @($Arguments | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } })
+  $psi = New-Object Diagnostics.ProcessStartInfo $Exe, ($quoted -join ' ')
   $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
   $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
   $p = [Diagnostics.Process]::Start($psi)
   try {
     # パスワードを聞かれても答えない（パスワード付きはすぐ失敗にする）
     $p.StandardInput.Close()
-    $outTask = $p.StandardOutput.ReadToEndAsync()
     $errs = New-Object System.Collections.Generic.List[string]
-    $lineTask = $p.StandardError.ReadLineAsync()
-    while ($true) {
+    $outCount = 0
+    $readers = @($p.StandardOutput, $p.StandardError)
+    $tasks = @($readers[0].ReadLineAsync(), $readers[1].ReadLineAsync())
+    $open = 2
+    while ($open -gt 0) {
       if ($Job -and $Job.CancelRequested) {
         try { $p.Kill() } catch { }
         [void]$p.WaitForExit(10000)
         throw 'cancelled'
       }
-      if (-not $lineTask.Wait(250)) { continue }
-      $line = $lineTask.Result
-      if ($null -eq $line) { break }
-      if ($line.StartsWith('x ')) { if ($Job) { $Job.Done = [int]$Job.Done + 1 } }
-      else { $errs.Add($line); if ($errs.Count -gt 30) { $errs.RemoveAt(0) } }
-      $lineTask = $p.StandardError.ReadLineAsync()
+      $i = [Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]@($tasks | Where-Object { $_ }), 250)
+      if ($i -lt 0) { continue }
+      for ($k = 0; $k -lt 2; $k++) {
+        $t = $tasks[$k]
+        if (-not $t -or -not $t.IsCompleted) { continue }
+        $line = $t.Result
+        if ($null -eq $line) { $tasks[$k] = $null; $open--; continue }
+        if ($ProgressRe -and $line -match $ProgressRe) { if ($Job) { $Job.Done = [int]$Job.Done + 1 } }
+        elseif ($k -eq 1) { $errs.Add($line); if ($errs.Count -gt 30) { $errs.RemoveAt(0) } }
+        elseif ($line.Trim()) { $outCount++ }
+        $tasks[$k] = $readers[$k].ReadLineAsync()
+      }
     }
     $p.WaitForExit()
-    return [pscustomobject]@{ ExitCode = $p.ExitCode; Out = $outTask.Result; Err = ($errs -join "`n") }
+    return [pscustomobject]@{ ExitCode = $p.ExitCode; OutCount = $outCount; Err = ($errs -join "`n") }
   } finally { $p.Dispose() }
 }
 
@@ -80,27 +122,83 @@ function Remove-ImportTemp([string]$Dir) {
   try { Remove-Item -LiteralPath $Dir -Recurse -Force -ErrorAction Stop } catch { }
 }
 
-# $Archive を $Dest（まだないこと）へ展開する。$Job があれば進み具合（Done / Total）と「やめる」を見る。
-# 失敗した・やめたときは $Dest を消してから throw（やめたときは 'cancelled'）
-function Expand-ImportArchive([string]$Archive, [string]$Dest, $Job = $null, [string]$TarPath = '') {
-  if (-not $TarPath) { $TarPath = Get-TarPath }
-  if ([IO.Directory]::Exists($Dest) -or [IO.File]::Exists($Dest)) { throw "展開先がもうあります: $Dest" }
-  # zip の名前：UTF-8 の印のないものは、日本語の Windows で作った zip と同じ CP932 で読む（PC の文字コードの設定に頼らない）。
-  # 印のあるものは UTF-8 のまま。zip 以外には効かない
-  $charset = @('--options', 'zip:hdrcharset=CP932')
+# zip を .NET で展開する。先に全部の名前を確かめ、外へ書き出す名前（..\・ドライブ名など）があれば何も書かない
+function Expand-ZipArchive([string]$Archive, [string]$Dest, $Job = $null) {
+  $broken = 'パスワード付きか、壊れているか、読めない形式のアーカイブです。落とし直すか、ほかのツール（7-Zip など）で展開して、「展開したフォルダを選ぶ」で選んでください。'
+  $root = [IO.Path]::GetFullPath($Dest).TrimEnd('\') + '\'
+  try { $zip = [IO.Compression.ZipFile]::Open($Archive, [IO.Compression.ZipArchiveMode]::Read, [Text.Encoding]::GetEncoding(932)) }
+  catch [IO.InvalidDataException] { throw $broken }
+  # .NET はパスワード付きの中身を確かめずに（壊れた中身のまま）書き出すので、先に暗号の印（汎用フラグの 1 ビット目）を見る
+  $flag = [IO.Compression.ZipArchiveEntry].GetField('_generalPurposeBitFlag', [Reflection.BindingFlags]'NonPublic,Instance')
   try {
-    $list = Invoke-TarProcess $TarPath (@('-tf', $Archive) + $charset) $Job
-    if ($list.ExitCode -ne 0) { throw (ConvertTo-ImportExpandError $list.Err) }
-    if ($Job) { $Job.Total = @(([string]$list.Out) -split "`r?`n" | Where-Object { $_.Trim() }).Count; $Job.Done = 0 }
+    if ($flag) {
+      foreach ($e in $zip.Entries) {
+        if ([int]$flag.GetValue($e) -band 1) { throw 'パスワード付きのアーカイブは展開できません。ほかのツール（7-Zip など）で展開して、「展開したフォルダを選ぶ」で選んでください。' }
+      }
+    }
+    $todo = New-Object System.Collections.Generic.List[object]
+    foreach ($e in $zip.Entries) {
+      $rel = $e.FullName.Replace('/', '\')
+      if (-not $rel.Trim('\')) { continue }
+      try { $full = [IO.Path]::GetFullPath([IO.Path]::Combine($root, $rel)) }
+      catch { throw "アーカイブの中に Windows で使えない名前があるので、展開しませんでした（$rel）。" }
+      if (-not $full.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { throw 'アーカイブの中に外へ書き出す名前（..\ など）があるので、展開しませんでした。' }
+      $todo.Add(@($e, $full, ($rel.EndsWith('\'))))
+    }
+    if ($Job) { $Job.Total = $todo.Count; $Job.Done = 0 }
     [void][IO.Directory]::CreateDirectory($Dest)
-    $r = Invoke-TarProcess $TarPath (@('-xvf', $Archive, '-C', $Dest) + $charset) $Job
-    if ($r.ExitCode -ne 0) { throw (ConvertTo-ImportExpandError $r.Err) }
+    foreach ($x in $todo) {
+      if ($Job -and $Job.CancelRequested) { throw 'cancelled' }
+      if ($x[2]) { [void][IO.Directory]::CreateDirectory($x[1]) }
+      else {
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($x[1]))
+        try { [IO.Compression.ZipFileExtensions]::ExtractToFile($x[0], $x[1], $true) }
+        catch [IO.InvalidDataException] { throw $broken }
+      }
+      if ($Job) { $Job.Done = [int]$Job.Done + 1 }
+    }
+  } finally { $zip.Dispose() }
+}
+
+# 7-Zip（NanaZip）で展開する。-p に違う文字を渡しておき、パスワード付きは聞かずに失敗させる
+function Expand-SevenZipArchive([string]$Exe, [string]$Archive, [string]$Dest, $Job = $null) {
+  $list = Invoke-ExtractProcess $Exe @('l', '-ba', '-pX', $Archive) $Job
+  if ($list.ExitCode -ne 0) { throw (ConvertTo-ImportExpandError $list.Err) }
+  if ($Job) { $Job.Total = $list.OutCount; $Job.Done = 0 }
+  [void][IO.Directory]::CreateDirectory($Dest)
+  $r = Invoke-ExtractProcess $Exe @('x', '-y', '-bb1', '-bsp0', '-pX', "-o$Dest", $Archive) $Job '^- '
+  if ($r.ExitCode -ne 0) { throw (ConvertTo-ImportExpandError $r.Err) }
+}
+
+# Windows の tar.exe で展開する（7-Zip がないとき）。-v の「x 名前」の行で進み具合を数える
+function Expand-TarArchive([string]$Exe, [string]$Archive, [string]$Dest, $Job = $null) {
+  $list = Invoke-ExtractProcess $Exe @('-tf', $Archive) $Job
+  if ($list.ExitCode -ne 0) { throw (ConvertTo-ImportExpandError $list.Err) }
+  if ($Job) { $Job.Total = $list.OutCount; $Job.Done = 0 }
+  [void][IO.Directory]::CreateDirectory($Dest)
+  $r = Invoke-ExtractProcess $Exe @('-xvf', $Archive, '-C', $Dest) $Job '^x '
+  if ($r.ExitCode -ne 0) { throw (ConvertTo-ImportExpandError $r.Err) }
+}
+
+# $Archive を $Dest（まだないこと）へ展開する。$Job があれば進み具合（Done / Total）と「やめる」を見る。
+# $SevenZip: 'auto'（探す）か 7-Zip の場所か ''（使わない）。失敗した・やめたときは $Dest を消してから throw（やめたときは 'cancelled'）
+function Expand-ImportArchive([string]$Archive, [string]$Dest, $Job = $null, $SevenZip = 'auto') {
+  if ([IO.Directory]::Exists($Dest) -or [IO.File]::Exists($Dest)) { throw "展開先がもうあります: $Dest" }
+  $sz = if ($SevenZip -eq 'auto') { Get-SevenZipPath } else { [string]$SevenZip }
+  try {
+    switch (Get-ImportExtractor $Archive $sz) {
+      'zip'  { Expand-ZipArchive $Archive $Dest $Job }
+      '7zip' { Expand-SevenZipArchive $sz $Archive $Dest $Job }
+      'tar'  { Expand-TarArchive (Get-TarPath) $Archive $Dest $Job }
+      default { throw '7z・rar を展開できるものがありません。7-Zip か NanaZip を入れるか、ほかのツールで展開して、「展開したフォルダを選ぶ」で選んでください。' }
+    }
     if ($Job) { $Job.Done = $Job.Total }
   } catch {
     Remove-ImportTemp $Dest
     throw
   }
 }
+
 
 # 展開したものの中身の場所：中が 1 つのフォルダだけ（数えないものは除く）で、そこがゲームの印のあるフォルダでなければ、その中へ入る（3 階層まで）。
 # 「作品.zip の中の 作品\Game.exe」を「新しい名前\作品\Game.exe」にしないため
@@ -182,7 +280,7 @@ function Get-ImportPlan($Owned, [string]$Source, [string]$Version, [string[]]$Ga
 # 新しい版を置く前の失敗・やめたときは、古い版に触らずに throw する。置いたあとの失敗（古い版を消せないなど）は Notes で知らせる。
 # 戻り値: NewPath / OldPath / OldRemoved / OldRecycled（ごみ箱へ送った）/ SavesBackedUp / SavesCopied / SaveBackupDir / Log（消した記録。なければ ''）/ ArchiveRemoved / Notes
 function Invoke-VersionImport($Plan, [string]$OldMode, [bool]$HardOk, [string]$ArchiveMode, [string]$LogDir, $Links, [string]$LinksPath,
-    [string]$SaveBackupDir, $Job = $null, [scriptblock]$Remover = $null, [string]$TarPath = '') {
+    [string]$SaveBackupDir, $Job = $null, [scriptblock]$Remover = $null, $SevenZip = 'auto') {
   if (-not $Remover) { $Remover = $script:DefaultRemover }
   $old = $Plan.OldPath; $new = $Plan.NewPath
   $notes = New-Object System.Collections.Generic.List[string]
@@ -201,7 +299,7 @@ function Invoke-VersionImport($Plan, [string]$OldMode, [bool]$HardOk, [string]$A
   if ($Plan.SourceIsArchive) {
     $tmp = Join-Path (Split-Path -Parent $old) ($script:ImportTempPrefix + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
     & $say '展開しています…'
-    Expand-ImportArchive $Plan.Source $tmp $Job $TarPath
+    Expand-ImportArchive $Plan.Source $tmp $Job $SevenZip
     try {
       $content = Get-ImportContentRoot $tmp
       if (-not (Test-ImportHasGame $content)) {

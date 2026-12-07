@@ -362,7 +362,7 @@ export function mountUpdates(root, ctx) {
       preview,
       el('div', { class: 'buttons' }, ok, cancel),
       el('p', { class: 'faint', style: 'margin:0;font-size:13px' },
-        '展開には Windows に入っている機能を使います。パスワード付きのアーカイブや分割したアーカイブは、ほかのツールで展開してから「展開したフォルダを選ぶ」で選んでください。展開している間は「やめる」で止められます（古い版には触りません）。'));
+        'zip は追加のインストールなしで展開できます。7z・rar は 7-Zip か NanaZip が入っていればそれを使い、なければ Windows に入っている機能で試します（♥ などを含む名前は 7-Zip か NanaZip が要ります）。パスワード付きのアーカイブや分割したアーカイブは、ほかのツールで展開してから「展開したフォルダを選ぶ」で選んでください。展開している間は「やめる」で止められます（古い版には触りません）。'));
   }
 
   function editor(r) {
