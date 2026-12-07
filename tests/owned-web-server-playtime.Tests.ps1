@@ -77,3 +77,48 @@ Describe 'ライブラリの遊んだ時間：画面を閉じても、遊び終�
   }
   Stop-TestServer $srv   # 上で失敗したときに残さない
 }
+
+Describe '遊んでいる途中の作品は、消す・名前を変えるを断る' {
+  $data = Join-Path $TestDrive 'play-guard'
+  $games = Join-Path $TestDrive 'ゲーム-play-guard'
+  $old = Join-Path $games '架空の冒険2 v1.02 [RJ01000030]'; $new = Join-Path $games '架空の冒険2 v1.10 [RJ01000030]'
+  $a = Join-Path $games '番号のない作品A'
+  foreach ($d in $old, $new, $a) { New-Item -ItemType Directory -Force $d | Out-Null; Set-Content -LiteralPath (Join-Path $d 'Game.exe') 'x' }
+  Set-Content -LiteralPath (Join-Path $a 'readme.txt') '作品番号 RJ01000020 です'
+  New-UpdatesData $data @($games)
+  $fake = [ordered]@{ search = [ordered]@{}; titles = [ordered]@{ RJ01000020 = '架空の作品A'; RJ01000030 = '架空の冒険2' } }
+  [IO.File]::WriteAllText((Join-Path $data 'fake-dlsite.json'), (ConvertTo-Json -InputObject $fake -Depth 5), (New-Object Text.UTF8Encoding $false))
+  $srv = Start-TestServer $data 18795 -ExtraArgs @('-FakeLaunch', '-FakePlaySeconds', '120', '-PlayPollSeconds', '1', '-FakeDLsite', '-NoRecycle')
+  [void](Invoke-JobWait $srv '/api/library/collect')
+
+  It '遊んでいる古い版は、重なった作品として消せない（400 で理由）' {
+    (Invoke-Api $srv 'POST' '/api/library/launch' @{ path = $old }).launched | Should Be $true
+    [void](Invoke-JobWait $srv '/api/dedupe/collect')
+    $d = Invoke-Api $srv 'GET' '/api/dedupe'
+    $oid = (@($d.groups[0].items | Where-Object { $_.path -eq $old })[0]).id
+    $r = Send-Http $srv 'POST' '/api/dedupe/delete' @{ deletes = @($oid); hard = 'yes'; gen = $d.gen; saves = 'backup' }
+    $r.Status | Should Be 400
+    $r.Body.error | Should Match '遊んでいる途中'
+    Test-Path -LiteralPath $old | Should Be $true
+  }
+  It 'セーブを写すときは、写し先（残すほう）を遊んでいても断る' {
+    $d = Invoke-Api $srv 'GET' '/api/dedupe'
+    # 遊んでいるのは古い版。新しい版を消して古い版を残し、セーブを古い版へ写す、は断る
+    $nid = (@($d.groups[0].items | Where-Object { $_.path -eq $new })[0]).id
+    (Send-Http $srv 'POST' '/api/dedupe/delete' @{ deletes = @($nid); hard = 'yes'; gen = $d.gen; saves = 'copy' }).Status | Should Be 400
+    Test-Path -LiteralPath $new | Should Be $true
+  }
+  It '遊んでいる作品のフォルダ名は変えない（400 で理由）' {
+    (Invoke-Api $srv 'POST' '/api/library/launch' @{ path = $a }).launched | Should Be $true
+    [void](Invoke-JobWait $srv '/api/rename/collect')
+    [void](Invoke-JobWait $srv '/api/rename/titles')
+    $r = Invoke-Api $srv 'GET' '/api/rename'
+    $row = @($r.rows | Where-Object { $_.oldName -eq '番号のない作品A' })[0]
+    $row.state | Should Be 'ok'
+    $res = Send-Http $srv 'POST' '/api/rename/apply' @{ ids = @($row.id); gen = $r.gen }
+    $res.Status | Should Be 400
+    $res.Body.error | Should Match '遊んでいる途中'
+    Test-Path -LiteralPath $a | Should Be $true
+  }
+  Stop-TestServer $srv
+}

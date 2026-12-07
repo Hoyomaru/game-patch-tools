@@ -232,6 +232,8 @@ Register-Route 'POST' '/api/rename/apply' {
   Assert-NotBusy
   $ids = ConvertTo-StrictIntList $Req.Body.ids 'ids'
   if (-not $ids.Count) { throw '名前を変えるフォルダにチェックを入れてください。' }
+  $all = @($script:Rename.Targets)
+  Assert-NotPlaying @(foreach ($i in $ids) { if ($i -ge 0 -and $i -lt $all.Count) { [string]$all[$i].Path } }) '名前を変えてください'
   for ($i = 0; $i -lt @($script:Rename.Targets).Count; $i++) {
     $t = $script:Rename.Targets[$i]
     if ($t.State -eq 'ok' -and $ids -notcontains $i) { $t.State = 'skip' }
@@ -343,6 +345,8 @@ Register-Route 'POST' '/api/dedupe/delete' {
     if ($sel.Count) { $touched.Add($grp) }
   }
   if (-not $touched.Count) { throw '消すものがありません（ごみ箱が使えないものを消さないことにしたときは、ほかのものにチェックを入れてください）。' }
+  # 消すもの（セーブを写すときは、写し先の残すほうも）を遊んでいる途中なら断る
+  Assert-NotPlaying @(foreach ($grp in $touched) { foreach ($it in @($grp.Items)) { if ($it.Delete -or $saveMode -eq 'copy') { [string]$it.Path } } }) '消してください'
   $id = Start-OwnedJob $JobHost 'dedupe-delete' {
     param($Job, $A)
     $Job.Message = '消しています…'

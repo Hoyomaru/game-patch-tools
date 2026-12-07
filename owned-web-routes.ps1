@@ -251,6 +251,7 @@ Register-Route 'POST' '/api/updates/rename' {
   param($Req)
   if (Test-JobBusy $JobHost) { throw 'ほかの処理が動いています。終わるのを待ってください。' }
   $p = Get-VersionRenamePlan ([string]$Req.Body.code) ([string]$Req.Body.version)
+  Assert-NotPlaying @([string]$p.Row.Path) 'フォルダ名を直してください'
   $links = Read-OwnedLinks $LinksPath
   $r = Invoke-VersionRename $p.Row $p.NewName $RenameLogDir $links $LinksPath
   if (-not $r.Done) { throw $r.Reason }
@@ -286,15 +287,28 @@ function Invoke-RenameUndo([string]$log) {
 
 # ---------- 新しい版を取り込む（落としたアーカイブか展開したフォルダで、古い版を入れ替える） ----------
 
+# ライブラリから起動して遊んでいる途中の作品に触る操作（消す・名前を変える・入れ替える）を断る。
+# $Paths のどれかが、遊んでいる作品のフォルダと同じか、その中か、それを含むなら throw（$What は「〜してください」の部分）
+function Assert-NotPlaying([string[]]$Paths, [string]$What) {
+  foreach ($ps in @($script:PlaySessions.Values)) {
+    if (-not $ps) { continue }
+    $playing = [string]$ps.Path
+    if (-not $playing) { continue }
+    foreach ($p in @($Paths | Where-Object { $_ })) {
+      if ((Test-SameOrUnder $playing $p) -or (Test-SameOrUnder $p $playing)) {
+        throw "「$(Split-Path -Leaf $p)」を遊んでいる途中です。ゲームを終えてから$What。"
+      }
+    }
+  }
+}
+
 # 取り込みの計画。戻り値: @{ State; Owned（持っている作品の 1 件）; Plan（Get-ImportPlan） }
 function Get-NewVersionPlan([string]$Code, [string]$Source, [string]$Version) {
   $st = Read-WebState $StatePath
   $o = @($st.Owned | Where-Object { $_.Code -eq $Code }) | Select-Object -First 1
   if (-not $o) { throw 'その作品が見つかりません。「AS で更新を調べる」をやり直してください。' }
   $plan = Get-ImportPlan $o $Source $Version @((Get-OwnedSettings).gameDirs)
-  foreach ($ps in @($script:PlaySessions.Values)) {
-    if ($ps -and (Test-SameOrUnder ([string]$ps.Path) $plan.OldPath)) { throw '古い版のゲームを遊んでいる途中です。ゲームを終えてから取り込んでください。' }
-  }
+  Assert-NotPlaying @($plan.OldPath) '取り込んでください'
   [pscustomobject]@{ State = $st; Owned = $o; Plan = $plan }
 }
 
