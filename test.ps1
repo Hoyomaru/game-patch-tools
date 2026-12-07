@@ -2,7 +2,7 @@
   test.ps1  —  テストをまとめて回す（手元用）
 
   node --test のあと、Pester のテストをファイルごとに別の Windows PowerShell で同時に回します。
-  1 本ずつだと約 3 分かかるところが、8 本同時で約 1 分になります。
+  1 本ずつだと約 3 分かかるところが、8 本同時で約 40 秒になります。
   サーバーを起動するテストは、ファイルごとに別の port を使っているので、同時に回しても取り合いません
   （新しいテストでサーバーを起動するときも、ほかのファイルと重ならない port にしてください）。
 
@@ -11,7 +11,7 @@
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Filter owned-web*   # 名前で絞る（Pester だけ回す）
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Parallel 4          # 同時に回す数
 
-  CI（.github/workflows/ci.yml）はこれを使わず、Pester を 3 つのジョブに分けて回します。
+  CI（.github/workflows/ci.yml）はこれを使わず、Pester を 4 つのジョブに分けて回します。
 #>
 [CmdletBinding()]
 param(
@@ -33,8 +33,10 @@ if (-not $Filter) {
 }
 
 $pattern = if ($Filter) { "$Filter.Tests.ps1" } else { '*.Tests.ps1' }
-# 大きいファイルほど時間がかかりやすいので先に始める（最後に長いものが 1 本だけ残るのを避ける）
-$files = @(Get-ChildItem -LiteralPath tests -Filter $pattern -File | Sort-Object Length -Descending)
+# 時間のかかるファイルを先に始める（最後に長いものが残って待つのを避ける）。別プロセス（サーバー・Edge の代わり）を
+# 動かして待つテストがいちばん長いので先に、ほかは大きいファイルから
+$slow = { [bool](Select-String -LiteralPath $_.FullName -Pattern 'Start-TestServer|New-FakeWaitExe' -Quiet) }
+$files = @(Get-ChildItem -LiteralPath tests -Filter $pattern -File | Sort-Object @{ Expression = $slow; Descending = $true }, @{ Expression = 'Length'; Descending = $true })
 if ($files.Count -eq 0) { Write-Host "テストのファイルがありません（$pattern）" -ForegroundColor Red; exit 1 }
 $Parallel = [Math]::Max(1, $Parallel)
 Write-Host "== Pester（$($files.Count) ファイル、$Parallel 本ずつ同時に）" -ForegroundColor Cyan

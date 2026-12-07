@@ -287,7 +287,7 @@ AS Patch Finder のバージョンの読み取りや最新の判定、画面の�
 node --test "tests/*.test.js"
 ```
 
-所持チェック（`owned-*.ps1`）を変えたら、Pester のテストで確かめます（Windows に最初から入っている Pester 3.4 で動きます）。`test.ps1` は上の node のテストと、Pester をファイルごとに 8 本同時に回します（約 1 分。1 本ずつだと約 3 分）。
+所持チェック（`owned-*.ps1`）を変えたら、Pester のテストで確かめます（Windows に最初から入っている Pester 3.4 で動きます）。`test.ps1` は上の node のテストと、Pester をファイルごとに 8 本同時に回します（約 40 秒。1 本ずつだと約 3 分）。
 
 ```
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1
@@ -295,7 +295,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1
 
 1 つのファイルだけなら `-Filter owned-dedupe`、Pester を 1 本ずつ回すなら `powershell.exe -NoProfile -Command "Invoke-Pester -Script tests -EnableExit"`。サーバーを起動するテストはファイルごとに別の port を使っているので、新しく足すときもほかのファイルと重ならない port にします。
 
-GitHub に push すると、CI（`.github/workflows/ci.yml`）で上の 2 つと、`*.ps1` の構文・文字コード（UTF-8 BOM 付きか）のチェックが走ります。JavaScript は Ubuntu、Pester は Windows のジョブ 3 つに分けて同時に回します（時間のかかるファイルの振り分けは ci.yml の `$shards`。書いていないファイルは `rest` で回ります）。
+GitHub に push すると、CI（`.github/workflows/ci.yml`）で上の 2 つと、`*.ps1` の構文・文字コード（UTF-8 BOM 付きか）のチェックが走ります。JavaScript は Ubuntu、Pester は Windows のジョブ 4 つに分けて同時に回します（時間のかかるファイルの振り分けは ci.yml の `$shards`。書いていないファイルは `rest` で回ります）。
 
 ### AS Patch Finder の更新の出し方
 
