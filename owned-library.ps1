@@ -45,10 +45,10 @@ function ConvertTo-LibraryDate($Value) {
   try { return [datetime]::Parse([string]$Value, [Globalization.CultureInfo]::InvariantCulture) } catch { return [datetime]::MinValue }
 }
 
-# 目録（owned-library.json）。形: { ScannedAt; MissingDirs; Items: [ Get-LibraryItems の行 ] }
+# 目録（owned-library.json）。形: { ScannedAt; MissingDirs; UnreadableDirs（開けなかったフォルダ）; Items: [ Get-LibraryItems の行 ] }
 # ないときは空。読めない（壊れている）ときは、横に写しを残して空として読む
 function Read-LibraryCatalog([string]$Path) {
-  $empty = [pscustomobject]@{ ScannedAt = $null; MissingDirs = @(); Items = @() }
+  $empty = [pscustomobject]@{ ScannedAt = $null; MissingDirs = @(); UnreadableDirs = @(); Items = @() }
   if (-not (Test-Path -LiteralPath $Path)) { return $empty }
   try {
     $o = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -62,7 +62,8 @@ function Read-LibraryCatalog([string]$Path) {
       })
     return [pscustomobject]@{
       ScannedAt = $(if ($o.ScannedAt) { [string]$o.ScannedAt } else { $null })
-      MissingDirs = @($o.MissingDirs | Where-Object { $_ } | ForEach-Object { [string]$_ }); Items = $items
+      MissingDirs = @($o.MissingDirs | Where-Object { $_ } | ForEach-Object { [string]$_ })
+      UnreadableDirs = @($o.UnreadableDirs | Where-Object { $_ } | ForEach-Object { [string]$_ }); Items = $items
     }
   } catch {
     Save-BrokenCopy $Path | Out-Null
@@ -75,6 +76,7 @@ function Save-LibraryCatalog([string]$Path, $Catalog) {
   $o = [ordered]@{
     ScannedAt = $Catalog.ScannedAt
     MissingDirs = @($Catalog.MissingDirs | Where-Object { $_ })
+    UnreadableDirs = @($Catalog.UnreadableDirs | Where-Object { $_ })
     Items = @(foreach ($i in @($Catalog.Items)) {
         if (-not $i) { continue }
         [ordered]@{

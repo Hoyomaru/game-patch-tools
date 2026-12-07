@@ -281,6 +281,11 @@ export function mountLibrary(root, ctx) {
 
     const notes = [];
     if (d.missingDirs?.length) notes.push(el('p', { class: 'settings-line' }, `集めたときに見つからなかったゲームフォルダ：${d.missingDirs.join('、')}`));
+    if (d.unreadableDirs?.length) {
+      const bad = d.unreadableDirs;
+      const shown = bad.slice(0, 10).join('、') + (bad.length > 10 ? `、ほか ${bad.length - 10} か所` : '');
+      notes.push(el('p', { class: 'settings-line' }, `集めたときに開けなかったフォルダ（この中の作品は出ていません）：${shown}`));
+    }
     if (!d.asReceivedAt) notes.push(el('p', { class: 'settings-line' }, 'AS の結果はまだありません（「更新」の画面で「AS で更新を調べる」を押すと、新しい版・翻訳の有無が出ます）。'));
 
     const n = libraryCounts(d.items);

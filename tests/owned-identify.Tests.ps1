@@ -15,6 +15,39 @@ function New-TestFile([string]$path, [string]$text = 'x', $enc = (New-Object Tex
   [IO.File]::WriteAllText($path, $text, $enc)
 }
 
+Describe 'Get-GameCandidates の開けないフォルダ' {
+  # 自分に「読めない」を付けたフォルダを作る（終わったら外す）
+  $g = Join-Path $TestDrive 'games-locked'
+  New-TestFile (Join-Path $g 'よめる\Game.exe')
+  New-TestFile (Join-Path $g 'とじた\なかの作品\Game.exe')
+  $locked = Join-Path $g 'とじた'
+  $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  & icacls.exe $locked /deny "*$($sid):(OI)(CI)(RD)" | Out-Null
+  try {
+    $bad = New-Object System.Collections.Generic.List[string]
+    $cands = Get-GameCandidates @($g) 3 $bad
+    $names = @($cands | ForEach-Object Name)
+  } finally {
+    & icacls.exe $locked /remove:d "*$sid" | Out-Null
+  }
+
+  It '開けたフォルダの作品は候補になる' { $names -contains 'よめる' | Should Be $true }
+  It '開けなかったフォルダを $Unreadable に入れる' { @($bad) -contains $locked | Should Be $true }
+  It '$script:UnreadableGameDirs にも入れる' { @($script:UnreadableGameDirs) -contains $locked | Should Be $true }
+  It '中の作品は候補にならない（だから知らせる）' { $names -contains 'なかの作品' | Should Be $false }
+  It '開けないものがなければ空' {
+    $ok = New-Object System.Collections.Generic.List[string]
+    [void](Get-GameCandidates @(Join-Path $g 'よめる') 2 $ok)
+    $ok.Count | Should Be 0
+  }
+  It 'ドライブの直下の Windows の隠しフォルダは数えない' {
+    'System Volume Information' -match $script:SystemDirRe | Should Be $true
+    '$RECYCLE.BIN' -match $script:SystemDirRe | Should Be $true
+    'RECYCLE.BIN' -match $script:SystemDirRe | Should Be $false
+    'Recovery games' -match $script:SystemDirRe | Should Be $false
+  }
+}
+
 Describe 'Get-UnknownWorks' {
   $g = Join-Path $TestDrive 'games'
   foreach ($f in 'かくう\Game.exe', 'かくう\www\index.html', 'サークル\あ\Game.exe', 'サークル\い\Game.exe',

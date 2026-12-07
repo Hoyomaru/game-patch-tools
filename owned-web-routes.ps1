@@ -136,7 +136,7 @@ Register-Route 'GET' '/api/updates' {
   $st = Read-WebState $StatePath
   [ordered]@{
     receivedAt = $st.ReceivedAt; ownedAt = $st.OwnedAt; ownedCount = @($st.Owned).Count
-    missingDirs = @($st.MissingDirs); hasResults = [bool]$st.ReceivedAt; rows = @(Get-UpdateDtos $st)
+    missingDirs = @($st.MissingDirs); unreadableDirs = @($st.UnreadableDirs); hasResults = [bool]$st.ReceivedAt; rows = @(Get-UpdateDtos $st)
     checking = (Test-Checking $st); done = [bool]$st.Done; doneAt = $st.DoneAt; checkStartedAt = $st.CheckStartedAt
   }
 }
@@ -146,7 +146,8 @@ $script:OwnedJobBody = {
   param($Job, $A)
   $Job.Message = 'ゲームフォルダを調べています…'
   $missing = @($A.GameDirs | Where-Object { -not (Test-Path -LiteralPath $_) })
-  $cands = Get-GameCandidates $A.GameDirs $A.Depth
+  $bad = New-Object System.Collections.Generic.List[string]
+  $cands = Get-GameCandidates $A.GameDirs $A.Depth $bad
   if ($Job.CancelRequested) { throw 'cancelled' }
   $Job.Message = '持っている作品を集めています…'
   $links = Read-OwnedLinks $A.LinksPath
@@ -154,6 +155,7 @@ $script:OwnedJobBody = {
   @{
     Owned = @($owned | ForEach-Object { [pscustomobject]@{ Code = [string]$_.Code; Path = [string]$_.Path; Name = [string]$_.Name; Version = [string]$_.Version } })
     Missing = $missing
+    Unreadable = $bad.ToArray()
   }
 }
 
@@ -175,13 +177,14 @@ $script:JobFinishers['owned'] = {
   $st.Owned = $owned
   $st.OwnedAt = (Get-Date).ToString('s')
   $st.MissingDirs = @($Result.Missing)
+  $st.UnreadableDirs = @($Result.Unreadable)
   if ($owned.Count) { $st.CheckStartedAt = (Get-Date).ToString('s'); $st.Done = $false; $st.DoneAt = $null }
   Save-WebState $StatePath $st
   if (-not $owned.Count) { throw 'RJ番号がわかる持っている作品が見つかりませんでした。設定の気になるリストとゲームフォルダを確かめてください。' }
   $parts = @($owned | ForEach-Object { if ($_.Version) { "$($_.Code)~$([uri]::EscapeDataString($_.Version))" } else { $_.Code } })
   $url = 'https://www.anime-sharing.com/search/#apf-owned=' + ($parts -join ',') + "&apf-return=$Port.$Token"
   if ($url.Length -gt 30000) { throw "作品が多すぎて渡せません（$($owned.Count) 作品）。" }
-  [ordered]@{ url = $url; ownedCount = $owned.Count; withVersion = @($owned | Where-Object Version).Count; missingDirs = @($Result.Missing) }
+  [ordered]@{ url = $url; ownedCount = $owned.Count; withVersion = @($owned | Where-Object Version).Count; missingDirs = @($Result.Missing); unreadableDirs = @($Result.Unreadable) }
 }
 
 # AS の結果（見出しと行）を確かめてから保存する。戻り値は作品の数
@@ -369,7 +372,7 @@ Register-Route 'POST' '/api/open-folder' {
 # 結果と手元の候補はサーバーのメモリに持つ（起動し直したら照らし合わせ直す）。
 # 候補は「ゲームフォルダ|深さ」が同じあいだだけ使い回す。更新の画面で名前を変えたら捨てる
 
-$script:Check = @{ Results = $null; Cands = $null; CandKey = ''; Missing = @(); RanAt = $null; WishCount = 0 }
+$script:Check = @{ Results = $null; Cands = $null; CandKey = ''; Missing = @(); Unreadable = @(); RanAt = $null; WishCount = 0 }
 
 function Get-CandKey($s) { (@($s.gameDirs) -join '|') + "|$($s.depth)" }
 function Clear-CheckCandidates { $script:Check.Cands = $null; $script:Check.CandKey = '' }
@@ -385,17 +388,19 @@ $script:CheckJobBody = {
   $wish = @(Read-Wishlist $A.Sources $A.Folder)
   if (-not $wish.Count) { throw $A.NoWish }
   if ($Job.CancelRequested) { throw 'cancelled' }
-  if ($A.Cands) { $cands = $A.Cands; $missing = @($A.Missing) }
+  if ($A.Cands) { $cands = $A.Cands; $missing = @($A.Missing); $unreadable = @($A.Unreadable) }
   else {
     $Job.Message = 'ゲームフォルダを調べています…'
     $missing = @($A.GameDirs | Where-Object { -not (Test-Path -LiteralPath $_) })
-    $cands = Get-GameCandidates $A.GameDirs $A.Depth
+    $bad = New-Object System.Collections.Generic.List[string]
+    $cands = Get-GameCandidates $A.GameDirs $A.Depth $bad
+    $unreadable = $bad.ToArray()
   }
   if ($Job.CancelRequested) { throw 'cancelled' }
   $Job.Message = '照らし合わせています…'
   $links = Read-OwnedLinks $A.LinksPath
   $res = @(Compare-Owned $wish $cands $A.Threshold $links)
-  @{ Results = $res; Cands = $cands; Missing = $missing; WishCount = $wish.Count }
+  @{ Results = $res; Cands = $cands; Missing = $missing; Unreadable = $unreadable; WishCount = $wish.Count }
 }
 
 Register-Route 'POST' '/api/check/run' {
@@ -408,7 +413,7 @@ Register-Route 'POST' '/api/check/run' {
   $id = Start-OwnedJob $JobHost 'check' $script:CheckJobBody @{
     Sources = @($s.sources); Folder = $s.bookmarkFolder; GameDirs = @($s.gameDirs); Depth = $s.depth; Threshold = $s.threshold
     LinksPath = $LinksPath; NoWish = (Get-NoWishMessage $s.bookmarkFolder)
-    Cands = $(if ($reuse) { $script:Check.Cands } else { $null }); Missing = @($script:Check.Missing)
+    Cands = $(if ($reuse) { $script:Check.Cands } else { $null }); Missing = @($script:Check.Missing); Unreadable = @($script:Check.Unreadable)
   }
   @{ id = $id; key = $key }
 }
@@ -420,9 +425,10 @@ $script:JobFinishers['check'] = {
   $script:Check.Cands = $Result.Cands
   $script:Check.CandKey = Get-CandKey $s
   $script:Check.Missing = @($Result.Missing)
+  $script:Check.Unreadable = @($Result.Unreadable)
   $script:Check.WishCount = [int]$Result.WishCount
   $script:Check.RanAt = (Get-Date).ToString('s')
-  [ordered]@{ wishCount = $script:Check.WishCount; candCount = @($Result.Cands | ForEach-Object { $_ }).Count; missingDirs = @($Result.Missing) }
+  [ordered]@{ wishCount = $script:Check.WishCount; candCount = @($Result.Cands | ForEach-Object { $_ }).Count; missingDirs = @($Result.Missing); unreadableDirs = @($Result.Unreadable) }
 }
 
 # 気になるリストのうち、ブラウザの Bookmarks ファイル（消せるもの）
@@ -445,7 +451,7 @@ function Get-CheckDto {
   })
   [ordered]@{
     ran = [bool]$script:Check.RanAt; ranAt = $script:Check.RanAt; wishCount = $script:Check.WishCount
-    candCount = @($script:Check.Cands | ForEach-Object { $_ }).Count; missingDirs = @($script:Check.Missing)
+    candCount = @($script:Check.Cands | ForEach-Object { $_ }).Count; missingDirs = @($script:Check.Missing); unreadableDirs = @($script:Check.Unreadable)
     rows = $rows; bookmarkFolder = $s.bookmarkFolder; gameDirCount = @($s.gameDirs).Count; threshold = $s.threshold
     canDelete = $canDelete
     deleteNote = $(if ($canDelete) { '' } else { '自動で消せるのは、気になるリストにブラウザ（Chrome / Edge）のブックマークを足しているときだけです（Session Buddy などのエクスポートしたファイルは消せません）。' })

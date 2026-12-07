@@ -212,6 +212,20 @@ export function freedSize(items, marked) {
   return items.reduce((a, it) => a + (marked.has(it.id) ? Math.max(0, it.size) : 0), 0);
 }
 
+// 飛ばしたゲームフォルダの知らせ（見つからない・開けない）。どちらもなければ ''。
+// missingTail は「見つからない」の文のあとに足す言葉（照らし合わせでは「持っていない」になったことを書く）
+export function skippedDirsText(d, { missingTail = '', max = 10 } = {}) {
+  const missing = d?.missingDirs || [];
+  const bad = d?.unreadableDirs || [];
+  const lines = [];
+  if (missing.length) lines.push(`見つからないゲームフォルダ ${missing.length} か所を飛ばしました。ドライブがつながっているか確かめてください${missingTail}。`, ...missing);
+  if (bad.length) {
+    lines.push(`開けないフォルダ ${bad.length} か所を飛ばしました（権限がない・パスが長すぎる など）。この中の作品は判定できていません。`, ...bad.slice(0, max));
+    if (bad.length > max) lines.push(`ほか ${bad.length - max} か所`);
+  }
+  return lines.join('\n');
+}
+
 // 長い一覧の最初の limit 行と、残りの数
 export function limitRows(rows, limit) {
   return rows.length > limit ? { shown: rows.slice(0, limit), rest: rows.length - limit } : { shown: rows, rest: 0 };

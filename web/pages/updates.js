@@ -1,6 +1,6 @@
 // 「更新」の画面：持っている作品のうち、AS に手元より新しい版があるもの
 import { el, runJob, isJobBusy } from '../app.js';
-import { verText, versionArrow, fixLabel, whenText, filterRows, sortRows, updatesView, limitRows, importPlanLines, importResultLines } from '../lib/format.js';
+import { verText, versionArrow, fixLabel, whenText, filterRows, sortRows, updatesView, limitRows, importPlanLines, importResultLines, skippedDirsText } from '../lib/format.js';
 import { dlsiteUrl, extLink, openFolder, reportError, tsvInput, tableWrap, moreRows, keepFocus, failedState, searchInput, ROW_LIMIT } from '../ui/common.js';
 
 const POLL_MS = 5000;
@@ -152,9 +152,9 @@ export function mountUpdates(root, ctx) {
   // 見つからないゲームフォルダの帯（画面を開いたとき・調べ直したときだけ。届くたびには出し直さない）
   function showMissing() {
     const d = s.data;
-    if (d.missingDirs?.length) {
-      ctx.banner(`見つからないゲームフォルダ ${d.missingDirs.length} か所を飛ばしました。ドライブがつながっているか確かめてください。\n${d.missingDirs.join('\n')}`, 'warn', { key: 'missing' });
-    } else ctx.clearBanner('missing');
+    const skipped = skippedDirsText(d);
+    if (skipped) ctx.banner(skipped, 'warn', { key: 'missing' });
+    else ctx.clearBanner('missing');
   }
 
   function render() {
