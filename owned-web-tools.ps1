@@ -40,7 +40,8 @@ function Get-RenameCodeLabel([string]$Code, [string]$Title) {
 }
 
 function Get-RenameDto {
-  $rows = @(for ($i = 0; $i -lt @($script:Rename.Targets).Count; $i++) {
+  $n = @($script:Rename.Targets).Count
+  $rows = @(for ($i = 0; $i -lt $n; $i++) {
     $t = $script:Rename.Targets[$i]
     $choices = @(@($t.Choices) | Where-Object { $_ } | ForEach-Object { [ordered]@{ code = [string]$_.Code; label = (Get-RenameCodeLabel ([string]$_.Code) ([string]$_.Title)) } })
     if ($t.Code -and -not @($choices | Where-Object { $_.code -eq $t.Code }).Count) {
@@ -246,8 +247,10 @@ Register-Route 'POST' '/api/rename/apply' {
   } finally {
     # 途中で失敗しても、選ばなかった行（skip）を残さない（残すとチェックを入れられなくなる）。
     # 変わったものはライブラリの目録に伝え、一覧から外す（もう一度集め直せば、残りが出る）
-    $moves = if ($r) { @($r.Moves) } else { @($all | Where-Object { & $isMoved $_ } | ForEach-Object { , @([string]$_.Path, [string]$_.NewPath) }) }
-    try { if ($moves.Count) { Update-LibraryAfterChanges -Moves $moves } } catch { Write-OwnedLog $DataDir ("名前を変えたあと、ライブラリの目録を直せませんでした`n" + (Format-ErrorDetail $_)) }
+    # （if の式で代入すると、1 件だけのとき @(古い, 新しい) がほどけて 2 件に見えるので、別々に代入する）
+    if ($r) { $moves = @($r.Moves) }
+    else { $moves = @($all | Where-Object { & $isMoved $_ } | ForEach-Object { , @([string]$_.Path, [string]$_.NewPath) }) }
+    if ($moves.Count) { Update-LibraryAfterChanges -Moves $moves }
     Clear-CheckCandidates
     $script:Rename.Targets = @($all | Where-Object { $_.State -notin 'done' -and -not (& $isMoved $_) })
     foreach ($t in @($script:Rename.Targets)) { if ($t.State -eq 'skip') { $t.State = 'pending' } }
@@ -313,7 +316,8 @@ $script:JobFinishers['dedupe-collect'] = {
 Register-Route 'GET' '/api/dedupe' {
   param($Req)
   $code = ([string]$Req.Query['code']).Trim().ToUpperInvariant()
-  $groups = @(for ($g = 0; $g -lt @($script:Dedupe.Groups).Count; $g++) {
+  $n = @($script:Dedupe.Groups).Count
+  $groups = @(for ($g = 0; $g -lt $n; $g++) {
     $grp = $script:Dedupe.Groups[$g]
     $items = @($grp.Items)
     if ($code -and -not @($items | Where-Object { $_.Code -eq $code }).Count) { continue }
@@ -343,7 +347,8 @@ Register-Route 'POST' '/api/dedupe/delete' {
   # セーブ：'copy'（退避して、残すほうへ写す。省略したとき）か 'backup'（退避だけ）。どちらでも退避はする
   $saveMode = if ([string]$Req.Body.saves -eq 'backup') { 'backup' } else { 'copy' }
   $touched = New-Object System.Collections.Generic.List[object]
-  for ($g = 0; $g -lt @($script:Dedupe.Groups).Count; $g++) {
+  $n = @($script:Dedupe.Groups).Count
+  for ($g = 0; $g -lt $n; $g++) {
     $grp = $script:Dedupe.Groups[$g]
     $items = @($grp.Items)
     $sel = @(for ($i = 0; $i -lt $items.Count; $i++) { if ($ids -contains "$g-$i" -and ($hardOk -or $items[$i].CanRecycle)) { $i } })
@@ -450,7 +455,7 @@ $script:BulkPreviewBody = {
     if ($need.Count) {
       $Job.Message = "作品名を取っています…（送るのは RJ 番号だけ・$($need.Count) 件）"
       if ($A.Fake) { $titles = @{}; foreach ($c in $need) { if ($A.Fake.Titles[$c]) { $titles[$c] = $A.Fake.Titles[$c] } } }
-      else { $titles = Get-DLsiteTitles $need; $failed = [int]$global:DLsiteFailedCount; $titleError = [string]$global:DLsiteLastError }
+      else { $st = @{}; $titles = Get-DLsiteTitles $need $st; $failed = [int]$st.Failed; $titleError = [string]$st.LastError }
       foreach ($it in $items) { if (-not $it.Title -and $titles[$it.Code]) { $it.Title = $titles[$it.Code] } }
     }
   }

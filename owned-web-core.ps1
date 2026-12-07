@@ -49,6 +49,17 @@ function Resolve-CoverFile([string]$CoverDir, [string]$UrlPath) {
   return $full
 }
 
+# If-Modified-Since（RFC 1123 の日時）より後に変わっていなければ $true。読めない・ないときは $false（全部返す）
+function Test-NotModified([string]$IfModifiedSince, [datetime]$LastWriteUtc) {
+  if (-not $IfModifiedSince) { return $false }
+  $since = [datetime]::MinValue
+  $styles = [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal
+  if (-not [datetime]::TryParseExact($IfModifiedSince.Trim(), 'r', [Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$since)) { return $false }
+  # Last-Modified は秒までなので、秒未満を切り捨てて比べる
+  $mod = $LastWriteUtc.AddTicks(-($LastWriteUtc.Ticks % [TimeSpan]::TicksPerSecond))
+  return $mod -le $since
+}
+
 function Get-WebContentType([string]$Path) {
   switch ([IO.Path]::GetExtension($Path).ToLowerInvariant()) {
     '.html' { 'text/html; charset=utf-8' }

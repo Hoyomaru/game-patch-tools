@@ -53,9 +53,21 @@ $script:JobWrapper = {
   }
 }
 
+# 終わってから $KeepMinutes 分たった処理を消す（結果に大きな一覧を持つものがあるので、ずっと持ち続けない）。
+# 画面が様子を聞くのは動いている処理だけなので、終わって時間のたったものは誰も聞かない。後始末（Finishers）は終わってすぐ済む
+function Remove-EndedJobs($JobHost, [int]$KeepMinutes = 10, [datetime]$Now = (Get-Date)) {
+  $old = @(@($JobHost.Jobs.Values) | Where-Object {
+      $_.State -ne 'running' -and $_.EndedAt -and ($Now - [datetime]::Parse([string]$_.EndedAt)).TotalMinutes -ge $KeepMinutes -and
+      -not ($JobHost.Current -and $JobHost.Current.Id -eq $_.Id)
+    })
+  foreach ($j in $old) { $JobHost.Jobs.Remove($j.Id) }
+  return $old.Count
+}
+
 # 処理を始めて id を返す。動いているものがあれば止まる
 function Start-OwnedJob($JobHost, [string]$Kind, [scriptblock]$Body, [hashtable]$Arguments) {
   if (Test-JobBusy $JobHost) { throw 'ほかの処理が動いています。終わるのを待ってください。' }
+  [void](Remove-EndedJobs $JobHost)
   $id = [guid]::NewGuid().ToString('N').Substring(0, 12)
   $job = [hashtable]::Synchronized(@{
     Id = $id; Kind = $Kind; State = 'running'; Message = ''; Done = 0; Total = 0

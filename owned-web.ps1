@@ -227,7 +227,7 @@ if (Test-Path -LiteralPath $LibraryScript) { . $LibraryScript }
 
 # ---------- 1 つの要求 ----------
 
-function Send-Response($Ctx, [int]$Status, [byte[]]$Bytes, [string]$Type, [switch]$NoCache) {
+function Send-Response($Ctx, [int]$Status, [byte[]]$Bytes, [string]$Type, [switch]$NoCache, [hashtable]$Headers) {
   $res = $Ctx.Response
   $res.StatusCode = $Status
   $res.ContentType = $Type
@@ -236,6 +236,7 @@ function Send-Response($Ctx, [int]$Status, [byte[]]$Bytes, [string]$Type, [switc
   $res.Headers['Content-Security-Policy'] = "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
   $res.Headers['Referrer-Policy'] = 'no-referrer'
   if ($NoCache) { $res.Headers['Cache-Control'] = 'no-store' }
+  if ($Headers) { foreach ($k in $Headers.Keys) { $res.Headers[$k] = [string]$Headers[$k] } }
   $res.ContentLength64 = $Bytes.Length
   if ($Bytes.Length) { $res.OutputStream.Write($Bytes, 0, $Bytes.Length) }
   $res.OutputStream.Close()
@@ -269,7 +270,13 @@ function Invoke-Request($Ctx) {
   if (-not $path.StartsWith('/api/')) {
     # 表紙の画像（covers\RJ番号.jpg など）。名前の形が合うものだけ
     $cover = Resolve-CoverFile $CoverDir $path
-    if ($cover) { Send-Response $Ctx 200 ([IO.File]::ReadAllBytes($cover)) (Get-WebContentType $cover); return }
+    if ($cover) {
+      # ブラウザに覚えさせ、変わっていなければ 304 で返す（ライブラリを開くたびに全部の表紙を読み直さない。取り直したら日時が変わる）
+      $mod = [IO.File]::GetLastWriteTimeUtc($cover)
+      $head = @{ 'Last-Modified' = $mod.ToString('r'); 'Cache-Control' = 'no-cache' }
+      if (Test-NotModified ([string]$r.Headers['If-Modified-Since']) $mod) { Send-Response $Ctx 304 ([byte[]]@()) (Get-WebContentType $cover) -Headers $head; return }
+      Send-Response $Ctx 200 ([IO.File]::ReadAllBytes($cover)) (Get-WebContentType $cover) -Headers $head; return
+    }
     $file = Resolve-WebFile $WebRoot $path
     if (-not $file) { Send-Response $Ctx 404 ([Text.Encoding]::UTF8.GetBytes('見つかりません')) 'text/plain; charset=utf-8'; return }
     Send-Response $Ctx 200 ([IO.File]::ReadAllBytes($file)) (Get-WebContentType $file) -NoCache

@@ -122,3 +122,33 @@ Describe '遊んでいる途中の作品は、消す・名前を変えるを断�
   }
   Stop-TestServer $srv
 }
+
+Describe '表紙の画像：変わっていなければ 304' {
+  $d = New-PlayData 'cover'
+  $covers = Join-Path $d.Data 'covers'
+  New-Item -ItemType Directory -Force $covers | Out-Null
+  [IO.File]::WriteAllBytes((Join-Path $covers 'RJ01000070.jpg'), [byte[]](1, 2, 3, 4))
+  $srv = Start-TestServer $d.Data 18796
+  function Get-Cover([string]$Since) {
+    $req = [Net.HttpWebRequest]::Create("http://127.0.0.1:$($srv.Port)/covers/RJ01000070.jpg")
+    if ($Since) { $req.IfModifiedSince = [datetime]::Parse($Since) }
+    try { $res = $req.GetResponse() } catch [Net.WebException] { $res = $_.Exception.Response; if (-not $res) { throw } }
+    $out = @{ Status = [int]$res.StatusCode; LastModified = [string]$res.Headers['Last-Modified']; Length = $res.ContentLength }
+    $res.Close()
+    $out
+  }
+
+  It '初めは中身と Last-Modified を返す' {
+    $r = Get-Cover ''
+    $r.Status | Should Be 200
+    $r.Length | Should Be 4
+    $r.LastModified | Should Match 'GMT$'
+    $script:lm = $r.LastModified
+  }
+  It '同じ日時を送ると 304' { (Get-Cover $script:lm).Status | Should Be 304 }
+  It '取り直して変わったら 200' {
+    [IO.File]::SetLastWriteTimeUtc((Join-Path $covers 'RJ01000070.jpg'), [datetime]::UtcNow.AddMinutes(5))
+    (Get-Cover $script:lm).Status | Should Be 200
+  }
+  Stop-TestServer $srv
+}

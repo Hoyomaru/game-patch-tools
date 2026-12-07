@@ -709,7 +709,8 @@ function Read-WishlistFromText([string]$Text) {
 
 # DLsite から作品名を取ってくる（送るのは RJ 番号だけ）。戻り値: @{ RJ番号 = 作品名 }
 # 通信に失敗した RJ 番号の数は $script:DLsiteFailedCount に、最後のエラーは $script:DLsiteLastError に入れる
-function Get-DLsiteTitles([string[]]$Codes) {
+# $Stats（ハッシュテーブル）を渡すと、取れなかった数（Failed）と最後の理由（LastError）を入れる
+function Get-DLsiteTitles([string[]]$Codes, [hashtable]$Stats) {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
   $titles = @{}
   $script:DLsiteFailedCount = 0; $script:DLsiteLastError = ''
@@ -729,6 +730,7 @@ function Get-DLsiteTitles([string[]]$Codes) {
     }
     if ($i + 30 -lt $list.Count) { Start-Sleep -Milliseconds 800 }
   }
+  if ($null -ne $Stats) { $Stats.Failed = [int]$script:DLsiteFailedCount; $Stats.LastError = [string]$script:DLsiteLastError }
   return $titles
 }
 
