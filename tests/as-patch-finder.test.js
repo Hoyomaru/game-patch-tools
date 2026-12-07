@@ -13,7 +13,7 @@ const start = src.indexOf('// ---------- 解析 ----------');
 const end = src.indexOf('// ---------- 表示 ----------');
 assert.ok(start >= 0 && end > start, '解析／表示の印が見つかりません');
 const apf = new Function(src.slice(start, end) +
-  '\nreturn { PATCH_RE, parseCode, hasCodeIn, parseVersion, parseDates, cmpVersion, newer, decidedBy, rankThreads, diffResults, mergeChanges, cutCode, orphanCodes, titleKeyword, titleMatches, codeOf, isRequest, orderGroup, parseRevisions, revDateOf, markActive, parseLocalVersion, compareLocal, parseOwnedList, splitReturn, returnPayload, returnNote, errorResult };')();
+  '\nreturn { PATCH_RE, parseCode, hasCodeIn, parseVersion, parseDates, cmpVersion, newer, decidedBy, rankThreads, diffResults, mergeChanges, cutCode, orphanCodes, titleKeyword, titleMatches, codeOf, isRequest, orderGroup, parseRevisions, revDateOf, markActive, parseLocalVersion, compareLocal, parseOwnedList, splitReturn, droppedCodes, returnPayload, returnNote, errorResult };')();
 
 const T = (title, extra = {}) => Object.assign({ title, url: 'https://example.invalid/' + encodeURIComponent(title), hasCode: true, posted: 0, kind: 'thread' }, extra);
 const info = (title, posted = 0) => {
@@ -327,6 +327,13 @@ test('apf-return を分ける', () => {
   assert.equal(apf.splitReturn(`RJ01&apf-return=70000.${t}`).ret, null);
   assert.equal(apf.splitReturn('RJ01&apf-return=8731.xyz').ret, null);
   assert.equal(apf.splitReturn(`RJ01&apf-return=8731.${'a'.repeat(31)}`).ret, null);
+});
+
+test('リンクのリストに置き換えると外れる作品（あるときだけ確認を出す）', () => {
+  assert.deepEqual(apf.droppedCodes(['RJ01000001', 'RJ01000002', 'RJ01000003'], ['RJ01000002', 'RJ09000009']), ['RJ01000001', 'RJ01000003']);
+  assert.deepEqual(apf.droppedCodes(['RJ01000001'], ['RJ01000001', 'RJ01000002']), []);   // 足すだけなら聞かない
+  assert.deepEqual(apf.droppedCodes([], ['RJ01000001']), []);                             // 空のリストなら聞かない
+  assert.deepEqual(apf.droppedCodes(undefined, ['RJ01000001']), []);
 });
 
 test('parseOwnedList は apf-return を作品と読まない', () => {
