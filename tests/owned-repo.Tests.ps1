@@ -15,8 +15,13 @@ Describe 'リポジトリに入れるファイル' {
 }
 
 Describe '起動ファイル' {
-  It '所持チェック.bat は Web の画面（owned-web.ps1）を起動する' {
-    Get-Content -LiteralPath (Join-Path $root '所持チェック.bat') -Raw | Should Match 'owned-web\.ps1'
+  It '所持チェック.bat は起動用の exe を作る owned-launcher.ps1 を呼び、exe の元は Web の画面（owned-web.ps1）を起動する' {
+    Get-Content -LiteralPath (Join-Path $root '所持チェック.bat') -Raw | Should Match 'owned-launcher\.ps1'
+    Get-Content -LiteralPath (Join-Path $root 'owned-launcher.cs') -Raw -Encoding UTF8 | Should Match '"owned-web\.ps1"'
+  }
+  It 'この PC で組み立てる 所持チェック.exe は git に入れない' {
+    git -C $root check-ignore -q -- '所持チェック.exe'
+    $LASTEXITCODE | Should Be 0
   }
   It 'WinForms 版（owned-gui.ps1）と、試し用の起動ファイルはもうない' {
     Test-Path -LiteralPath (Join-Path $root 'owned-gui.ps1') | Should Be $false

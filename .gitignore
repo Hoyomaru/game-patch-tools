@@ -33,3 +33,5 @@ owned-web.lock.tmp
 # テスト用の DLsite の答え（-FakeDLsite）と、起動したことにした記録（-FakeLaunch）
 fake-dlsite.json
 fake-launch.txt
+# 起動用の exe（owned-launcher.ps1 がこの PC で owned-launcher.cs から組み立てる）
+/*.exe
