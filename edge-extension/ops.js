@@ -11,7 +11,7 @@
   function parsePayload(hash) {
     if (typeof hash !== 'string' || !hash.startsWith(PREFIX)) return null;
     let p;
-    try { p = JSON.parse(decodeURIComponent(hash.slice(PREFIX.length))); } catch (e) { return null; }
+    try { p = JSON.parse(decodeURIComponent(hash.slice(PREFIX.length))); } catch (_e) { return null; }
     if (!p || typeof p !== 'object' || p.v !== 1 || !OPS.includes(p.op)) return null;
     if (p.codes !== undefined && !Array.isArray(p.codes)) return null;
     if (p.items !== undefined && !Array.isArray(p.items)) return null;
@@ -33,7 +33,7 @@
 
   // DLsite の作品のブックマークなら、その RJ番号
   function dlsiteCode(node) {
-    return node && node.url && DLSITE_RE.test(node.url) ? codeOf(node.url) : '';
+    return node?.url && DLSITE_RE.test(node.url) ? codeOf(node.url) : '';
   }
 
   const isFolder = (n) => n && !n.url && Array.isArray(n.children);
@@ -42,7 +42,7 @@
   // 同じ道順のフォルダは全部返し、当てはまったフォルダの中はそれ以上探さない）。
   // ルートは名前で、合わなければ rootIndex の位置で。path が空ならルート全部
   function findFolders(tree, path, rootIndex) {
-    const roots = (tree && tree[0] && tree[0].children || []).filter(isFolder);
+    const roots = (tree?.[0]?.children || []).filter(isFolder);
     if (!path) return roots;
     const parts = path.split(' / ');
     let starts = roots.filter((r) => r.title === parts[0]);
@@ -133,7 +133,7 @@
     try {
       const u = new URL(sender.url);
       return sender.id === extensionId && u.origin === 'https://www.dlsite.com' && u.pathname.startsWith('/maniax/');
-    } catch (e) { return false; }
+    } catch (_e) { return false; }
   }
 
   const api = { parsePayload, codeOf, findFolders, planOps, namesText, resultText, isTrustedSender };

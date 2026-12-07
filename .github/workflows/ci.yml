@@ -1,5 +1,5 @@
 # push と pull request のたびに、次をチェックする。時間のかかる Pester は Windows のジョブ 4 つに分けて同時に回す。
-# - AS Patch Finder・拡張機能のテスト（node --test）と構文：Ubuntu
+# - AS Patch Finder・拡張機能のテスト（node --test）・lint（Biome）・構文：Ubuntu
 # - 所持チェックの PowerShell の構文・文字コード（UTF-8 BOM 付き）と、Pester のテスト：Windows
 #   テストは Windows に最初から入っている Pester 3.4 の書き方なので、Windows PowerShell 5.1 で 3.4 を使って回す
 name: CI
@@ -27,6 +27,8 @@ jobs:
           node-version: '24.x'
       - name: JavaScript のテスト
         run: node --test "tests/*.test.js"
+      - name: JavaScript の lint（Biome。設定は biome.json。package.json は作らず、版を固定して npx で動かす）
+        run: npx --yes @biomejs/biome@2.6.10 lint
       - name: JavaScript の構文
         run: for f in *.js edge-extension/*.js web/*.js web/lib/*.js web/pages/*.js web/ui/*.js; do node --check "$f"; done
 
