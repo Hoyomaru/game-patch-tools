@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AS Patch Finder（検索結果のバージョン整理）
 // @namespace    local.patch-finder
-// @version      1.17.0
+// @version      1.17.1
 // @description  検索結果のタイトルからバージョン・作品コード・更新日を抜き出し、作品ごとにまとめて最新版をハイライトします。作品コードのリストを順番に自動検索して、見つかったスレッドのURLを集めることもできます。持っている作品・気になる作品の印をASのページに、検索結果を DLsite の作品ページに出します。
 // @icon         https://www.anime-sharing.com/styles/io/images/favicon.png
 // @homepageURL  https://github.com/Hoyomaru/game-patch-tools
@@ -405,6 +405,12 @@
     const m = s.slice(i + '&apf-return='.length).match(/^(\d{4,5})\.([0-9a-f]{32,})$/);
     const port = m ? Number(m[1]) : 0;
     return { list: s.slice(0, i), ret: m && port >= 1024 && port <= 65535 ? { port, token: m[2] } : null };
+  }
+
+  // リンク（URL の #）で渡されたリストに置き換えると外れる作品：今のリストにあって、新しいリストにないもの
+  function droppedCodes(current, next) {
+    const keep = new Set(next);
+    return (current || []).filter(c => !keep.has(c));
   }
 
   // 所持チェックへ送る中身（TSV と同じ見出しと行）
@@ -1499,6 +1505,16 @@
     renderPanel();
     return true;
   }
+  // リンク（URL の #）で渡されたリストに置き換えてよいか。今のリストから外れる作品があるときだけ聞く。
+  // # はどのサイトのリンクからでも付けられるので、踏んだだけでリストが消えないようにする
+  function confirmReplace(list, codes) {
+    const current = list === auto.list ? auto.queue : (auto.lists[list] || []);
+    const dropped = droppedCodes(current, codes);
+    if (!dropped.length) return true;
+    return confirm(`「${LIST_NAMES[list]}」のリスト（${current.length}件）を、開いたリンクのリスト（${codes.length}件）に置き換えます。\n`
+      + `今のリストの ${dropped.length}件 が外れます（その作品の検索結果は残ります）。\n\n置き換えますか？`);
+  }
+  function keptMsg() { autoMsg('リンクのリストには置き換えませんでした（今のリストのままです）。'); }
   function setQueue(codes, list) {
     if (running) { autoMsg('止めてから入れ替えてください。'); return; }
     if (list && list !== auto.list) { auto.lists[auto.list] = auto.queue; auto.list = list; }
@@ -1541,9 +1557,11 @@
         // 所持チェック（Web の画面）から開いたときは、検索の結果をそちらへ直接送る（24 時間だけ）。
         // 検索の途中はリストを入れ替えないので、送り先も変えない（今のリストの結果を、新しい送り先に送らない）
         if (running) { autoMsg('検索の途中なので、新しいリストには入れ替えません。「一時停止」してから開き直してください。'); renderPanel(); return; }
+        const o = parseOwnedList(sp.list);
+        // 断られたら、リストも送り先もそのまま
+        if (o.codes.length && !confirmReplace('owned', o.codes)) { keptMsg(); renderPanel(); return; }
         auto.returnTo = sp.ret ? Object.assign({ at: Date.now() }, sp.ret) : null;
         returnBlocked = false;
-        const o = parseOwnedList(sp.list);
         if (o.codes.length) {
           const n = setFolderVersions(o.codes, o.versions);
           setQueue(o.codes, 'owned');
@@ -1554,6 +1572,8 @@
         let text = m[2];
         try { text = decodeURIComponent(text); } catch { /* 壊れた %xx はそのまま読む */ }
         const codes = importCodes(text);
+        // 検索の途中は setQueue が断って知らせるので、聞かない
+        if (codes.length && !running && !confirmReplace('wish', codes)) { keptMsg(); renderPanel(); return; }
         if (codes.length) { setQueue(codes, 'wish'); return; }
       }
     }
