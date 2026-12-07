@@ -95,6 +95,26 @@ Describe 'Expand-ImportArchive' {
     $job.Total | Should BeGreaterThan 0
     $job.Done | Should Be $job.Total
   }
+  It '名前が UTF-8 の zip も正しく展開する' {
+    $src = Join-Path $TestDrive 'u8src'
+    New-TestTree $src @{ 'かくうのげーむ v3\Game.exe' = 'x' }
+    $zip = Join-Path $TestDrive 'utf8.zip'
+    [IO.Compression.ZipFile]::CreateFromDirectory($src, $zip, [IO.Compression.CompressionLevel]::Fastest, $false, [Text.Encoding]::UTF8)
+    $dest = Join-Path $TestDrive 'ex-u8'
+    Expand-ImportArchive $zip $dest (New-TestJob)
+    Test-Path -LiteralPath (Join-Path $dest 'かくうのげーむ v3\Game.exe') | Should Be $true
+  }
+  It '..・ドライブ名で外へ書き出す名前は、外へ書き出さない' {
+    $base = Join-Path $TestDrive 'slip'
+    New-Item -ItemType Directory -Force (Join-Path $base 'out') | Out-Null
+    $zip = Join-Path $base 'evil.zip'
+    $z = [IO.Compression.ZipFile]::Open($zip, 'Create')
+    foreach ($n in '../evil1.txt', '..\evil2.txt', 'ok\Game.exe') { $e = $z.CreateEntry($n); $w = New-Object IO.StreamWriter($e.Open()); $w.Write('x'); $w.Close() }
+    $z.Dispose()
+    try { Expand-ImportArchive $zip (Join-Path $base 'out\x') (New-TestJob) } catch { }
+    @(Get-ChildItem -LiteralPath $base -Recurse -Filter 'evil*.txt').Count | Should Be 0
+    @(Get-ChildItem -LiteralPath (Split-Path -Parent $base) -Filter 'evil*.txt').Count | Should Be 0
+  }
   It '壊れたアーカイブは理由を言い、展開先を残さない' {
     $bad = Join-Path $TestDrive 'bad.zip'
     $zip = New-TestZip (Join-Path $TestDrive 'good.zip') @{ 'a\Game.exe' = 'x' }

@@ -85,12 +85,15 @@ function Remove-ImportTemp([string]$Dir) {
 function Expand-ImportArchive([string]$Archive, [string]$Dest, $Job = $null, [string]$TarPath = '') {
   if (-not $TarPath) { $TarPath = Get-TarPath }
   if ([IO.Directory]::Exists($Dest) -or [IO.File]::Exists($Dest)) { throw "展開先がもうあります: $Dest" }
+  # zip の名前：UTF-8 の印のないものは、日本語の Windows で作った zip と同じ CP932 で読む（PC の文字コードの設定に頼らない）。
+  # 印のあるものは UTF-8 のまま。zip 以外には効かない
+  $charset = @('--options', 'zip:hdrcharset=CP932')
   try {
-    $list = Invoke-TarProcess $TarPath @('-tf', $Archive) $Job
+    $list = Invoke-TarProcess $TarPath (@('-tf', $Archive) + $charset) $Job
     if ($list.ExitCode -ne 0) { throw (ConvertTo-ImportExpandError $list.Err) }
     if ($Job) { $Job.Total = @(([string]$list.Out) -split "`r?`n" | Where-Object { $_.Trim() }).Count; $Job.Done = 0 }
     [void][IO.Directory]::CreateDirectory($Dest)
-    $r = Invoke-TarProcess $TarPath @('-xvf', $Archive, '-C', $Dest) $Job
+    $r = Invoke-TarProcess $TarPath (@('-xvf', $Archive, '-C', $Dest) + $charset) $Job
     if ($r.ExitCode -ne 0) { throw (ConvertTo-ImportExpandError $r.Err) }
     if ($Job) { $Job.Done = $Job.Total }
   } catch {

@@ -67,7 +67,7 @@ jobs:
         run: |
           $shards = @{
             bookmarks = @('owned-web-server-bookmarks.Tests.ps1', 'owned-restore.Tests.ps1')
-            folders   = @('owned-web-server-folders.Tests.ps1')
+            folders   = @('owned-web-server-folders.Tests.ps1', 'owned-web-server-import.Tests.ps1')
             library   = @('owned-web-server-library.Tests.ps1', 'owned-web-server-playtime.Tests.ps1')
           }
           $named = @($shards.Values | ForEach-Object { $_ })
