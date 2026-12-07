@@ -227,7 +227,7 @@
   //   バージョン番号 → 更新情報に同じ番号があればその日。なければ、投稿日までに出た一番新しい更新の日。
   //                    最初の更新より前に投稿されたものは発売時の版なので、どの更新よりも古い扱い（'0000-00-00'）
   function revDateOf(t, revs) {
-    if (!revs || !revs.length) return null;
+    if (!revs?.length) return null;
     if (t.dateVer) return t.dateVer;
     if (!t.version) return null;
     const hit = revs.find(r => r.version && cmpVersion(r.version, t.version) === 0);
@@ -606,7 +606,7 @@
         if (gap > 0) await pause(gap);
         revLast = Date.now();
         const j = await gmGetJson(`https://www.dlsite.com/api/product/maniax/fetchRevision?product_id=${encodeURIComponent(code)}&page=${page}&locale=ja_JP`);
-        if (!j || !j.success) throw new Error('DLsite の更新情報を読めませんでした');
+        if (!j?.success) throw new Error('DLsite の更新情報を読めませんでした');
         list.push(...(j.list || []));
         if (!j.more) break;
       }
@@ -688,7 +688,7 @@
     if (wantRevs.length) Promise.resolve().then(() => loadRevisions(wantRevs));   // 下の状態表示のあとに「取得中」を出す
 
     // 並べ替え
-    list.querySelectorAll('.apf-group-head').forEach(e => e.remove());
+    list.querySelectorAll('.apf-group-head').forEach(e => { e.remove(); });
     let ordered;
     if (state.sort === 'group') {
       // 作品グループ同士は「グループ内で一番新しい投稿日」順（別作品のバージョン番号は比べられないため）
@@ -766,7 +766,7 @@
       refresh();
       if (url && n < MAX_EXTRA_PAGES) await new Promise(r => setTimeout(r, PAGE_DELAY_MS));
     }
-    document.querySelectorAll('.pageNav').forEach(p => (p.style.opacity = '.4'));
+    document.querySelectorAll('.pageNav').forEach(p => { p.style.opacity = '.4'; });
     btn.textContent = url ? `さらに読み込む（あと最大${MAX_EXTRA_PAGES}ページ）` : '全ページ読み込み済み';
     btn.disabled = !url;
   }
@@ -811,7 +811,7 @@
 
   function init() {
     list = document.querySelector(LIST_SEL);
-    if (!list || !list.querySelector(ROW_SEL)) return;
+    if (!list?.querySelector(ROW_SEL)) return;
     addStyle();
     state.filter = '';
     (list.closest('.block') || list).before(buildBar());
@@ -831,7 +831,7 @@
   const MAX_RESULT_PAGES = 3;      // 1作品あたり見る検索結果のページ数
   const tabId = Math.random().toString(36).slice(2);
 
-  let auto = loadAuto();
+  const auto = loadAuto();
   let running = false, stopReq = false, panel = null, panelView = 'unmarked', lockTimer = null;
   let stopCtl = null;         // 「一時停止」で、待っている検索の通信も打ち切る
   let returnFailed = false;   // 今回の検索で、所持チェックに結果が届かなかったか（あとで届けば下ろす）

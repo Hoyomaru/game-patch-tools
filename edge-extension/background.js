@@ -12,18 +12,18 @@ async function apply(payload) {
   const done = { removed: 0, added: 0, moved: 0, failed: 0 };
   if (plan.error) return { plan, done };
   for (const id of plan.remove) {
-    try { await chrome.bookmarks.remove(id); done.removed++; } catch (e) { done.failed++; }
+    try { await chrome.bookmarks.remove(id); done.removed++; } catch (_e) { done.failed++; }
   }
   for (const b of plan.add) {
-    try { await chrome.bookmarks.create({ parentId: plan.parentId, title: b.title, url: b.url }); done.added++; } catch (e) { done.failed++; }
+    try { await chrome.bookmarks.create({ parentId: plan.parentId, title: b.title, url: b.url }); done.added++; } catch (_e) { done.failed++; }
   }
   if (plan.move.length > 0) {
     let subId = plan.subId;
     if (plan.createSub) {
-      try { subId = (await chrome.bookmarks.create({ parentId: plan.parentId, title: plan.sub })).id; } catch (e) { done.failed += plan.move.length; return { plan, done }; }
+      try { subId = (await chrome.bookmarks.create({ parentId: plan.parentId, title: plan.sub })).id; } catch (_e) { done.failed += plan.move.length; return { plan, done }; }
     }
     for (const id of plan.move) {
-      try { await chrome.bookmarks.move(id, { parentId: subId }); done.moved++; } catch (e) { done.failed++; }
+      try { await chrome.bookmarks.move(id, { parentId: subId }); done.moved++; } catch (_e) { done.failed++; }
     }
   }
   return { plan, done };

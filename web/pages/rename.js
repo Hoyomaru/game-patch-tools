@@ -95,7 +95,11 @@ export function mountRename(root, ctx) {
     const close = () => { s.edit = null; render(); };
     if (e.mode === 'code') {
       const input = el('input', { class: 'input', type: 'text', value: r.code && !r.code.startsWith('Manual:') ? r.code : '', placeholder: 'RJ01234567 か、DLsite・Steam・FANZA の作品ページの URL', 'aria-label': '番号か URL', style: 'flex:1;min-width:260px' });
-      const ok = () => input.value.trim() ? setCode(r, input.value) : (s.edit = { id: r.id, mode: 'manual', store: '', note: '' }, render());
+      const ok = () => {
+        if (input.value.trim()) return setCode(r, input.value);
+        s.edit = { id: r.id, mode: 'manual', store: '', note: '' };
+        return render();
+      };
       input.addEventListener('keydown', ev => { if (ev.key === 'Enter') ok(); if (ev.key === 'Escape') close(); });
       queueMicrotask(() => input.focus());
       return el('div', { class: 'editor' },
