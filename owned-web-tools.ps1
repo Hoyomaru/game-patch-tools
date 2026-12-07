@@ -234,19 +234,26 @@ Register-Route 'POST' '/api/rename/apply' {
   if (-not $ids.Count) { throw '名前を変えるフォルダにチェックを入れてください。' }
   $all = @($script:Rename.Targets)
   Assert-NotPlaying @(foreach ($i in $ids) { if ($i -ge 0 -and $i -lt $all.Count) { [string]$all[$i].Path } }) '名前を変えてください'
-  for ($i = 0; $i -lt @($script:Rename.Targets).Count; $i++) {
-    $t = $script:Rename.Targets[$i]
-    if ($t.State -eq 'ok' -and $ids -notcontains $i) { $t.State = 'skip' }
+  for ($i = 0; $i -lt $all.Count; $i++) {
+    if ($all[$i].State -eq 'ok' -and $ids -notcontains $i) { $all[$i].State = 'skip' }
   }
-  $links = Read-OwnedLinks $LinksPath
-  $r = Invoke-FolderRename $script:Rename.Targets $RenameLogDir $links $LinksPath
-  Update-LibraryAfterChanges -Moves @($r.Moves)
-  Clear-CheckCandidates
-  # 変えたものは一覧から外す（もう一度集め直せば、残りが出る）
-  $script:Rename.Targets = @(@($script:Rename.Targets) | Where-Object { $_.State -notin 'done' -and -not ($_.NewPath -and (Test-Path -LiteralPath $_.NewPath) -and -not (Test-Path -LiteralPath $_.Path)) })
-  foreach ($t in @($script:Rename.Targets)) { if ($t.State -eq 'skip') { $t.State = 'pending' } }
-  Update-TargetStates $script:Rename.Targets $script:Rename.Titles
-  $script:Rename.Gen = New-Gen
+  # 名前が変わったもの（新しい名前があり、元の名前がない）
+  $isMoved = { param($t) $t.NewPath -and (Test-Path -LiteralPath $t.NewPath) -and -not (Test-Path -LiteralPath $t.Path) }
+  $r = $null
+  try {
+    $links = Read-OwnedLinks $LinksPath
+    $r = Invoke-FolderRename $script:Rename.Targets $RenameLogDir $links $LinksPath
+  } finally {
+    # 途中で失敗しても、選ばなかった行（skip）を残さない（残すとチェックを入れられなくなる）。
+    # 変わったものはライブラリの目録に伝え、一覧から外す（もう一度集め直せば、残りが出る）
+    $moves = if ($r) { @($r.Moves) } else { @($all | Where-Object { & $isMoved $_ } | ForEach-Object { , @([string]$_.Path, [string]$_.NewPath) }) }
+    try { if ($moves.Count) { Update-LibraryAfterChanges -Moves $moves } } catch { Write-OwnedLog $DataDir ("名前を変えたあと、ライブラリの目録を直せませんでした`n" + (Format-ErrorDetail $_)) }
+    Clear-CheckCandidates
+    $script:Rename.Targets = @($all | Where-Object { $_.State -notin 'done' -and -not (& $isMoved $_) })
+    foreach ($t in @($script:Rename.Targets)) { if ($t.State -eq 'skip') { $t.State = 'pending' } }
+    Update-TargetStates $script:Rename.Targets $script:Rename.Titles
+    $script:Rename.Gen = New-Gen
+  }
   [ordered]@{
     done = [int]$r.Done; log = [string]$r.Log
     failed = @(@($r.Failed) | ForEach-Object { [ordered]@{ oldName = [string]$_.OldName; reason = [string]$_.Reason } })
