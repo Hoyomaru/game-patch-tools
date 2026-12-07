@@ -195,41 +195,6 @@ function Set-DefaultKeep($Group) {
 
 # ---------- 4. 大きさ・ごみ箱・消す・記録 ----------
 
-# フォルダの中のファイルの大きさを足す。ゲームは数万ファイルあることがあり、NAS だと遅いので C# で並行して数える
-if (-not ('OwnedSize' -as [type])) {
-Add-Type -TypeDefinition @'
-using System;
-using System.Collections.Generic;
-using System.IO;
-public static class OwnedSize {
-  public static long Of(string path) {
-    try { if (File.Exists(path)) return new FileInfo(path).Length; } catch { return 0; }
-    if (!Directory.Exists(path)) return 0;
-    long sum = 0;
-    var stack = new Stack<string>();
-    stack.Push(path);
-    while (stack.Count > 0) {
-      var d = new DirectoryInfo(stack.Pop());
-      try {
-        foreach (var f in d.EnumerateFiles()) { try { sum += f.Length; } catch { } }
-        foreach (var s in d.EnumerateDirectories()) {
-          // つなぎ（ジャンクション・シンボリックリンク）の先は数えない
-          if ((s.Attributes & FileAttributes.ReparsePoint) == 0) stack.Push(s.FullName);
-        }
-      } catch { }
-    }
-    return sum;
-  }
-  public static long[] Many(string[] paths, int parallel) {
-    var result = new long[paths.Length];
-    var opt = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, parallel) };
-    System.Threading.Tasks.Parallel.For(0, paths.Length, opt, i => { result[i] = Of(paths[i]); });
-    return result;
-  }
-}
-'@
-}
-
 # ---------- 4a. セーブ ----------
 # 大きさを数えるついでに、セーブらしいファイルを集める（ディスクを 2 回たどらない。NAS だと遅いため）。
 # セーブとみなすもの：
@@ -380,16 +345,6 @@ function Get-SaveTargetRels([string]$SrcPath, [string[]]$Rels, [string]$KeptPath
     elseif ($prefix) { $rel }
     else { $keptPrefix + $rel }
   }
-}
-
-# パス → バイト数
-function Get-ItemSizesMany([string[]]$Paths) {
-  $out = @{}
-  $ps = @($Paths | Where-Object { $_ })
-  if ($ps.Count -eq 0) { return $out }
-  $sizes = [OwnedSize]::Many([string[]]$ps, 4)
-  for ($i = 0; $i -lt $ps.Count; $i++) { $out[$ps[$i]] = $sizes[$i] }
-  return $out
 }
 
 # ごみ箱に送れる場所か。UNC と、固定ドライブ（Fixed）でないもの（USB メモリ・ネットワークのドライブなど）は $false

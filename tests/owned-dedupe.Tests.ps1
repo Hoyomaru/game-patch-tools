@@ -207,16 +207,6 @@ function New-SizedFile([string]$path, [int]$bytes) {
   [IO.File]::WriteAllBytes($path, (New-Object byte[] $bytes))
 }
 
-Describe 'Get-ItemSizesMany' {
-  $b = Join-Path $TestDrive 'size'
-  New-SizedFile (Join-Path $b 'dir\a.bin') 10
-  New-SizedFile (Join-Path $b 'dir\sub\b.bin') 20
-  New-SizedFile (Join-Path $b 'z.zip') 15
-  $r = Get-ItemSizesMany @((Join-Path $b 'dir'), (Join-Path $b 'z.zip'))
-  It 'フォルダは中を全部足す' { $r[(Join-Path $b 'dir')] | Should Be 30 }
-  It 'アーカイブはファイルの大きさ' { $r[(Join-Path $b 'z.zip')] | Should Be 15 }
-}
-
 Describe 'Test-RecycleAvailable' {
   It 'UNC はごみ箱なし' { Test-RecycleAvailable '\server\share\x' | Should Be $false }
   It 'TestDrive（固定ドライブ）はごみ箱あり' { Test-RecycleAvailable $TestDrive | Should Be $true }
