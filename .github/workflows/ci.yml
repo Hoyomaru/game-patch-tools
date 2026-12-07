@@ -1,4 +1,4 @@
-# push と pull request のたびに、次をチェックする。時間のかかる Pester は Windows のジョブ 3 つに分けて同時に回す。
+# push と pull request のたびに、次をチェックする。時間のかかる Pester は Windows のジョブ 4 つに分けて同時に回す。
 # - AS Patch Finder・拡張機能のテスト（node --test）と構文：Ubuntu
 # - 所持チェックの PowerShell の構文・文字コード（UTF-8 BOM 付き）と、Pester のテスト：Windows
 #   テストは Windows に最初から入っている Pester 3.4 の書き方なので、Windows PowerShell 5.1 で 3.4 を使って回す
@@ -37,7 +37,7 @@ jobs:
       matrix:
         # 時間のかかるファイルを名前で振り分ける。どこにも書いていないファイルは rest で回る（新しいテストを足しても漏れない）
         # 振り分けを変えたら、下の「Pester のテスト」の $shards も同じにする
-        shard: [rest, bookmarks, library]
+        shard: [rest, bookmarks, folders, library]
     name: pester (${{ matrix.shard }})
     steps:
       - uses: actions/checkout@v7
@@ -66,8 +66,9 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           $shards = @{
-            bookmarks = @('owned-web-server-bookmarks.Tests.ps1')
-            library   = @('owned-web-server-library.Tests.ps1', 'owned-restore.Tests.ps1')
+            bookmarks = @('owned-web-server-bookmarks.Tests.ps1', 'owned-restore.Tests.ps1')
+            folders   = @('owned-web-server-folders.Tests.ps1')
+            library   = @('owned-web-server-library.Tests.ps1', 'owned-web-server-playtime.Tests.ps1')
           }
           $named = @($shards.Values | ForEach-Object { $_ })
           foreach ($n in $named) { if (-not (Test-Path -LiteralPath "tests/$n")) { Write-Host "::error::tests/$n is listed in a shard but does not exist"; exit 1 } }

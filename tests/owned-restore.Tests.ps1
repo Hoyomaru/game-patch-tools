@@ -3,6 +3,7 @@
 # Pester 3.4（Windows に最初から入っているもの）で動きます。
 
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'fake-process.helpers.ps1')
 $script:RestoreScript = Join-Path $root 'owned-restore.ps1'
 
 # 別プロセスを最後まで動かし、状態ファイルの中身を返す
@@ -26,6 +27,7 @@ function New-RestoreDir([string]$Name) {
 }
 
 Describe 'Edge のブックマークを戻す別プロセス' {
+  $fake = New-FakeWaitExe $TestDrive  # Edge の代わり
   It '待つものがなければすぐ戻し、戻す前の分も残す' {
     $t = New-RestoreDir 'r1'
     $s = Invoke-Restore $t.Dir $t.Source
@@ -38,15 +40,15 @@ Describe 'Edge のブックマークを戻す別プロセス' {
   }
   It '待つプロセスが終わらなければ時間切れで、ファイルは変えない' {
     $t = New-RestoreDir 'r2'
-    $ping = Start-Process ping.exe -PassThru -WindowStyle Hidden -ArgumentList '-n', '30', '127.0.0.1'
-    try { $s = Invoke-Restore $t.Dir $t.Source 'PING' 2 } finally { Stop-Process -Id $ping.Id -ErrorAction SilentlyContinue }
+    $ping = Start-FakeWait $fake 30
+    try { $s = Invoke-Restore $t.Dir $t.Source $fake.Name 2 } finally { Stop-Process -Id $ping.Id -ErrorAction SilentlyContinue }
     $s.state | Should Be 'timeout'
     (Get-Content -LiteralPath $t.Target -Encoding UTF8) | Should Be '今の中身'
   }
   It '待つプロセスが終わったら戻す' {
     $t = New-RestoreDir 'r3'
-    $ping = Start-Process ping.exe -PassThru -WindowStyle Hidden -ArgumentList '-n', '3', '127.0.0.1'
-    $s = Invoke-Restore $t.Dir $t.Source 'PING' 30
+    $ping = Start-FakeWait $fake 3
+    $s = Invoke-Restore $t.Dir $t.Source $fake.Name 30
     $ping.HasExited | Should Be $true
     $s.state | Should Be 'done'
     (Get-Content -LiteralPath $t.Target -Encoding UTF8) | Should Be '戻す中身'
@@ -60,8 +62,8 @@ Describe 'Edge のブックマークを戻す別プロセス' {
   }
   It '窓のないプロセスが裏で動き続けるなら、聞いて（はい）終わらせてから戻す' {
     $t = New-RestoreDir 'r5'
-    $ping = Start-Process ping.exe -PassThru -WindowStyle Hidden -ArgumentList '-n', '60', '127.0.0.1'
-    try { $s = Invoke-Restore $t.Dir $t.Source 'PING' 30 @('-EndBackgroundAfterSeconds', '1', '-YesToEndBackground') }
+    $ping = Start-FakeWait $fake 60
+    try { $s = Invoke-Restore $t.Dir $t.Source $fake.Name 30 @('-EndBackgroundAfterSeconds', '1', '-YesToEndBackground') }
     finally { Stop-Process -Id $ping.Id -ErrorAction SilentlyContinue }
     $s.state | Should Be 'done'
     $ping.HasExited | Should Be $true
@@ -78,13 +80,13 @@ Describe 'Edge のブックマークを戻す別プロセス' {
   }
   It '待っている間に「やめる」の印ができたら、止められなくても自分で終わり、戻さない' {
     $t = New-RestoreDir 'r8'
-    $ping = Start-Process ping.exe -PassThru -WindowStyle Hidden -ArgumentList '-n', '60', '127.0.0.1'
+    $ping = Start-FakeWait $fake 60
     $status = Join-Path $t.Dir 'restore-status.json'
     try {
       $p = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script:RestoreScript`"",
         '-Source', "`"$($t.Source)`"", '-Target', "`"$($t.Target)`"", '-BackupDir', "`"$(Join-Path $t.Dir 'bk')`"",
-        '-StatusPath', "`"$status`"", '-WaitProcess', 'PING', '-TimeoutSeconds', 60, '-NoUI')
+        '-StatusPath', "`"$status`"", '-WaitProcess', $fake.Name, '-TimeoutSeconds', 60, '-NoUI')
       $until = (Get-Date).AddSeconds(20)
       while ((Get-Date) -lt $until -and -not ((Test-Path -LiteralPath $status) -and (Get-Content -LiteralPath $status -Raw) -match 'waiting')) { Start-Sleep -Milliseconds 200 }
       [IO.File]::WriteAllText("$status.cancel", 'cancel', (New-Object Text.UTF8Encoding $false))

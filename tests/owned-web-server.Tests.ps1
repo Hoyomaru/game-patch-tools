@@ -1,5 +1,5 @@
 ﻿# Web の画面のサーバー（owned-web.ps1）のテスト：サーバー本体・設定・更新・照らし合わせ。サーバーを別の PowerShell で起動して、HTTP で確かめます。
-# CI で並べて回せるよう、サーバーのテストは owned-web-server*.Tests.ps1 の 3 つに分けています。共通の関数は owned-web-server.helpers.ps1。
+# CI・test.ps1 で並べて回せるよう、サーバーのテストは owned-web-server*.Tests.ps1 の 5 つに分けています。共通の関数は owned-web-server.helpers.ps1。
 # 実行: powershell.exe -NoProfile -Command "Invoke-Pester -Script tests/owned-web-server.Tests.ps1 -EnableExit"
 # 作品名・パスはすべて架空のものです。Pester 3.4（Windows に最初から入っているもの）で動きます。
 
