@@ -134,7 +134,9 @@ function Show-LauncherNotice([string]$Text, [string]$Icon = 'Information') {
   if ($Quiet) { return }
   try {
     Add-Type -AssemblyName System.Windows.Forms
-    [void][System.Windows.Forms.MessageBox]::Show($Text, '所持チェック', 'OK', $Icon)
+    # 手前に出す（ほかの窓の後ろに隠れると気づかれない）
+    $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }
+    try { [void][System.Windows.Forms.MessageBox]::Show($owner, $Text, '所持チェック', 'OK', $Icon) } finally { $owner.Dispose() }
   } catch { }
 }
 
@@ -156,15 +158,16 @@ function Start-OwnedLauncher([string]$Dir, [string]$Desktop) {
       # 前の exe があるので、それで起動する
     }
   }
+  $notice = $null
   if ($first -and $Desktop) {
     $lnk = Join-Path $Desktop "$LauncherName.lnk"
     if (-not (Test-Path -LiteralPath $lnk)) {
       try {
         New-LauncherShortcut $p.Exe $lnk
-        Show-LauncherNotice "デスクトップに「$LauncherName」を置きました。`n`n次からはそこ（またはこのフォルダの $LauncherName.exe）から開くと、ターミナルの窓が出ません。"
+        $notice = "デスクトップに「$LauncherName」を置きました。`n`n次からはそこ（またはこのフォルダの $LauncherName.exe）から開くと、ターミナルの窓が出ません。"
       } catch {
         Write-Warning "デスクトップにショートカットを作れませんでした（$($_.Exception.Message)）"
-        Show-LauncherNotice "次からはこのフォルダの $LauncherName.exe から開くと、ターミナルの窓が出ません。"
+        $notice = "次からはこのフォルダの $LauncherName.exe から開くと、ターミナルの窓が出ません。"
       }
     }
   }
@@ -172,6 +175,8 @@ function Start-OwnedLauncher([string]$Dir, [string]$Desktop) {
   $psi.UseShellExecute = $false
   $psi.WorkingDirectory = $Dir
   [Diagnostics.Process]::Start($psi).Dispose()
+  # 知らせは起動のあと（閉じるのを待たずに開く）
+  if ($notice) { Show-LauncherNotice $notice }
   'exe'
 }
 
