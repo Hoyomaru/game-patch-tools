@@ -483,3 +483,157 @@ Describe 'Get-LibraryDtos（画面に渡す形）' {
     $e[1].playSeconds | Should Be 30; $e[1].playCount | Should Be 1; $e[1].lastPlayed | Should Be '2026-11-01T08:00:00'; $e[1].playing | Should Be $false
   }
 }
+
+Describe '名前を変えた・消したあと（目録と記録を直す）' {
+  $g = 'C:\G'
+  function Item([string]$name, [string]$code = '', [switch]$Archive) {
+    $leaf = [IO.Path]::GetFileName($name)
+    [pscustomobject]@{ Path = "$g\$name"; Name = $(if ($Archive) { [IO.Path]::GetFileNameWithoutExtension($leaf) } else { $leaf }); Code = $code
+      Version = (Get-FolderVersion $name); IsArchive = [bool]$Archive; Size = [long]100; Modified = [datetime]'2026-11-01'; Saves = $null }
+  }
+  function NewCatalog { [pscustomobject]@{ ScannedAt = '2026-12-07T10:00:00'; MissingDirs = @(); Items = @($args) } }
+  function Note([string]$mark = '', [string]$memo = '', [string]$exe = '', [long]$sec = 0, [int]$count = 0, [string]$last = '') {
+    @{ mark = $mark; memo = $memo; exe = $exe; at = ''; playSeconds = $sec; lastPlayed = $last; playCount = $count }
+  }
+  $pk = { param([string]$name) 'path:' + "$g\$name".ToLowerInvariant() }
+
+  Context 'Merge-LibraryNote' {
+    It '移す先に記録がなければ、そのまま移す' {
+      $n = @{ a = (Note 'playing' 'めも' 'Game.exe' 60 1 '2026-12-01T10:00:00') }
+      Merge-LibraryNote $n 'a' 'b'
+      $n.ContainsKey('a') | Should Be $false
+      $n['b'].mark | Should Be 'playing'; $n['b'].memo | Should Be 'めも'; $n['b'].exe | Should Be 'Game.exe'; $n['b'].playSeconds | Should Be 60
+    }
+    It '両方にあれば、時間と回数は足し、最後に遊んだ日は新しいほう、印・exe は移す先を先に、メモは違えば「 / 」でつなぐ' {
+      $n = @{ a = (Note 'dropped' '古いメモ' 'Old.exe' 60 1 '2026-12-05T10:00:00'); b = (Note 'playing' '新しいメモ' '' 600 2 '2026-12-01T10:00:00') }
+      Merge-LibraryNote $n 'a' 'b'
+      $n.ContainsKey('a') | Should Be $false
+      $b = $n['b']
+      $b.mark | Should Be 'playing'
+      $b.exe | Should Be 'Old.exe'
+      $b.memo | Should Be '新しいメモ / 古いメモ'
+      $b.playSeconds | Should Be 660
+      $b.playCount | Should Be 3
+      $b.lastPlayed | Should Be '2026-12-05T10:00:00'
+    }
+    It '同じメモは 1 つにし、つないで 500 字を超えるときは移す先のメモだけにする' {
+      $n = @{ a = (Note '' 'おなじ'); b = (Note '' 'おなじ') }
+      Merge-LibraryNote $n 'a' 'b'
+      $n['b'].memo | Should Be 'おなじ'
+      $n = @{ a = (Note '' ('い' * 300)); b = (Note '' ('ろ' * 300)) }
+      Merge-LibraryNote $n 'a' 'b'
+      $n['b'].memo | Should Be ('ろ' * 300)
+    }
+    It '同じ鍵・移すものがないときは何もしない' {
+      $n = @{ a = (Note 'later') }
+      Merge-LibraryNote $n 'a' 'a'
+      Merge-LibraryNote $n 'x' 'a'
+      $n.Count | Should Be 1
+      $n['a'].mark | Should Be 'later'
+    }
+  }
+
+  Context 'Move-LibraryPaths（名前を変えた）' {
+    It '番号のない作品の名前を変えると、パス・名前・版が新しくなり、記録も新しいパスの鍵へ移る' {
+      $c = NewCatalog (Item '番号のない島 v1.0')
+      $n = @{ (& $pk '番号のない島 v1.0') = (Note 'playing' 'めも' '' 120 1 '2026-12-01T10:00:00') }
+      Move-LibraryPaths $c $n @(, @("$g\番号のない島 v1.0", "$g\番号のない島 v1.1")) | Should Be $true
+      $c.Items[0].Path | Should Be "$g\番号のない島 v1.1"
+      $c.Items[0].Name | Should Be '番号のない島 v1.1'
+      $c.Items[0].Version | Should Be '1.1'
+      $n.ContainsKey((& $pk '番号のない島 v1.0')) | Should Be $false
+      $n[(& $pk '番号のない島 v1.1')].playSeconds | Should Be 120
+    }
+    It '名前に番号が入ると、番号を付け、記録を番号の鍵へ移す' {
+      $c = NewCatalog (Item '番号のない作品A')
+      $n = @{ (& $pk '番号のない作品A') = (Note 'cleared') }
+      [void](Move-LibraryPaths $c $n @(, @("$g\番号のない作品A", "$g\RJ01000020 架空の作品A")))
+      $c.Items[0].Code | Should Be 'RJ01000020'
+      $n['RJ01000020'].mark | Should Be 'cleared'
+      $n.Count | Should Be 1
+    }
+    It '名前を戻して番号が消えたら、記録をパスの鍵へ戻す（前に付いていた番号は名前から読んだもの）' {
+      $c = NewCatalog (Item 'RJ01000020 架空の作品A' 'RJ01000020')
+      $n = @{ RJ01000020 = (Note 'cleared') }
+      [void](Move-LibraryPaths $c $n @(, @("$g\RJ01000020 架空の作品A", "$g\番号のない作品A")))
+      $c.Items[0].Code | Should Be ''
+      $n[(& $pk '番号のない作品A')].mark | Should Be 'cleared'
+      $n.ContainsKey('RJ01000020') | Should Be $false
+    }
+    It '名前に番号がなくても、ブックマークで付いた番号（名前から読んだのではない番号）は保つ' {
+      $c = NewCatalog (Item 'ブックマークで分かる村' 'RJ01000005')
+      $n = @{ RJ01000005 = (Note 'later') }
+      [void](Move-LibraryPaths $c $n @(, @("$g\ブックマークで分かる村", "$g\ブックマークで分かる村 v2.0")))
+      $c.Items[0].Code | Should Be 'RJ01000005'
+      $c.Items[0].Version | Should Be '2.0'
+      $n['RJ01000005'].mark | Should Be 'later'
+    }
+    It '入れ子：外側の名前を変えると、中の作品のパスも直る（記録も移る）' {
+      $c = NewCatalog (Item 'サークル\作品A') (Item 'サークル\作品B')
+      $n = @{ (& $pk 'サークル\作品A') = (Note 'later') }
+      [void](Move-LibraryPaths $c $n @(, @("$g\サークル", "$g\サークル（改名）")))
+      $c.Items[0].Path | Should Be "$g\サークル（改名）\作品A"
+      $c.Items[0].Name | Should Be '作品A'
+      $c.Items[1].Path | Should Be "$g\サークル（改名）\作品B"
+      $n[(& $pk 'サークル（改名）\作品A')].mark | Should Be 'later'
+    }
+    It '内側→外側の順に変えても（記録の順）、両方が当たる' {
+      $c = NewCatalog (Item 'サークル\作品A')
+      [void](Move-LibraryPaths $c @{} @(@("$g\サークル\作品A", "$g\サークル\作品A v1.0"), @("$g\サークル", "$g\サークル2")))
+      $c.Items[0].Path | Should Be "$g\サークル2\作品A v1.0"
+    }
+    It 'アーカイブは拡張子を除いた名前にする。大文字小文字だけ違うパスも当たる' {
+      $c = NewCatalog (Item '包みの話.zip' -Archive)
+      [void](Move-LibraryPaths $c @{} @(, @("$g\包みの話.ZIP", "$g\RJ01000009 包みの話 v2.0.zip")))
+      $c.Items[0].Name | Should Be 'RJ01000009 包みの話 v2.0'
+      $c.Items[0].Code | Should Be 'RJ01000009'
+      $c.Items[0].Version | Should Be '2.0'
+    }
+    It '似た名前のほかのフォルダ（先頭だけ同じ）は動かさない。当たるものがなければ偽' {
+      $c = NewCatalog (Item '作品 2')
+      Move-LibraryPaths $c @{} @(, @("$g\作品", "$g\作品X")) | Should Be $false
+      $c.Items[0].Path | Should Be "$g\作品 2"
+    }
+    It '同じ鍵の作品がまだ目録にあるときは、記録を動かさない' {
+      $c = NewCatalog (Item '架空の冒険 v1.0 [RJ01000030]' 'RJ01000030') (Item '架空の冒険 v1.1 [RJ01000030]' 'RJ01000030')
+      $n = @{ RJ01000030 = (Note 'playing') }
+      [void](Move-LibraryPaths $c $n @(, @("$g\架空の冒険 v1.0 [RJ01000030]", "$g\別の名前 v1.0")))
+      $n['RJ01000030'].mark | Should Be 'playing'
+      $n.Count | Should Be 1
+    }
+  }
+
+  Context 'Remove-LibraryPaths（重なった作品を消した）' {
+    It '消したものを目録から外し、番号のない作品の記録は残すほうへまとめる' {
+      $c = NewCatalog (Item '番号のない塔 v1.0') (Item '番号のない塔 v1.1')
+      $n = @{ (& $pk '番号のない塔 v1.0') = (Note 'playing' '' '' 3600 4 '2026-12-02T10:00:00'); (& $pk '番号のない塔 v1.1') = (Note '' '' '' 60 1 '2026-12-06T10:00:00') }
+      Remove-LibraryPaths $c $n @(, @("$g\番号のない塔 v1.0", "$g\番号のない塔 v1.1")) | Should Be $true
+      @($c.Items).Count | Should Be 1
+      $c.Items[0].Name | Should Be '番号のない塔 v1.1'
+      $n.ContainsKey((& $pk '番号のない塔 v1.0')) | Should Be $false
+      $k = $n[(& $pk '番号のない塔 v1.1')]
+      $k.mark | Should Be 'playing'; $k.playSeconds | Should Be 3660; $k.playCount | Should Be 5; $k.lastPlayed | Should Be '2026-12-06T10:00:00'
+    }
+    It '同じ番号の版違いを消したときは、番号の記録はそのまま' {
+      $c = NewCatalog (Item '架空の冒険 v1.0 [RJ01000030]' 'RJ01000030') (Item '架空の冒険 v1.1 [RJ01000030]' 'RJ01000030')
+      $n = @{ RJ01000030 = (Note 'playing' '' '' 100 1) }
+      [void](Remove-LibraryPaths $c $n @(, @("$g\架空の冒険 v1.0 [RJ01000030]", "$g\架空の冒険 v1.1 [RJ01000030]")))
+      @($c.Items).Count | Should Be 1
+      $n['RJ01000030'].playSeconds | Should Be 100
+      $n.Count | Should Be 1
+    }
+    It '残すほうが目録にないときは、残すほうのパス（名前に番号があれば番号）の鍵へまとめる' {
+      $c = NewCatalog (Item '古い名前')
+      $n = @{ (& $pk '古い名前') = (Note 'later') }
+      [void](Remove-LibraryPaths $c $n @(, @("$g\古い名前", "$g\RJ01000040 新しい名前")))
+      @($c.Items).Count | Should Be 0
+      $n['RJ01000040'].mark | Should Be 'later'
+    }
+    It '中の作品ごと消えたものも外す。当たるものがなければ偽' {
+      $c = NewCatalog (Item 'まとめ\作品A') (Item '残る作品')
+      Remove-LibraryPaths $c @{} @(, @("$g\まとめ", "$g\残る作品")) | Should Be $true
+      @($c.Items | ForEach-Object Name) -join '|' | Should Be '残る作品'
+      Remove-LibraryPaths $c @{} @(, @("$g\ない", "$g\残る作品")) | Should Be $false
+    }
+  }
+}

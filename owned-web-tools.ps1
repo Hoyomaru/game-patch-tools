@@ -238,6 +238,7 @@ Register-Route 'POST' '/api/rename/apply' {
   }
   $links = Read-OwnedLinks $LinksPath
   $r = Invoke-FolderRename $script:Rename.Targets $RenameLogDir $links $LinksPath
+  Update-LibraryAfterChanges -Moves @($r.Moves)
   Clear-CheckCandidates
   # 変えたものは一覧から外す（もう一度集め直せば、残りが出る）
   $script:Rename.Targets = @(@($script:Rename.Targets) | Where-Object { $_.State -notin 'done' -and -not ($_.NewPath -and (Test-Path -LiteralPath $_.NewPath) -and -not (Test-Path -LiteralPath $_.Path)) })
@@ -362,6 +363,15 @@ $script:JobFinishers['dedupe-delete'] = {
   $script:Dedupe.Groups = @(@($script:Dedupe.Groups) | Where-Object { @($_.Items).Count -ge 2 })
   $script:Dedupe.Gen = New-Gen
   Clear-CheckCandidates
+  # ライブラリの目録からも外し、記録を残したほうへまとめる。セーブを写した残すほうは数え直す
+  if ($Result.Log -and (Test-Path -LiteralPath $Result.Log)) {
+    try {
+      $done = @(@((Get-Content -LiteralPath $Result.Log -Raw -Encoding UTF8 | ConvertFrom-Json).entries) | Where-Object { $_.done })
+      $removed = @($done | ForEach-Object { , @([string]$_.path, [string]$_.kept) })
+      $rescan = @($done | Where-Object { [int]$_.savesCopied -gt 0 } | ForEach-Object { [string]$_.kept } | Select-Object -Unique)
+      if ($removed.Count) { Update-LibraryAfterChanges -Removed $removed -Rescan $rescan }
+    } catch { Write-OwnedLog $DataDir ("消した記録を読めませんでした（ライブラリは「調べ直す」で直ります）`n" + (Format-ErrorDetail $_)) }
+  }
   [ordered]@{
     done = [int]$Result.Done; freed = [long]$Result.Freed; log = [string]$Result.Log
     failed = @(@($Result.Failed) | ForEach-Object { [ordered]@{ name = [string]$_.Name; reason = [string]$_.Reason } })

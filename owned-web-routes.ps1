@@ -246,6 +246,7 @@ Register-Route 'POST' '/api/updates/rename' {
   $links = Read-OwnedLinks $LinksPath
   $r = Invoke-VersionRename $p.Row $p.NewName $RenameLogDir $links $LinksPath
   if (-not $r.Done) { throw $r.Reason }
+  if (Get-Command Update-LibraryAfterChanges -ErrorAction SilentlyContinue) { Update-LibraryAfterChanges -Moves @(, @([string]$p.Row.Path, [string]$r.NewPath)) }
   Set-OwnedPath $p.Owned $r.NewPath
   $p.State.Logs[$p.Owned.Code] = [string]$r.Log
   if (Get-Command Clear-CheckCandidates -ErrorAction SilentlyContinue) { Clear-CheckCandidates }
@@ -263,6 +264,7 @@ function Invoke-RenameUndo([string]$log) {
   $entries = @((Get-Content -LiteralPath $log -Raw -Encoding UTF8 | ConvertFrom-Json).entries)
   $links = Read-OwnedLinks $LinksPath
   $r = Undo-FolderRename $log $links $LinksPath
+  if (Get-Command Update-LibraryAfterChanges -ErrorAction SilentlyContinue) { Update-LibraryAfterChanges -Moves @($r.Moves) }
   $st = Read-WebState $StatePath
   foreach ($e in $entries) {
     if (-not (Test-Path -LiteralPath $e.old) -or (Test-Path -LiteralPath $e.new)) { continue }

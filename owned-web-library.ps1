@@ -49,6 +49,29 @@ $script:JobFinishers['library-collect'] = {
   [ordered]@{ count = $items.Count; missingDirs = @($Result.Missing) }
 }
 
+# ---------- 名前を変えた・消したあと ----------
+
+# フォルダ名を変えた（戻した）・重なった作品を消したあと、目録と記録を直す（調べ直さなくても、ライブラリが今のパスで出るように）。
+#   $Moves: @(古いパス, 新しいパス) の並び（変えた順）。$Removed: @(消したパス, 残したパス) の並び。
+#   $Rescan: 大きさとセーブを数え直すパス（消すときに、セーブを残すほうへ写したもの）
+# 目録がまだなければ何もしない。失敗しても元の処理（名前の変更・削除）は止めず、ログにだけ書く
+function Update-LibraryAfterChanges($Moves = @(), $Removed = @(), [string[]]$Rescan = @()) {
+  try {
+    if (-not (Test-Path -LiteralPath $LibraryPath)) { return }
+    $cat = Read-LibraryCatalog $LibraryPath
+    $notes = Read-LibraryNotes $LibraryNotesPath
+    $moved = Move-LibraryPaths $cat $notes $Moves
+    $removed = Remove-LibraryPaths $cat $notes $Removed
+    $scan = @(@($cat.Items) | Where-Object { $p = [string]$_.Path; @($Rescan | Where-Object { $_ -and ([string]$_).TrimEnd('\') -ieq $p }).Count })
+    if ($scan.Count) { Set-LibraryScans $scan (Get-ItemScansMany @($scan | ForEach-Object Path)) }
+    # 記録が先（ディスクはもう新しい名前なので、目録を書けなくても、集め直せば記録の鍵と合う）
+    if ($moved -or $removed) { Save-LibraryNotes $LibraryNotesPath $notes }
+    if ($moved -or $removed -or $scan.Count) { Save-LibraryCatalog $LibraryPath $cat }
+  } catch {
+    Write-OwnedLog $DataDir ("ライブラリの目録を直せませんでした（「調べ直す」で直ります）`n" + (Format-ErrorDetail $_))
+  }
+}
+
 # ---------- 一覧 ----------
 
 Register-Route 'GET' '/api/library' {
