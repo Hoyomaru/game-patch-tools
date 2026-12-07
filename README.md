@@ -292,7 +292,7 @@ node --test "tests/*.test.js"
 powershell.exe -NoProfile -Command "Invoke-Pester -Script tests -EnableExit"
 ```
 
-GitHub に push すると、CI（`.github/workflows/ci.yml`、Windows）で上の 2 つと、`*.ps1` の構文・文字コード（UTF-8 BOM 付きか）のチェックが走ります。
+GitHub に push すると、CI（`.github/workflows/ci.yml`）で上の 2 つと、`*.ps1` の構文・文字コード（UTF-8 BOM 付きか）のチェックが走ります。JavaScript は Ubuntu、Pester は Windows のジョブ 3 つに分けて同時に回します（時間のかかるファイルの振り分けは ci.yml の `$shards`。書いていないファイルは `rest` で回ります）。
 
 ### AS Patch Finder の更新の出し方
 

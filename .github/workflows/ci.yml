@@ -1,6 +1,6 @@
-# push と pull request のたびに、Windows で次をチェックする。
-# - AS Patch Finder・拡張機能のテスト（node --test）と構文
-# - 所持チェックの PowerShell の構文・文字コード（UTF-8 BOM 付き）と、Pester のテスト
+# push と pull request のたびに、次をチェックする。時間のかかる Pester は Windows のジョブ 3 つに分けて同時に回す。
+# - AS Patch Finder・拡張機能のテスト（node --test）と構文：Ubuntu
+# - 所持チェックの PowerShell の構文・文字コード（UTF-8 BOM 付き）と、Pester のテスト：Windows
 #   テストは Windows に最初から入っている Pester 3.4 の書き方なので、Windows PowerShell 5.1 で 3.4 を使って回す
 name: CI
 
@@ -12,9 +12,14 @@ on:
 permissions:
   contents: read
 
+# 同じ PR に続けて push したら、前の実行は取り消す（main への push は取り消さない）
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  check:
-    runs-on: windows-latest
+  js:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -23,11 +28,23 @@ jobs:
       - name: JavaScript のテスト
         run: node --test "tests/*.test.js"
       - name: JavaScript の構文
-        shell: bash
         run: for f in *.js edge-extension/*.js web/*.js web/lib/*.js web/pages/*.js web/ui/*.js; do node --check "$f"; done
+
+  pester:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 時間のかかるファイルを名前で振り分ける。どこにも書いていないファイルは rest で回る（新しいテストを足しても漏れない）
+        # 振り分けを変えたら、下の「Pester のテスト」の $shards も同じにする
+        shard: [rest, bookmarks, library]
+    name: pester (${{ matrix.shard }})
+    steps:
+      - uses: actions/checkout@v7
       # Actions は run の中身を BOM なしの一時ファイルにして動かすので、日本語を含むこの段は PowerShell 7（pwsh）で動かす。
       # 構文は、所持チェックを実際に動かす Windows PowerShell 5.1 で調べる（渡すコマンドは ASCII だけにする）
       - name: PowerShell の構文と文字コード
+        if: matrix.shard == 'rest'
         shell: pwsh
         run: |
           $bad = 0
@@ -42,11 +59,23 @@ jobs:
           $errs | ForEach-Object { Write-Host $_ }
           if ($LASTEXITCODE -or $errs.Count) { $bad++ }
           if ($bad) { exit 1 }
+      # この段は Windows PowerShell 5.1 で動くので、中身は ASCII だけにする
       - name: Pester のテスト
         shell: powershell
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
+          $shards = @{
+            bookmarks = @('owned-web-server-bookmarks.Tests.ps1')
+            library   = @('owned-web-server-library.Tests.ps1', 'owned-restore.Tests.ps1')
+          }
+          $named = @($shards.Values | ForEach-Object { $_ })
+          foreach ($n in $named) { if (-not (Test-Path -LiteralPath "tests/$n")) { Write-Host "::error::tests/$n is listed in a shard but does not exist"; exit 1 } }
+          if ($shards.ContainsKey($env:SHARD)) { $files = $shards[$env:SHARD] }
+          else { $files = @(Get-ChildItem tests -Filter *.Tests.ps1 | Where-Object { $named -notcontains $_.Name } | ForEach-Object Name) }
+          Write-Host "shard $env:SHARD : $($files -join ', ')"
           if (-not (Get-Module -ListAvailable Pester | Where-Object Version -eq '3.4.0')) {
             Install-Module Pester -RequiredVersion 3.4.0 -Force -SkipPublisherCheck -Scope CurrentUser
           }
           Import-Module Pester -RequiredVersion 3.4.0
-          Invoke-Pester -Script tests -EnableExit
+          Invoke-Pester -Script @($files | ForEach-Object { "tests/$_" }) -EnableExit
