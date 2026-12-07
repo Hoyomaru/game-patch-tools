@@ -271,6 +271,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `owned-updates.ps1` | 更新がある作品を選び、フォルダ名の版を書き換える処理 |
 | `owned-library.ps1` | ライブラリの処理（目録・印とメモ・起動する exe の見つけ方・遊んだ時間の数え方・表紙の取得・名前を変えた・消したあとの目録と記録の直し方） |
 | `check-owned.ps1` | 所持チェックのコマンド版 |
+| `test.ps1` | テストをまとめて回す（node のテストと、Pester をファイルごとに同時に） |
 | `edge-extension/` | 同期がオンの Edge のブックマークを書き換える拡張機能（所持チェック ブックマーク係） |
 | `as-patch-finder.user.js` | AS Patch Finder |
 
@@ -286,11 +287,13 @@ AS Patch Finder のバージョンの読み取りや最新の判定、画面の�
 node --test "tests/*.test.js"
 ```
 
-所持チェック（`owned-*.ps1`）を変えたら、Pester のテストで確かめます（Windows に最初から入っている Pester 3.4 で動きます）。
+所持チェック（`owned-*.ps1`）を変えたら、Pester のテストで確かめます（Windows に最初から入っている Pester 3.4 で動きます）。`test.ps1` は上の node のテストと、Pester をファイルごとに 8 本同時に回します（約 1 分。1 本ずつだと約 3 分）。
 
 ```
-powershell.exe -NoProfile -Command "Invoke-Pester -Script tests -EnableExit"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1
 ```
+
+1 つのファイルだけなら `-Filter owned-dedupe`、Pester を 1 本ずつ回すなら `powershell.exe -NoProfile -Command "Invoke-Pester -Script tests -EnableExit"`。サーバーを起動するテストはファイルごとに別の port を使っているので、新しく足すときもほかのファイルと重ならない port にします。
 
 GitHub に push すると、CI（`.github/workflows/ci.yml`）で上の 2 つと、`*.ps1` の構文・文字コード（UTF-8 BOM 付きか）のチェックが走ります。JavaScript は Ubuntu、Pester は Windows のジョブ 3 つに分けて同時に回します（時間のかかるファイルの振り分けは ci.yml の `$shards`。書いていないファイルは `rest` で回ります）。
 
