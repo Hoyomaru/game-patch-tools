@@ -248,12 +248,12 @@ function Write-RenameLog([string]$Path, $Entries) {
 # State = 'ok' の対象の名前を変える。変える前に記録ファイル（$LogDir\rename-日時.json）に全件を書き、1件ごとに done を書き足す。
 # owned-links.json があれば、先に同じ名前の .links.json にコピーしてから書き換える。
 # 使用中などで変えられなかったものは飛ばして続ける。
-# 戻り値: Log（記録ファイル）/ Done（変えた数）/ Failed（@{ OldName; Reason } の一覧）
+# 戻り値: Log（記録ファイル）/ Done（変えた数）/ Failed（@{ OldName; Reason } の一覧） / Moves（変えたもの。@(古いパス, 新しいパス) の並び）
 function Invoke-FolderRename($Targets, [string]$LogDir, $Links, [string]$LinksPath) {
   # 入れ子になった別の作品があっても困らないよう、深い方から変える
   $todo = @(@($Targets) | Where-Object { $_.State -eq 'ok' } | Sort-Object { ([string]$_.Path).Split('\').Count } -Descending)
   $failed = New-Object System.Collections.Generic.List[object]
-  if ($todo.Count -eq 0) { return [pscustomobject]@{ Log = ''; Done = 0; Failed = @() } }
+  if ($todo.Count -eq 0) { return [pscustomobject]@{ Log = ''; Done = 0; Failed = @(); Moves = @() } }
   New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
   $log = Join-Path $LogDir ('rename-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '.json')
   if ($LinksPath -and (Test-Path -LiteralPath $LinksPath)) { Copy-Item -LiteralPath $LinksPath -Destination ($log -replace '\.json$', '.links.json') }
@@ -273,7 +273,7 @@ function Invoke-FolderRename($Targets, [string]$LogDir, $Links, [string]$LinksPa
     }
   }
   Save-LinkPathMoves $LinksPath $moved.ToArray()
-  return [pscustomobject]@{ Log = $log; Done = $done; Failed = $failed.ToArray() }
+  return [pscustomobject]@{ Log = $log; Done = $done; Failed = $failed.ToArray(); Moves = $moved.ToArray() }
 }
 
 # 名前を変える。大文字・小文字だけ違う名前（V1.0A → v1.0a）は、Windows ではそのままだと変えられないので、仮の名前を通す
@@ -293,7 +293,7 @@ function Rename-ItemCaseSafe([string]$Path, [string]$NewName) {
 # 記録ファイルの done のものを逆の順に元の名前へ戻し、owned-links.json のパスも戻す。戻したものは done を外す（2回戻しても困らない）。
 # 元の名前のものがもうある・新しい名前のものが見つからない（手で動かした）ものは飛ばす。
 # 入れ子（内側を変えたあとに外側を変えた）で外側を戻せなかったときは、内側を今の場所（外側の新しい名前の下）で見つけて戻す
-# 戻り値: Done（戻した数）/ Skipped（@{ Name; Reason } の一覧）
+# 戻り値: Done（戻した数）/ Skipped（@{ Name; Reason } の一覧） / Moves（戻したもの。@(今のパス, 戻したパス) の並び）
 function Undo-FolderRename([string]$LogPath, $Links, [string]$LinksPath) {
   $entries = @((Get-Content -LiteralPath $LogPath -Raw -Encoding UTF8 | ConvertFrom-Json).entries)
   $skipped = New-Object System.Collections.Generic.List[object]
@@ -328,5 +328,5 @@ function Undo-FolderRename([string]$LogPath, $Links, [string]$LinksPath) {
     }
   }
   Save-LinkPathMoves $LinksPath $moved.ToArray()
-  return [pscustomobject]@{ Done = $done; Skipped = $skipped.ToArray() }
+  return [pscustomobject]@{ Done = $done; Skipped = $skipped.ToArray(); Moves = $moved.ToArray() }
 }

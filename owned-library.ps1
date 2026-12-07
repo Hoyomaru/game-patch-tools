@@ -528,3 +528,115 @@ function Get-LibraryDtos($Items, $ASInfo, $Notes, $Covers, $Sessions = $null) {
     }
   }
 }
+
+# ---------- 7. 名前を変えた・消したあと ----------
+# 名前の変更（とその取り消し）・重なった作品の削除のあと、目録（owned-library.json）と記録（owned-library-notes.json）を直す。
+# 次に「調べ直す」まで、ライブラリに古いパスが残ったり、印・メモ・遊んだ時間が別の行に離れたりしないように。ディスクには触らない
+
+# 鍵 $From の記録を $To へまとめ、$From を消す。$To にもあれば:
+#   印・exe は $To を先に（なければ $From）。メモは違えば「$To / $From」（500 字を超えるなら $To だけ）
+#   遊んだ秒数・回数は足す。最後に遊んだ日・変えた日時は新しいほう
+function Merge-LibraryNote($Notes, [string]$From, [string]$To) {
+  if (-not $Notes -or -not $From -or -not $To -or $From -eq $To -or -not $Notes.ContainsKey($From)) { return }
+  $f = ConvertTo-LibraryNote $Notes[$From]
+  $Notes.Remove($From)
+  if (-not $Notes.ContainsKey($To)) { $Notes[$To] = $f; return }
+  $t = ConvertTo-LibraryNote $Notes[$To]
+  $later = { param([string]$a, [string]$b) if ([string]::CompareOrdinal($a, $b) -ge 0) { $a } else { $b } }
+  $memo = if (-not $t.memo) { $f.memo } elseif (-not $f.memo -or $f.memo -eq $t.memo) { $t.memo } else {
+    $j = $t.memo + ' / ' + $f.memo
+    if ($j.Length -gt 500) { $t.memo } else { $j }
+  }
+  $Notes[$To] = @{
+    mark = $(if ($t.mark) { $t.mark } else { $f.mark }); memo = $memo; exe = $(if ($t.exe) { $t.exe } else { $f.exe })
+    at = (& $later $t.at $f.at); playSeconds = [long]$t.playSeconds + [long]$f.playSeconds
+    lastPlayed = (& $later $t.lastPlayed $f.lastPlayed); playCount = [int]$t.playCount + [int]$f.playCount
+  }
+}
+
+# パス $Path が $Base そのものか、その中か（大文字小文字は見ない）。当たれば新しい根 $NewBase に付け替えたパス、外れなら $null
+function Convert-UnderPath([string]$Path, [string]$Base, [string]$NewBase) {
+  if ($Path.Equals($Base, [StringComparison]::OrdinalIgnoreCase)) { return $NewBase }
+  if ($Path.StartsWith($Base + '\', [StringComparison]::OrdinalIgnoreCase)) { return $NewBase + $Path.Substring($Base.Length) }
+  return $null
+}
+
+# 目録の作品の鍵をすべて集める（大文字小文字は見ない）
+function Get-LibraryKeySet($Catalog) {
+  $set = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+  foreach ($it in @($Catalog.Items)) { if ($it) { [void]$set.Add((Get-LibraryKey $it.Code $it.Path)) } }
+  ,$set
+}
+
+# 名前を変えた: $Moves は @(古いパス, 新しいパス) の並び（変えた順。取り消しなら戻した順）。
+#   そのもの → パス・名前・版・番号を新しい名前から。番号は名前から読む。名前になければ、前の番号は名前から読んだものでないときだけ保つ（ブックマーク由来）
+#   その中の作品 → パスだけ付け替える
+#   鍵が変わった作品の記録は新しい鍵へ移す（同じ鍵の作品がまだ目録にあれば動かさない）
+# 戻り値: 目録が変わったか
+function Move-LibraryPaths($Catalog, $Notes, $Moves) {
+  if (-not $Catalog) { return $false }
+  $changed = $false
+  $pairs = New-Object System.Collections.ArrayList
+  foreach ($m in @($Moves)) {
+    if (-not $m -or @($m).Count -lt 2) { continue }
+    $old = ([string]$m[0]).TrimEnd('\'); $new = ([string]$m[1]).TrimEnd('\')
+    if (-not $old -or -not $new) { continue }
+    foreach ($it in @($Catalog.Items)) {
+      if (-not $it) { continue }
+      $np = Convert-UnderPath ([string]$it.Path) $old $new
+      if ($null -eq $np) { continue }
+      $oldKey = Get-LibraryKey $it.Code $it.Path
+      if ($np -eq $new) {
+        $leaf = [IO.Path]::GetFileName($np)
+        $name = if ($it.IsArchive) { [IO.Path]::GetFileNameWithoutExtension($leaf) } else { $leaf }
+        $nameCode = if ([string]$it.Name -match $script:CodeRe) { $Matches[1].ToUpperInvariant() } else { '' }
+        $code = if ($name -match $script:CodeRe) { $Matches[1].ToUpperInvariant() }
+          elseif ($it.Code -and ([string]$it.Code).ToUpperInvariant() -ne $nameCode) { [string]$it.Code }
+          else { '' }
+        $it.Name = $name; $it.Code = $code; $it.Version = (Get-FolderVersion $name)
+      }
+      $it.Path = $np
+      $changed = $true
+      $newKey = Get-LibraryKey $it.Code $it.Path
+      if ($oldKey -ne $newKey) { [void]$pairs.Add(@($oldKey, $newKey)) }
+    }
+  }
+  if ($Notes -and $pairs.Count) {
+    $used = Get-LibraryKeySet $Catalog
+    foreach ($p in $pairs) { if (-not $used.Contains($p[0])) { Merge-LibraryNote $Notes $p[0] $p[1] } }
+  }
+  return $changed
+}
+
+# 重なった作品を消した: $Removed は @(消したパス, 残したパス) の並び。
+#   消したもの（とその中の作品）を目録から外す。その鍵を使う作品がもうなければ、記録を残したほうの鍵へまとめる
+#   残したほうの鍵は目録の行から。目録になければ、残したパス（名前に番号があれば番号）から
+# 戻り値: 目録が変わったか
+function Remove-LibraryPaths($Catalog, $Notes, $Removed) {
+  if (-not $Catalog) { return $false }
+  $changed = $false
+  foreach ($r in @($Removed)) {
+    if (-not $r -or @($r).Count -lt 1) { continue }
+    $del = ([string]$r[0]).TrimEnd('\'); $kept = if (@($r).Count -gt 1) { ([string]$r[1]).TrimEnd('\') } else { '' }
+    if (-not $del) { continue }
+    $rest = New-Object System.Collections.ArrayList
+    $gone = New-Object System.Collections.ArrayList
+    foreach ($it in @($Catalog.Items)) {
+      if (-not $it) { continue }
+      if ($null -ne (Convert-UnderPath ([string]$it.Path) $del $del)) { [void]$gone.Add((Get-LibraryKey $it.Code $it.Path)) }
+      else { [void]$rest.Add($it) }
+    }
+    if (-not $gone.Count) { continue }
+    $Catalog.Items = [object[]]$rest.ToArray()
+    $changed = $true
+    if (-not $Notes -or -not $kept) { continue }
+    $ki = @($rest | Where-Object { ([string]$_.Path).Equals($kept, [StringComparison]::OrdinalIgnoreCase) }) | Select-Object -First 1
+    $keptKey = if ($ki) { Get-LibraryKey $ki.Code $ki.Path } else {
+      $code = if ([IO.Path]::GetFileName($kept) -match $script:CodeRe) { $Matches[1].ToUpperInvariant() } else { '' }
+      Get-LibraryKey $code $kept
+    }
+    $used = Get-LibraryKeySet $Catalog
+    foreach ($k in @($gone | Select-Object -Unique)) { if (-not $used.Contains($k)) { Merge-LibraryNote $Notes $k $keptKey } }
+  }
+  return $changed
+}

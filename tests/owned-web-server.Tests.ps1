@@ -256,6 +256,19 @@ Describe '更新の API' {
     $r.Status | Should Be 400
     $r.Body.error | Should Match '数字と'
   }
+  It '版を直すと、ライブラリの目録の名前と版も変わり、戻すと戻る' {
+    Set-Content -LiteralPath (Join-Path $games '架空の冒険2 v1.02 [RJ01000001]\Game.exe') 'x'   # ライブラリは exe のあるものを作品にする
+    [void](Invoke-JobWait $srv '/api/library/collect')
+    $r = Invoke-Api $srv 'POST' '/api/updates/rename' @{ code = 'RJ01000001'; version = 'v1.10' }
+    try {
+      $lib = @((Invoke-Api $srv 'GET' '/api/library').items)
+      $lib.Count | Should Be 1
+      $lib[0].name | Should Be '架空の冒険2 v1.10 [RJ01000001]'
+      $lib[0].version | Should Be '1.10'
+    } finally { $u = Invoke-Api $srv 'POST' '/api/updates/undo' @{ log = $r.log } }
+    $u.done | Should Be 1
+    (Invoke-Api $srv 'GET' '/api/library').items[0].name | Should Be '架空の冒険2 v1.02 [RJ01000001]'
+  }
   It '版を直すと名前が変わり、行は直したになり、戻すと元に戻る' {
     $r = Invoke-Api $srv 'POST' '/api/updates/rename' @{ code = 'RJ01000001'; version = 'v1.10' }
     Test-Path -LiteralPath (Join-Path $games '架空の冒険2 v1.10 [RJ01000001]') | Should Be $true
@@ -1131,6 +1144,81 @@ Describe 'ライブラリの遊んだ時間：遊んでいる途中で「終了�
     $n.playCount | Should Be 1
   }
   Stop-TestServer $srv   # 上で失敗したときに残さない
+}
+
+Describe 'ライブラリの目録の書き換え（名前を変えた・消したあと）' {
+  $data = Join-Path $TestDrive 'lib-sync'
+  $games = Join-Path $TestDrive 'ゲーム-lib-sync'
+  $a = Join-Path $games '番号のない作品A'
+  $old = Join-Path $games '架空の冒険4 v1.00 [RJ01000080]'; $new = Join-Path $games '架空の冒険4 v1.10 [RJ01000080]'
+  foreach ($d in $a, $old, $new) { New-Item -ItemType Directory -Force (Join-Path $d 'www') | Out-Null; Set-Content -LiteralPath (Join-Path $d 'Game.exe') 'x' }
+  Set-Content -LiteralPath (Join-Path $a 'readme.txt') '作品番号 RJ01000020 です'
+  New-Item -ItemType Directory -Force (Join-Path $old 'www\save') | Out-Null
+  [IO.File]::WriteAllText((Join-Path $old 'www\save\file1.rpgsave'), 'old-save')
+  New-UpdatesData $data @($games)
+  $fake = [ordered]@{ search = [ordered]@{}; titles = [ordered]@{ RJ01000020 = '架空の作品A'; RJ01000080 = '架空の冒険4' } }
+  [IO.File]::WriteAllText((Join-Path $data 'fake-dlsite.json'), (ConvertTo-Json -InputObject $fake -Depth 5), (New-Object Text.UTF8Encoding $false))
+  $srv = Start-TestServer $data 18794 -ExtraArgs @('-FakeDLsite', '-NoRecycle')
+  function Get-Lib { @((Invoke-Api $srv 'GET' '/api/library').items) }
+  [void](Invoke-JobWait $srv '/api/library/collect')
+  [void](Invoke-Api $srv 'PUT' '/api/library/note' @{ key = ('path:' + $a.ToLowerInvariant()); mark = 'playing'; memo = '序盤' })
+  [void](Invoke-Api $srv 'PUT' '/api/library/note' @{ key = 'RJ01000080'; mark = 'later'; memo = '' })
+
+  It '名前を変えると、調べ直さなくてもライブラリが新しい名前・番号になり、印とメモが付いてくる' {
+    [void](Invoke-JobWait $srv '/api/rename/collect')
+    [void](Invoke-JobWait $srv '/api/rename/titles')
+    $r = Invoke-Api $srv 'GET' '/api/rename'
+    $ids = @($r.rows | Where-Object { $_.oldName -eq '番号のない作品A' -and $_.state -eq 'ok' } | ForEach-Object id)
+    $ids.Count | Should Be 1
+    $res = Invoke-Api $srv 'POST' '/api/rename/apply' @{ ids = $ids; gen = $r.gen }
+    $res.done | Should Be 1
+    $script:SyncLog = $res.log
+    $lib = Get-Lib
+    $lib.Count | Should Be 3
+    @($lib | Where-Object { $_.name -eq '番号のない作品A' }).Count | Should Be 0
+    $row = @($lib | Where-Object { $_.code -eq 'RJ01000020' })[0]
+    $row.name | Should Match '^RJ01000020 架空の作品A'
+    $row.exists | Should Be $true
+    $row.mark | Should Be 'playing'
+    $row.memo | Should Be '序盤'
+  }
+  It '戻すと、ライブラリも元の名前に戻り、印とメモも戻る' {
+    $u = Invoke-Api $srv 'POST' '/api/rename/undo' @{ log = $script:SyncLog }
+    $u.done | Should Be 1
+    $row = @(Get-Lib | Where-Object { $_.name -eq '番号のない作品A' })[0]
+    $row.path | Should Be $a
+    $row.code | Should BeNullOrEmpty
+    $row.mark | Should Be 'playing'
+    $row.memo | Should Be '序盤'
+  }
+  It '重なった作品を消すと、ライブラリから外れ、セーブを写した残すほうは数え直される' {
+    [void](Invoke-JobWait $srv '/api/dedupe/collect')
+    $d = Invoke-Api $srv 'GET' '/api/dedupe'
+    $oid = (@($d.groups[0].items | Where-Object { $_.path -eq $old })[0]).id
+    $j = Invoke-JobWait $srv '/api/dedupe/delete' @{ deletes = @($oid); hard = 'yes'; gen = $d.gen; saves = 'copy' }
+    $j.result.done | Should Be 1
+    $j.result.savesCopied | Should Be 1
+    $lib = Get-Lib
+    $lib.Count | Should Be 2
+    @($lib | Where-Object { $_.path -eq $old }).Count | Should Be 0
+    $kept = @($lib | Where-Object { $_.path -eq $new })[0]
+    $kept.saves.count | Should Be 1
+    $kept.mark | Should Be 'later'
+  }
+  It '目録を書き換えられなくても、名前の変更は失敗にせず、ログに書く' {
+    $catPath = Join-Path $data 'owned-library.json'
+    Set-ItemProperty -LiteralPath $catPath -Name IsReadOnly -Value $true
+    try {
+      [void](Invoke-JobWait $srv '/api/rename/collect')
+      [void](Invoke-JobWait $srv '/api/rename/titles')
+      $r = Invoke-Api $srv 'GET' '/api/rename'
+      $ids = @($r.rows | Where-Object { $_.oldName -eq '番号のない作品A' -and $_.state -eq 'ok' } | ForEach-Object id)
+      $res = Invoke-Api $srv 'POST' '/api/rename/apply' @{ ids = $ids; gen = $r.gen }
+      $res.done | Should Be 1
+      Get-Content -LiteralPath (Join-Path $data 'owned-web-error.log') -Raw -Encoding UTF8 | Should Match 'ライブラリの目録を直せませんでした'
+    } finally { Set-ItemProperty -LiteralPath $catPath -Name IsReadOnly -Value $false }
+  }
+  Stop-TestServer $srv
 }
 
 Describe 'ライブラリの遊んだ時間：画面を閉じても、遊び終わるまで終わらない' {
