@@ -61,6 +61,22 @@ Describe 'Test-LauncherStale' {
   }
 }
 
+Describe 'New-LauncherShortcut' {
+  # WScript.Shell はパスを地域設定の文字コードに変換するので、日本語でない Windows では「所持チェック」が化けて作れなかった。
+  # 日本語の Windows でも表せない é を名前と行き先に入れて、どの PC でも同じことを確かめる
+  It '地域設定の文字コードで表せない名前でも、そのままの名前と行き先で作る' {
+    $d = Join-Path $TestDrive 'café 所持チェック'
+    New-Item -ItemType Directory -Force $d | Out-Null
+    $exe = Join-Path $d 'café 所持チェック.exe'
+    $lnk = Join-Path $d 'café 所持チェック.lnk'
+
+    New-LauncherShortcut $exe $lnk
+
+    Test-Path -LiteralPath $lnk | Should Be $true
+    Get-LauncherShortcutTarget $lnk | Should Be $exe
+  }
+}
+
 Describe 'Start-OwnedLauncher' {
   It '初回は exe を組み立て、デスクトップにショートカットを置き、owned-web.ps1 を窓なしで起動する' {
     $d = New-LauncherDir 'first'
@@ -77,8 +93,7 @@ Describe 'Start-OwnedLauncher' {
 
     $lnk = Join-Path $desk '所持チェック.lnk'
     Test-Path -LiteralPath $lnk | Should Be $true
-    $shell = New-Object -ComObject WScript.Shell
-    try { $shell.CreateShortcut($lnk).TargetPath | Should Be $p.Exe } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell) }
+    Get-LauncherShortcutTarget $lnk | Should Be $p.Exe
   }
 
   It '2 回目からは組み立て直さず、消されたショートカットも置き直さない' {

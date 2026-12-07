@@ -38,17 +38,86 @@ function Build-Launcher([string]$Source, [string]$Exe) {
   }
 }
 
+# ショートカットは IShellLinkW（Unicode）で作る。WScript.Shell はパスを地域設定の文字コードに変換するので、
+# 日本語でない Windows では「所持チェック」が化けて作れない（日本語の Windows でも é などは e に化ける）
+$ShellLinkCode = @'
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
+
+namespace OwnedLauncherShell
+{
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellLinkW
+    {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszFile, int cch, IntPtr pfd, uint fFlags);
+        void GetIDList(out IntPtr ppidl);
+        void SetIDList(IntPtr pidl);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszName, int cch);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszDir, int cch);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string pszDir);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszArgs, int cch);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string pszArgs);
+        void GetHotkey(out short pwHotkey);
+        void SetHotkey(short wHotkey);
+        void GetShowCmd(out int piShowCmd);
+        void SetShowCmd(int iShowCmd);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszIconPath, int cch, out int piIcon);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string pszPathRel, uint dwReserved);
+        void Resolve(IntPtr hwnd, uint fFlags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
+    }
+
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+    class CShellLink { }
+
+    public static class ShellLink
+    {
+        public static void Create(string path, string target, string workingDirectory, string description)
+        {
+            var link = (IShellLinkW)new CShellLink();
+            try
+            {
+                link.SetPath(target);
+                link.SetWorkingDirectory(workingDirectory);
+                link.SetDescription(description);
+                ((IPersistFile)link).Save(path, true);
+            }
+            finally { Marshal.FinalReleaseComObject(link); }
+        }
+
+        public static string GetTarget(string path)
+        {
+            var link = (IShellLinkW)new CShellLink();
+            try
+            {
+                ((IPersistFile)link).Load(path, 0);
+                var sb = new StringBuilder(32768);
+                link.GetPath(sb, sb.Capacity, IntPtr.Zero, 4); // SLGP_RAWPATH
+                return sb.ToString();
+            }
+            finally { Marshal.FinalReleaseComObject(link); }
+        }
+    }
+}
+'@
+
+function Import-ShellLink {
+  if (-not ('OwnedLauncherShell.ShellLink' -as [type])) { Add-Type -TypeDefinition $ShellLinkCode -Language CSharp }
+}
+
 function New-LauncherShortcut([string]$Exe, [string]$Path) {
-  $shell = New-Object -ComObject WScript.Shell
-  try {
-    $lnk = $shell.CreateShortcut($Path)
-    $lnk.TargetPath = $Exe
-    $lnk.WorkingDirectory = Split-Path -Parent $Exe
-    $lnk.Description = '所持チェックを開く'
-    $lnk.Save()
-  } finally {
-    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
-  }
+  Import-ShellLink
+  [OwnedLauncherShell.ShellLink]::Create($Path, $Exe, (Split-Path -Parent $Exe), '所持チェックを開く')
+}
+
+# ショートカットの行き先（テストで確かめる用）
+function Get-LauncherShortcutTarget([string]$Path) {
+  Import-ShellLink
+  [OwnedLauncherShell.ShellLink]::GetTarget($Path)
 }
 
 # owned-launcher.cs と同じ起動（窓なしの PowerShell）。exe を作れなかったときに使う
@@ -94,6 +163,7 @@ function Start-OwnedLauncher([string]$Dir, [string]$Desktop) {
         New-LauncherShortcut $p.Exe $lnk
         Show-LauncherNotice "デスクトップに「$LauncherName」を置きました。`n`n次からはそこ（またはこのフォルダの $LauncherName.exe）から開くと、ターミナルの窓が出ません。"
       } catch {
+        Write-Warning "デスクトップにショートカットを作れませんでした（$($_.Exception.Message)）"
         Show-LauncherNotice "次からはこのフォルダの $LauncherName.exe から開くと、ターミナルの窓が出ません。"
       }
     }
