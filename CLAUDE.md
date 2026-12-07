@@ -1,0 +1,35 @@
+# CLAUDE.md — game-patch-tools
+
+所持チェック（PowerShell 5.1 のローカル Web 画面）と AS Patch Finder（Tampermonkey のユーザースクリプト）。
+使い方は README.md、ファイルの役割・文字コード・テストは README の「開発メモ」にある。触る前にそこを読む。
+
+## 確かめるコマンド
+
+変えたら push の前にこれを通す（CI と同じもの）。
+
+```
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1   # node のテストと Pester（8 本同時、約 40 秒）
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Filter owned-dedupe   # 1 ファイルだけ
+node --test "tests/*.test.js"   # JS だけ
+```
+
+## 進め方
+
+- main へ直接 push しない（ルールセットで止まる）。ブランチを切って PR を作る。
+- 必須のチェック `js`・`pester (bookmarks)`・`pester (folders)`・`pester (library)`・`pester (rest)` が通ると auto-merge でマージされる（`gh pr merge --auto --squash`）。テストが落ちている PR に auto-merge を付けない。
+- squash でマージされ、PR のタイトルと本文がそのままコミットになる。タイトルは「領域：何をするか（補足）」、本文は「## 内容」と「## 確かめたこと（手元）」。
+- Dependabot の PR は、メジャー以外は CI が通れば自動でマージされる（`.github/workflows/dependabot-auto-merge.yml`）。
+- 文章（README・コメント・PR）は日本語で、むずかしい言葉を避けて書く。ファイルを足したら README の「ファイル」の表も直す。
+
+## 気をつけること
+
+- 動かすのは **Windows PowerShell 5.1**（pwsh ではない）。7 だけの書き方（`??`・`?.`・三項演算子・`ForEach-Object -Parallel` など）は使わない。
+- `*.ps1` は **UTF-8（BOM 付き）・CRLF**。BOM がないと 5.1 が CP932 として読んで日本語が化ける。CI が BOM と構文を確かめる。
+- テストは **Pester 3.4**（Windows に最初から入っている版）の書き方。Pester 5 の `BeforeAll`・`-ForEach`・`Should -Be` の形は使えない。
+- サーバーを起動するテストは、ファイルごとに別の port を使う。新しく足すときもほかと重ならない port にする。
+- 「名前で待つ・終わらせる」プロセスの作り物は `tests/fake-process.helpers.ps1` の `New-FakeWaitExe` を使う。`ping` をそのまま名前で扱うと、同時に回る遊んだ時間のテストを止めてしまう。
+- 時間のかかるテストファイルを足したら、`ci.yml` の `$shards` に振り分ける（書かないと `rest` で回る）。
+- テストにドライブ文字（`E:` など）を決め打ちしない（CI で落ちる）。
+- 個人のデータ（`.gitignore` に並んでいるもの：設定・ライブラリの目録・ブックマークの写し・セーブの退避など）はコミットしない。テストのデータは `tests/fixtures/` の作り物だけを使う。
+- `bookmark-backups/` は「消したブックマーク＝持っている作品」の判定に使う。片付けや削除を勝手にしない。
+- AS Patch Finder を変えたら `@version` を上げる（Tampermonkey はそれを見て更新する）。
