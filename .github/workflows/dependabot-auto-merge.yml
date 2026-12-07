@@ -1,0 +1,30 @@
+# Dependabot の PR に auto-merge を付ける。必須のチェック（CI）が通るとマージされ、落ちれば止まったまま残る。
+# メジャーの更新（書き方が変わることがある）は付けずに残し、手で中身を見てからマージする。
+# pull_request_target で動くのは、Dependabot の PR からの pull_request では書き込みの権限がもらえないため。
+# PR のコードは取り出さず、動かさない（PR の情報を読んで gh を呼ぶだけ）。
+name: Dependabot の自動マージ
+
+on: pull_request_target
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@v3
+      - name: メジャー以外なら auto-merge を付ける
+        if: steps.meta.outputs.update-type != 'version-update:semver-major'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"
+      - name: メジャーの更新は残す
+        if: steps.meta.outputs.update-type == 'version-update:semver-major'
+        env:
+          NAMES: ${{ steps.meta.outputs.dependency-names }}
+        run: echo "メジャーの更新（$NAMES）なので auto-merge は付けません。中身を見てから手でマージしてください"
