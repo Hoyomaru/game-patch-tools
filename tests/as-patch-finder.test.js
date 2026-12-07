@@ -13,7 +13,7 @@ const start = src.indexOf('// ---------- 解析 ----------');
 const end = src.indexOf('// ---------- 表示 ----------');
 assert.ok(start >= 0 && end > start, '解析／表示の印が見つかりません');
 const apf = new Function(src.slice(start, end) +
-  '\nreturn { PATCH_RE, parseCode, hasCodeIn, parseVersion, parseDates, cmpVersion, newer, decidedBy, rankThreads, diffResults, mergeChanges, cutCode, orphanCodes, titleKeyword, titleMatches, codeOf, isRequest, orderGroup, parseRevisions, revDateOf, markActive, parseLocalVersion, compareLocal, parseOwnedList, splitReturn, droppedCodes, returnPayload, returnNote, errorResult };')();
+  '\nreturn { PATCH_RE, parseCode, hasCodeIn, parseVersion, parseDates, cmpVersion, newer, decidedBy, rankThreads, diffResults, mergeChanges, cutCode, orphanCodes, titleKeyword, titleMatches, codeOf, isRequest, orderGroup, parseRevisions, revDateOf, markActive, parseLocalVersion, compareLocal, parseOwnedList, splitReturn, droppedCodes, returnPayload, returnNote, errorResult, searchPageKind, retryAfterSec, floodWaitMs, FLOOD_MAX_WAIT_MS };')();
 
 const T = (title, extra = {}) => Object.assign({ title, url: 'https://example.invalid/' + encodeURIComponent(title), hasCode: true, posted: 0, kind: 'thread' }, extra);
 const info = (title, posted = 0) => {
@@ -390,4 +390,47 @@ test('所持チェックからのリストは、分けてから版を 1 つず�
     codes: ['RJ01234567', 'RJ07654321', 'RJ01111111'],
     versions: { RJ01234567: '1,2', RJ07654321: 'v 1.0', RJ01111111: '%E0%A4%A' },
   });
+});
+
+// 検索のページの見分け（DOM の代わりに、querySelector だけを持つ作り物で試す）
+const fakeDoc = ({ forum = true, list = false, rows = false, message = false } = {}) => ({
+  documentElement: { id: forum ? 'XF' : '', hasAttribute: () => false },
+  querySelector: sel => {
+    if (sel === 'ol.block-body > li.block-row') return rows ? {} : null;
+    if (sel === 'ol.block-body') return list || rows ? {} : null;
+    if (sel === '.blockMessage') return message ? {} : null;
+    return null;
+  },
+});
+
+test('検索のページの見分け：結果の枠があれば results', () => {
+  assert.equal(apf.searchPageKind(fakeDoc({ rows: true })), 'results');
+  assert.equal(apf.searchPageKind(fakeDoc({ list: true })), 'results');
+});
+
+test('検索のページの見分け：AS のページで知らせだけなら empty（見つからなかった）', () => {
+  assert.equal(apf.searchPageKind(fakeDoc({ message: true })), 'empty');
+});
+
+test('検索のページの見分け：AS の形でないページ・枠も知らせもないページは unknown（結果なしとして保存しない）', () => {
+  assert.equal(apf.searchPageKind(fakeDoc({ forum: false, message: true })), 'unknown');  // 確認画面など
+  assert.equal(apf.searchPageKind(fakeDoc({ forum: true })), 'unknown');                  // 形が変わった
+});
+
+test('Retry-After の秒数の読み取り', () => {
+  assert.equal(apf.retryAfterSec('120'), 120);
+  assert.equal(apf.retryAfterSec(' 7 '), 7);
+  assert.equal(apf.retryAfterSec('0'), 0);
+  assert.equal(apf.retryAfterSec(null), null);
+  assert.equal(apf.retryAfterSec(''), null);
+  assert.equal(apf.retryAfterSec('Wed, 21 Oct 2026 07:28:00 GMT'), null);
+  assert.equal(apf.retryAfterSec('-5'), null);
+});
+
+test('「多すぎる」のあとに待つ時間は、回数で長くなり、30 分で止まる', () => {
+  assert.equal(apf.floodWaitMs(10, 1), 15000);
+  assert.equal(apf.floodWaitMs(10, 2), 30000);
+  assert.equal(apf.floodWaitMs(300, 4), 1220000);
+  assert.equal(apf.floodWaitMs(3600, 1), apf.FLOOD_MAX_WAIT_MS);
+  assert.equal(apf.floodWaitMs(undefined, 0), 5000);
 });

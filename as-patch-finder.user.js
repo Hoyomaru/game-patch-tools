@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AS Patch Finder（検索結果のバージョン整理）
 // @namespace    local.patch-finder
-// @version      1.17.1
+// @version      1.18.0
 // @description  検索結果のタイトルからバージョン・作品コード・更新日を抜き出し、作品ごとにまとめて最新版をハイライトします。作品コードのリストを順番に自動検索して、見つかったスレッドのURLを集めることもできます。持っている作品・気になる作品の印をASのページに、検索結果を DLsite の作品ページに出します。
 // @icon         https://www.anime-sharing.com/styles/io/images/favicon.png
 // @homepageURL  https://github.com/Hoyomaru/game-patch-tools
@@ -25,13 +25,14 @@
 (function () {
   'use strict';
 
-  const LIST_SEL = 'ol.block-body';
-  const ROW_SEL = 'li.block-row';
   const MAX_EXTRA_PAGES = 5;      // 「残りのページも読み込む」で追加取得する最大ページ数
   const PAGE_DELAY_MS = 1200;     // ページ取得の間隔（サイトに負荷をかけないため）
 
   // ---------- 解析 ----------
   // （ここから「表示」の印までは画面を触らない処理だけを置く。tests/ のテストがこの範囲を読み込んで試す）
+  // 検索結果の一覧と行（AS のフォーラムのページの形）
+  const LIST_SEL = 'ol.block-body';
+  const ROW_SEL = 'li.block-row';
   // 語として見る（Patchouli・Dispatch・Engine はパッチではない）
   const PATCH_RE = /\bpatch(?:e[sd])?(?![a-z])|translat|\bmtl\b|翻訳|パッチ|日本語化|english|\beng\b/i;
 
@@ -468,6 +469,28 @@
     return k.length >= 2 && normTitle(threadTitle).includes(k);
   }
 
+  // 検索のページの見分け。'results'（結果の枠がある）／'empty'（AS のページで、結果の代わりに知らせだけ＝見つからなかった）／
+  // 'unknown'（AS のページの形でない：確認画面・ページの形が変わった など）。
+  // unknown を「結果なし」として保存すると、30 日のあいだ検索し直さないので、エラーにする
+  function searchPageKind(doc) {
+    if (doc.querySelector(`${LIST_SEL} > ${ROW_SEL}`) || doc.querySelector(LIST_SEL)) return 'results';
+    const root = doc.documentElement;
+    const isForum = !!root && (root.id === 'XF' || root.hasAttribute?.('data-xf'));
+    if (isForum && doc.querySelector('.blockMessage')) return 'empty';
+    return 'unknown';
+  }
+  // 「多すぎる」の Retry-After（秒）。数でなければ（日時の形など）null
+  function retryAfterSec(header) {
+    const n = Number(String(header ?? '').trim());
+    return header != null && String(header).trim() !== '' && Number.isFinite(n) && n >= 0 ? Math.ceil(n) : null;
+  }
+  const FLOOD_MAX_WAIT_MS = 30 * 60 * 1000;   // 1 回に待つのは 30 分まで
+  const FLOOD_MAX_TIMES = 5;                  // 続けてこの回数断られたら止める
+  // 「多すぎる」と言われたあとに待つ時間。言われた秒数より少し長めに、続けて言われたら長くする
+  function floodWaitMs(sec, times) {
+    return Math.min(FLOOD_MAX_WAIT_MS, (Math.max(0, Number(sec) || 0) + 5) * 1000 * Math.max(1, times));
+  }
+
   // ---------- 表示 ----------
   const css = `
     .apf-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;margin:0 0 10px;
@@ -580,7 +603,6 @@
   const canFetchRev = typeof GM_xmlhttpRequest === 'function';
   let revStore;
   try { revStore = loadStore(REV_KEY) || {}; } catch { revStore = {}; }
-  const saveRev = () => { try { saveStore(REV_KEY, revStore); } catch {} };
   // 保存済みの更新情報（古くても使う。なければ null）
   const cachedRevs = code => revStore[code]?.revs || null;
   const revFresh = code => !!revStore[code] && Date.now() - revStore[code].at < REV_DAYS * 86400000;
@@ -617,8 +639,8 @@
         if (!j.more) break;
       }
       const revs = parseRevisions(list);
-      revStore[code] = { at: Date.now(), revs };
-      saveRev();
+      // ほかのタブが取った分を消さないよう、読み直してから 1 件だけ足す
+      revStore = updateMap(REV_KEY, code, { at: Date.now(), revs });
       return revs;
     });
     revQueue = job.catch(() => {});
@@ -754,7 +776,7 @@
     while (url && n < MAX_EXTRA_PAGES) {
       status(`ページを読み込み中…（${n + 1}/${MAX_EXTRA_PAGES}）`);
       try {
-        const res = await fetch(url, { credentials: 'same-origin' });
+        const res = await fetch(url, { credentials: 'same-origin', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
         if (!res.ok) throw new Error(res.status);
         const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
         const base = rows.length;
@@ -764,7 +786,7 @@
         });
         url = nextPageUrl(doc);
       } catch (e) {
-        status('読み込みに失敗しました: ' + e.message);
+        status('読み込みに失敗しました: ' + (e?.name === 'TimeoutError' ? `ASが ${FETCH_TIMEOUT_MS / 1000} 秒答えませんでした` : e.message));
         break;
       }
       n++;
@@ -861,6 +883,15 @@
     auto.lists[auto.list] = auto.queue;
     try { saveStore(AUTO_KEY, auto); }
     catch (e) { autoMsg('保存に失敗しました（保存容量がいっぱいかもしれません）: ' + e.message); }
+  }
+  // auto を変えるときは必ずこれを通す。保存領域から読み直してから fn で変えて書く
+  // （AS のタブを 2 つ開いていても、片方の保存で、もう片方の検索結果や設定を消さないように）
+  function mutateAuto(fn) {
+    const fresh = loadAuto();
+    for (const k of Object.keys(auto)) delete auto[k];
+    Object.assign(auto, fresh);
+    fn(auto);
+    saveAuto();
   }
 
   const LIST_NAMES = { wish: '気になる（持っていない）作品', owned: '持っている作品（更新の確認）' };
@@ -970,7 +1001,8 @@
       if (e?.name === 'TimeoutError') throw new Error(`ASが ${FETCH_TIMEOUT_MS / 1000} 秒答えませんでした`);
       throw e;
     }
-    if (res.status === 429 || res.status === 503) throw new Flood(300);
+    // 429 は「多すぎる」、503 はメンテナンス中など。言われた待ち時間（Retry-After）があればそれだけ待つ
+    if (res.status === 429 || res.status === 503) throw new Flood(retryAfterSec(res.headers.get('Retry-After')) ?? (res.status === 429 ? 300 : 60));
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
     // 「〇秒待ってください」はエラー表示の枠に出る（検索結果の本文に同じ文があっても反応しないように枠だけ見る）
@@ -981,6 +1013,7 @@
   }
 
   function parseResultRows(doc, code, into) {
+    if (searchPageKind(doc) === 'unknown') throw new Error('検索結果のページを読めませんでした（確認の画面か、ページの形が変わったかもしれません）');
     for (const li of doc.querySelectorAll(`${LIST_SEL} > ${ROW_SEL}`)) {
       const a = li.querySelector('.contentRow-title a');
       const href = a?.getAttribute('href') || '';
@@ -1089,29 +1122,33 @@
           const diff = diffResults(prev, threads, revs);
           if (diff) diff.at = Date.now();     // 「確認済み」の印を、これより前に付けたものなら外すため
           const changes = mergeChanges(prev?.changes, diff);
-          auto.results[code] = Object.assign({ at: Date.now(), threads }, kw ? { keyword: kw } : {}, changes ? { changes } : {});
+          const found = Object.assign({ at: Date.now(), threads }, kw ? { keyword: kw } : {}, changes ? { changes } : {});
+          mutateAuto(a => { a.results[code] = found; });
           floods = 0;
         } catch (e) {
           // 「一時停止」で通信を打ち切ったものはエラーにしない（この作品は次回やり直す）
           if (stopReq) break;
           if (e instanceof Flood) {
             floods++;
+            // 続けて何度も断られる（メンテナンス中など）ときは、待ち続けずに止める
+            if (floods >= FLOOD_MAX_TIMES) {
+              autoMsg(`ASに続けて ${floods} 回「多すぎる」か「使えない」と言われたので止めました。時間をおいて「開始」を押してください。`);
+              break;
+            }
             // 待つ時間は言われた秒数より少し長めに。続けて言われたら間隔も広げる
-            if (floods >= 2) auto.interval = Math.min(60, auto.interval + 4);
-            saveAuto();
-            await wait((e.sec + 5) * 1000 * floods, '検索が多すぎるとASに言われたので待っています');
+            if (floods >= 2) mutateAuto(a => { a.interval = Math.min(60, a.interval + 4); });
+            await wait(floodWaitMs(e.sec, floods), '検索が多すぎるとASに言われたので待っています');
             continue;
           }
           // エラーでも、前に見つけたスレッドと、まだ消していない新着・更新の印は残す
-          auto.results[code] = errorResult(prev, e.message || e, Date.now());
-          if (/HTTP 40[13]/.test(auto.results[code].error)) {
-            saveAuto();
-            autoMsg('ASに断られました（' + auto.results[code].error + '）。このページを開き直して、普通に見られるか確かめてから再開してください。');
+          const failed = errorResult(prev, e.message || e, Date.now());
+          mutateAuto(a => { a.results[code] = failed; });
+          if (/HTTP 40[13]/.test(failed.error)) {
+            autoMsg('ASに断られました（' + failed.error + '）。このページを開き直して、普通に見られるか確かめてから再開してください。');
             break;
           }
         }
         tried.add(code);   // 「多すぎる」で待った作品はここに来ないので、もう一度検索される
-        saveAuto();
         refreshPanel();
         sendToOwned(false);
         if (nextCode()) await wait(auto.interval * 1000, '次の検索まで待機中');
@@ -1329,7 +1366,7 @@
     const num = (key, min, max, label, unit) => el('label', {}, label + ' ',
       el('input', { type: 'number', min, max, value: auto[key], oninput: e => {
         const v = Number(e.target.value);
-        if (v >= min && v <= max) { auto[key] = v; saveAuto(); }
+        if (v >= min && v <= max) mutateAuto(a => { a[key] = v; });
       } }), unit);
 
     const ta = el('textarea', { oninput: e => { pasteText = e.target.value; } });
@@ -1345,7 +1382,7 @@
           if (!codes.length) { autoMsg('RJ番号が見つかりませんでした。'); return; }
           if (running) { autoMsg('止めてから入れ替えてください。'); return; }
           const titles = importTitles(text);
-          Object.assign(auto.titles, titles);
+          mutateAuto(a => { Object.assign(a.titles, titles); });
           pasteOpen = false; pasteText = '';
           setQueue(codes);
           const n = Object.keys(titles).length;
@@ -1374,7 +1411,7 @@
       el('div', { class: 'apf-row' },
         el('label', {},
           el('input', { type: 'checkbox', ...(auto.useTitles ? { checked: '' } : {}),
-            onchange: e => { auto.useTitles = e.target.checked; saveAuto(); } }),
+            onchange: e => { const on = e.target.checked; mutateAuto(a => { a.useTitles = on; }); } }),
           ` RJ番号で見つからないときは作品名でも検索する（作品名 ${titleCount}/${total}件 読み込み済み）`)),
       paste,
       el('div', { class: 'apf-row' },
@@ -1384,21 +1421,26 @@
         el('button', { type: 'button', onclick: () => {
           if (running) { autoMsg('止めてから押してください。'); return; }
           if (!confirm(`今のリスト（${LIST_NAMES[auto.list]}）の検索結果を消して、最初から検索し直せるようにします。よろしいですか？`)) return;
-          for (const c of auto.queue) delete auto.results[c];
-          saveAuto(); renderPanel();
+          mutateAuto(a => { for (const c of a.queue) delete a.results[c]; });
+          renderPanel();
         } }, '結果を消す'),
         changed ? el('button', { type: 'button', onclick: () => {
-          for (const c of auto.queue) if (auto.results[c]) delete auto.results[c].changes;
-          saveAuto(); renderPanel();
+          mutateAuto(a => { for (const c of a.queue) if (a.results[c]) delete a.results[c].changes; });
+          renderPanel();
         } }, '新着・更新の印を消す') : null,
         orphans.length ? el('button', { type: 'button', onclick: () => {
           if (running) { autoMsg('止めてから押してください。'); return; }
           if (!confirm(`どちらのリストにも入っていない ${orphans.length}件の検索結果・作品名・印・手元の版を消します。よろしいですか？`)) return;
-          for (const c of orphans) { delete auto.results[c]; delete auto.titles[c]; }
+          // 押すまでの間にほかのタブでリストに入った作品は消さないよう、読み直した中身で数え直す
+          let gone = [];
+          mutateAuto(a => {
+            gone = orphans.filter(c => !a.queue.includes(c) && !(a.lists[other] || []).includes(c));
+            for (const c of gone) { delete a.results[c]; delete a.titles[c]; }
+          });
           const marks = readMap(MARKS_KEY), locals = readMap(LOCAL_KEY);
-          for (const c of orphans) { delete marks[c]; delete locals[c]; }
+          for (const c of gone) { delete marks[c]; delete locals[c]; }
           try { saveStore(MARKS_KEY, marks); saveStore(LOCAL_KEY, locals); } catch {}
-          saveAuto(); autoMsg(`${orphans.length}件の古い結果を消しました。`); renderPanel();
+          autoMsg(`${gone.length}件の古い結果を消しました。`); renderPanel();
         } }, `リストにない作品の結果を消す（${orphans.length}件）`) : null,
         el('label', {}, '表示 ', view)),
       el('div', { class: 'apf-msg' }, msgText + returnNote(returnFailed, returnBlocked)),
@@ -1496,10 +1538,7 @@
   function switchList(name) {
     if (running) { autoMsg('止めてから切り替えてください。'); renderPanel(); return false; }
     if (name !== auto.list) {
-      auto.lists[auto.list] = auto.queue;
-      auto.list = name;
-      auto.queue = auto.lists[name] || [];
-      saveAuto();
+      mutateAuto(a => { a.lists[a.list] = a.queue; a.list = name; a.queue = a.lists[name] || []; });
       autoMsg(`「${LIST_NAMES[name]}」のリストにしました（${auto.queue.length}件）。`);
     }
     renderPanel();
@@ -1517,9 +1556,10 @@
   function keptMsg() { autoMsg('リンクのリストには置き換えませんでした（今のリストのままです）。'); }
   function setQueue(codes, list) {
     if (running) { autoMsg('止めてから入れ替えてください。'); return; }
-    if (list && list !== auto.list) { auto.lists[auto.list] = auto.queue; auto.list = list; }
-    auto.queue = codes;
-    saveAuto();
+    mutateAuto(a => {
+      if (list && list !== a.list) { a.lists[a.list] = a.queue; a.list = list; }
+      a.queue = codes;
+    });
     const left = pending().length;
     autoMsg(`「${LIST_NAMES[auto.list]}」に ${codes.length}件を読み込みました（そのうち検索が必要なのは ${left}件）。「開始」を押すと検索します。`);
     renderPanel();
@@ -1560,7 +1600,8 @@
         const o = parseOwnedList(sp.list);
         // 断られたら、リストも送り先もそのまま
         if (o.codes.length && !confirmReplace('owned', o.codes)) { keptMsg(); renderPanel(); return; }
-        auto.returnTo = sp.ret ? Object.assign({ at: Date.now() }, sp.ret) : null;
+        const ret = sp.ret ? Object.assign({ at: Date.now() }, sp.ret) : null;
+        mutateAuto(a => { a.returnTo = ret; });
         returnBlocked = false;
         if (o.codes.length) {
           const n = setFolderVersions(o.codes, o.versions);
