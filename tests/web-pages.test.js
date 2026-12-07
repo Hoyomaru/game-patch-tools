@@ -67,3 +67,11 @@ test('同じ文字のボタンが並ぶ行（戻す・取り込む・入れる�
     for (const line of lines) assert.match(line, /'aria-label':/, `${f}: aria-label がない: ${line.trim().slice(0, 80)}`);
   }
 });
+
+test('重なった作品：「残り N 件も表示」で組を増やしたら、消す件数の帯も描き直す', () => {
+  // 消す対象は画面に出している組だけなので、組を増やすと件数が変わる。帯が古いままだと、確認の件数と食い違う
+  const src = fs.readFileSync(path.join(pagesDir, 'dedupe.js'), 'utf8');
+  const m = src.match(/moreRows\(rest, \(\) => \{([^}]*)\}\)/);
+  assert.ok(m, 'dedupe.js に moreRows の呼び出しが見つかりません');
+  assert.match(m[1], /renderBar\(\)/);
+});

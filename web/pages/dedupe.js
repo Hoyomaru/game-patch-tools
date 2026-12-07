@@ -93,7 +93,8 @@ export function mountDedupe(root, ctx) {
 
   function renderList() {
     const { shown, rest } = limitRows(s.data.groups, s.limit);
-    const more = moreRows(rest, () => { s.limit += GROUP_LIMIT; keepFocus(renderList); });
+    // 出す組が増えると、消す対象（画面に出している組のチェック）も増えるので、下の帯も描き直す
+    const more = moreRows(rest, () => { s.limit += GROUP_LIMIT; keepFocus(renderList); renderBar(); });
     listBox.replaceChildren(...shown.map(g => el('section', { class: 'card group' },
       el('h2', {}, g.items[0]?.name || g.key, el('span', { class: 'faint', style: 'font-weight:400;font-size:13px;margin-left:8px' }, g.items[0]?.how || '')),
       tableWrap(el('table', { class: 'table dedupe' },
