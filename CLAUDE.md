@@ -33,3 +33,6 @@ node --test "tests/*.test.js"   # JS だけ
 - 個人のデータ（`.gitignore` に並んでいるもの：設定・ライブラリの目録・ブックマークの写し・セーブの退避など）はコミットしない。テストのデータは `tests/fixtures/` の作り物だけを使う。
 - `bookmark-backups/` は「消したブックマーク＝持っている作品」の判定に使う。片付けや削除を勝手にしない。
 - AS Patch Finder を変えたら `@version` を上げる（Tampermonkey はそれを見て更新する）。
+- AS Patch Finder の保存（`auto`）を変えるときは、必ず `mutateAuto(a => …)` を通す（読み直してから書く）。`auto` を直接書き換えて保存すると、AS のタブを 2 つ開いたときに、もう片方の結果や設定を消す。
+- PowerShell で `$x = if (...) { @(...) } else { ... }` のように、if の式で配列を代入しない。1 件だけのとき `@(古い, 新しい)` のような組がほどけて 2 件に見える。if の中で別々に代入する。
+- 「開けないフォルダ」のテストは、`icacls` で自分に読めない（deny）を付けて作り、`finally` で外す（`tests/owned-identify.Tests.ps1` を参照）。外さないと TestDrive を消せない。
