@@ -129,6 +129,43 @@ export function saveResultLines(r) {
   return lines;
 }
 
+// 新しい版の取り込み：下見（POST /api/updates/new-version/preview の答え）と選んだ扱い（old: recycle / keep、archive: keep / recycle）から、
+// 何が起きるかの行
+export function importPlanLines(p, { old = 'recycle', archive = 'keep' } = {}) {
+  const lines = [p.sourceIsArchive
+    ? `${p.sourceName} を古い版の横に展開して、名前を「${p.newName}」にします。`
+    : `${p.sourceName} を古い版の横へ移して、名前を「${p.newName}」にします。`];
+  const sv = p.oldSaves;
+  if (!sv) lines.push('古い版にセーブはありません。');
+  else if (sv.tooBig) lines.push('古い版のセーブらしいものが多すぎるので、写しません' + (old === 'recycle' ? '（古い版も消しません）。' : '。'));
+  else lines.push(old === 'recycle'
+    ? `古い版のセーブ ${sv.count} 件を save-backups へ退避し、新しい版にセーブがなければ写します。`
+    : `古い版のセーブ ${sv.count} 件を、新しい版にセーブがなければ写します。`);
+  if (old === 'keep') lines.push(`古い版「${p.oldName}」は残します。`);
+  else if (p.oldCanRecycle) lines.push(`古い版「${p.oldName}」はごみ箱へ送ります（ごみ箱から戻せます）。`);
+  else lines.push(`古い版「${p.oldName}」はごみ箱が使えない場所にあるので、消すと元に戻せません。`);
+  if (archive === 'recycle' && p.sourceIsArchive) {
+    lines.push(p.sourceCanRecycle ? `うまくいったら、${p.sourceName} をごみ箱へ送ります。` : `${p.sourceName} はごみ箱が使えない場所なので、残します。`);
+  }
+  return lines;
+}
+
+// 新しい版の取り込み：終わったあとの知らせの行
+export function importResultLines(r) {
+  const oldText = r.oldRemoved ? (r.oldRecycled ? '古い版はごみ箱へ送りました。' : '古い版は消しました。')
+    : r.oldMode === 'keep' ? '古い版は残してあります（いらなくなったら「重なった作品」で片付けられます）。' : '';
+  const lines = [`「${r.newName}」を取り込みました。` + oldText];
+  if (r.savesBackedUp) {
+    const where = String(r.saveBackupDir || '').split(/[\\/]/).slice(-2).join('\\');
+    lines.push(`セーブ：古い版から退避しました（${where}）。` + (r.savesCopied ? `${r.savesCopied} 個のファイルを新しい版へ写しました。` : ''));
+  } else if (r.savesCopied) {
+    lines.push(`セーブ：${r.savesCopied} 個のファイルを新しい版へ写しました。`);
+  }
+  if (r.archiveRemoved) lines.push('落としたアーカイブはごみ箱へ送りました。');
+  for (const n of r.notes || []) lines.push(`・${n}`);
+  return lines;
+}
+
 // その品に「消す」を付けてよいか（組の中で 1 つは残す）。もう付いているものは外せる
 export function canMarkDelete(group, marked, id) {
   if (marked.has(id)) return true;

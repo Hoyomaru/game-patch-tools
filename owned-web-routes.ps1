@@ -322,6 +322,7 @@ Register-Route 'POST' '/api/updates/new-version' {
     $r | Add-Member -NotePropertyName Code -NotePropertyValue $A.Plan.Code
     $r | Add-Member -NotePropertyName NewName -NotePropertyValue $A.Plan.NewName
     $r | Add-Member -NotePropertyName Source -NotePropertyValue $A.Plan.Source
+    $r | Add-Member -NotePropertyName OldMode -NotePropertyValue $A.OldMode
     $r
   } @{
     Plan = $x.Plan; OldMode = $oldMode; Hard = ([string]$Req.Body.hard -eq 'yes'); ArchiveMode = $archiveMode
@@ -349,7 +350,7 @@ $script:JobFinishers['new-version'] = {
   }
   if (Get-Command Clear-CheckCandidates -ErrorAction SilentlyContinue) { Clear-CheckCandidates }
   [ordered]@{
-    newName = [string]$Result.NewName; newPath = [string]$Result.NewPath; oldRemoved = [bool]$Result.OldRemoved
+    newName = [string]$Result.NewName; newPath = [string]$Result.NewPath; oldRemoved = [bool]$Result.OldRemoved; oldRecycled = [bool]$Result.OldRecycled; oldMode = [string]$Result.OldMode
     savesBackedUp = [int]$Result.SavesBackedUp; savesCopied = [int]$Result.SavesCopied; saveBackupDir = [string]$Result.SaveBackupDir
     archiveRemoved = [bool]$Result.ArchiveRemoved; notes = @(@($Result.Notes) | ForEach-Object { [string]$_ })
   }

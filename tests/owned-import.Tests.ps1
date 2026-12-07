@@ -252,6 +252,7 @@ Describe 'Invoke-VersionImport' {
     [IO.File]::ReadAllText((Join-Path $new 'www\save\file1.rpgsave')) | Should Be 'old-save'
     Test-Path -LiteralPath $c.Old | Should Be $false
     $r.OldRemoved | Should Be $true
+    $r.OldRecycled | Should Be $true
     $r.SavesBackedUp | Should Be 1
     $r.SavesCopied | Should Be 1
     Test-Path -LiteralPath $r.SaveBackupDir | Should Be $true
@@ -350,6 +351,7 @@ Describe 'Invoke-VersionImport' {
     @(Get-ChildItem -LiteralPath $c.Games -Force).Count | Should Be 1
     $r = Invoke-VersionImport $plan 'recycle' $true 'keep' $c.LogDir (New-Links) '' $c.SaveDir (New-TestJob) $script:RemoveNow
     $r.OldRemoved | Should Be $true
+    $r.OldRecycled | Should Be $false
   }
   It '計画のあとで同じ名前のものができていたら止める' {
     $c = New-Case 'a12'

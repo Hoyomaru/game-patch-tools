@@ -211,7 +211,7 @@ export function mountRename(root, ctx) {
     }
     keepFocus(() => tableBox.replaceChildren(tableWrap(el('table', { class: 'table rename' },
       el('thead', {}, el('tr', {}, el('th', { class: 'del' }, '変える'), el('th', {}, '今の名前'), el('th', {}, '番号'), el('th', {}, '新しい名前'), el('th', {}, '手がかり'), el('th', {}, '決め手'), el('th', {}, '状態'))),
-      body)), moreRows(rest, () => { s.limit = Infinity; renderTable(); })));
+      body)), ...[moreRows(rest, () => { s.limit = Infinity; renderTable(); })].filter(Boolean)));
   }
 
   function renderBar() {

@@ -152,9 +152,15 @@ label.field { display: flex; flex-direction: column; gap: 4px; }
 .label { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
 .path { word-break: break-all; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.editor { display: flex; flex-direction: column; gap: 8px; max-width: 640px; }
+/* 表が横に流れる狭い画面でも、欄の文が画面の中で折り返すように */
+.editor { display: flex; flex-direction: column; gap: 8px; max-width: min(640px, calc(100vw - 64px)); }
 .editor .preview { min-height: 2.6em; word-break: break-all; }
 .error-text { color: var(--error); }
+.warn-text { color: var(--warn); }
+/* 新しい版の取り込み：古い版の扱いのラジオ。下見は 1 行ずつ */
+.editor fieldset.choices { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.editor fieldset.choices legend { padding: 0; }
+.importer .preview > div + div { margin-top: 2px; }
 
 /* 設定の画面 */
 .path-list { list-style: none; margin: 0 0 12px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); }

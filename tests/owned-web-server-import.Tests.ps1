@@ -106,6 +106,7 @@ Describe '新しい版を取り込む：展開したフォルダ・古い版を�
     $j = Invoke-JobWait $srv '/api/updates/new-version' @{ code = 'RJ01000080'; source = $folder; version = '1.10'; old = 'keep'; archive = 'keep' }
     $j.state | Should Be 'done'
     $j.result.oldRemoved | Should Be $false
+    $j.result.oldMode | Should Be 'keep'
     $j.result.savesCopied | Should Be 1
     Test-Path -LiteralPath $c.Old | Should Be $true
     Test-Path -LiteralPath $folder | Should Be $false

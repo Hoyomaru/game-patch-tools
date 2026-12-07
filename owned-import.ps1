@@ -177,7 +177,7 @@ function Get-ImportPlan($Owned, [string]$Source, [string]$Version, [string[]]$Ga
 #   $ArchiveMode: 'keep' / 'recycle'（全部うまくいったときだけ、落としたアーカイブをごみ箱へ。ごみ箱が使えない場所なら送らずに知らせる）
 #   $Remover: 消し方（Invoke-DedupeDelete と同じ形。省略でごみ箱へ）
 # 新しい版を置く前の失敗・やめたときは、古い版に触らずに throw する。置いたあとの失敗（古い版を消せないなど）は Notes で知らせる。
-# 戻り値: NewPath / OldPath / OldRemoved / SavesBackedUp / SavesCopied / SaveBackupDir / Log（消した記録。なければ ''）/ ArchiveRemoved / Notes
+# 戻り値: NewPath / OldPath / OldRemoved / OldRecycled（ごみ箱へ送った）/ SavesBackedUp / SavesCopied / SaveBackupDir / Log（消した記録。なければ ''）/ ArchiveRemoved / Notes
 function Invoke-VersionImport($Plan, [string]$OldMode, [bool]$HardOk, [string]$ArchiveMode, [string]$LogDir, $Links, [string]$LinksPath,
     [string]$SaveBackupDir, $Job = $null, [scriptblock]$Remover = $null, [string]$TarPath = '') {
   if (-not $Remover) { $Remover = $script:DefaultRemover }
@@ -259,7 +259,7 @@ function Invoke-VersionImport($Plan, [string]$OldMode, [bool]$HardOk, [string]$A
   }
 
   [pscustomobject]@{
-    NewPath = $new; OldPath = $old; OldRemoved = $oldRemoved; SavesBackedUp = $backedUp; SavesCopied = $copied
+    NewPath = $new; OldPath = $old; OldRemoved = $oldRemoved; OldRecycled = [bool]($oldRemoved -and $Plan.OldCanRecycle); SavesBackedUp = $backedUp; SavesCopied = $copied
     SaveBackupDir = $saveDir; Log = $log; ArchiveRemoved = $archiveRemoved; Notes = $notes.ToArray()
   }
 }
