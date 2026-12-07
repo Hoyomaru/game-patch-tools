@@ -122,3 +122,20 @@ Describe '裏の処理' {
 
   Close-JobHost $h
 }
+
+Describe '終わった処理の片付け（Remove-EndedJobs）' {
+  $h = [pscustomobject]@{ Jobs = [hashtable]::Synchronized(@{}); Current = $null }
+  $now = Get-Date '2026-12-07T12:00:00'
+  $mk = { param([string]$id, [string]$state, $ended) $h.Jobs[$id] = [hashtable]::Synchronized(@{ Id = $id; State = $state; EndedAt = $ended }) }
+  & $mk 'old-done' 'done' ($now.AddMinutes(-30).ToString('o'))
+  & $mk 'old-failed' 'failed' ($now.AddMinutes(-11).ToString('o'))
+  & $mk 'new-done' 'done' ($now.AddMinutes(-2).ToString('o'))
+  & $mk 'running' 'running' $null
+  & $mk 'current' 'done' ($now.AddMinutes(-60).ToString('o'))
+  $h.Current = [pscustomobject]@{ Id = 'current' }
+
+  It '終わって 10 分たったものだけ消す（動いているもの・今の処理・新しいものは残す）' {
+    Remove-EndedJobs $h 10 $now | Should Be 2
+    (@($h.Jobs.Keys) | Sort-Object) -join ',' | Should Be 'current,new-done,running'
+  }
+}

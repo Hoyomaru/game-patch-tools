@@ -49,6 +49,17 @@ function Resolve-CoverFile([string]$CoverDir, [string]$UrlPath) {
   return $full
 }
 
+# If-Modified-Since（RFC 1123 の日時）より後に変わっていなければ $true。読めない・ないときは $false（全部返す）
+function Test-NotModified([string]$IfModifiedSince, [datetime]$LastWriteUtc) {
+  if (-not $IfModifiedSince) { return $false }
+  $since = [datetime]::MinValue
+  $styles = [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal
+  if (-not [datetime]::TryParseExact($IfModifiedSince.Trim(), 'r', [Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$since)) { return $false }
+  # Last-Modified は秒までなので、秒未満を切り捨てて比べる
+  $mod = $LastWriteUtc.AddTicks(-($LastWriteUtc.Ticks % [TimeSpan]::TicksPerSecond))
+  return $mod -le $since
+}
+
 function Get-WebContentType([string]$Path) {
   switch ([IO.Path]::GetExtension($Path).ToLowerInvariant()) {
     '.html' { 'text/html; charset=utf-8' }
@@ -78,12 +89,12 @@ function Test-PathUnderDirs([string]$Path, [string[]]$Dirs) {
 
 # ---------- 状態ファイル（as-results.json） ----------
 # ReceivedAt: AS の結果を受け取った日時 / Head・Rows: AS Patch Finder の見出しと行（TSV と同じ項目）
-# Owned: 持っている作品（Get-OwnedWorks の Code・Path・Name・Version）/ OwnedAt: それを集めた日時 / MissingDirs: そのとき見つからなかったゲームフォルダ
+# Owned: 持っている作品（Get-OwnedWorks の Code・Path・Name・Version）/ OwnedAt: それを集めた日時 / MissingDirs: そのとき見つからなかったゲームフォルダ / UnreadableDirs: 開けなかったフォルダ
 # CheckStartedAt: 「AS で更新を調べる」で AS に渡した日時 / Done・DoneAt: AS Patch Finder が全部調べ終えたか・その日時
 # Logs: 版を直した作品の RJ番号 → 戻すための記録（rename-logs の中のファイル）
 
 function New-WebState {
-  [pscustomobject]@{ ReceivedAt = $null; Head = @(); Rows = @(); Owned = @(); OwnedAt = $null; MissingDirs = @(); CheckStartedAt = $null; Done = $false; DoneAt = $null; Logs = @{}
+  [pscustomobject]@{ ReceivedAt = $null; Head = @(); Rows = @(); Owned = @(); OwnedAt = $null; MissingDirs = @(); UnreadableDirs = @(); CheckStartedAt = $null; Done = $false; DoneAt = $null; Logs = @{}
     WishHead = @(); WishRows = @(); WishReceivedAt = $null }
 }
 
@@ -98,7 +109,7 @@ function Read-WebState([string]$Path) {
     if ($null -ne $o.WishRows) { $s.WishRows = @($o.WishRows | ForEach-Object { , @($_ | ForEach-Object { [string]$_ }) }) }
     $s.Done = [bool]$o.Done
     if ($o.Logs) { foreach ($p in $o.Logs.PSObject.Properties) { $s.Logs[$p.Name] = [string]$p.Value } }
-    foreach ($k in 'Head', 'MissingDirs') { if ($null -ne $o.$k) { $s.$k = @($o.$k | ForEach-Object { [string]$_ }) } }
+    foreach ($k in 'Head', 'MissingDirs', 'UnreadableDirs') { if ($null -ne $o.$k) { $s.$k = @($o.$k | ForEach-Object { [string]$_ }) } }
     if ($null -ne $o.Rows) { $s.Rows = @($o.Rows | ForEach-Object { , @($_ | ForEach-Object { [string]$_ }) }) }
     if ($null -ne $o.Owned) {
       $s.Owned = @($o.Owned | ForEach-Object { [pscustomobject]@{ Code = [string]$_.Code; Path = [string]$_.Path; Name = [string]$_.Name; Version = [string]$_.Version } })
@@ -115,7 +126,7 @@ function Save-WebState([string]$Path, $State) {
     ReceivedAt = $State.ReceivedAt; OwnedAt = $State.OwnedAt
     CheckStartedAt = $State.CheckStartedAt; Done = [bool]$State.Done; DoneAt = $State.DoneAt; Logs = $(if ($State.Logs) { $State.Logs } else { @{} })
     WishReceivedAt = $State.WishReceivedAt; WishHead = @($State.WishHead); WishRows = @($State.WishRows)
-    Head = @($State.Head); Rows = @($State.Rows); Owned = @($State.Owned); MissingDirs = @($State.MissingDirs)
+    Head = @($State.Head); Rows = @($State.Rows); Owned = @($State.Owned); MissingDirs = @($State.MissingDirs); UnreadableDirs = @($State.UnreadableDirs)
   }
   Write-TextFileSafely $Path (ConvertTo-Json -InputObject $o -Depth 10)
 }

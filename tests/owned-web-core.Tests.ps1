@@ -243,3 +243,14 @@ Describe 'Update-IdleClock（スリープから戻ったとき）' {
     Update-IdleClock $t0 $t0 $t0.AddSeconds(20) -GapSeconds 10 | Should Be $t0.AddSeconds(20)
   }
 }
+
+Describe 'Test-NotModified（表紙の 304）' {
+  $mod = [datetime]::SpecifyKind((Get-Date '2026-12-07T03:04:05.678'), 'Utc')
+  It '同じ秒なら変わっていない' { Test-NotModified 'Mon, 07 Dec 2026 03:04:05 GMT' $mod | Should Be $true }
+  It 'あとの日時でも変わっていない' { Test-NotModified 'Mon, 07 Dec 2026 04:00:00 GMT' $mod | Should Be $true }
+  It '前の日時なら変わった' { Test-NotModified 'Mon, 07 Dec 2026 03:04:04 GMT' $mod | Should Be $false }
+  It 'ない・読めないときは全部返す' {
+    Test-NotModified '' $mod | Should Be $false
+    Test-NotModified 'きのう' $mod | Should Be $false
+  }
+}

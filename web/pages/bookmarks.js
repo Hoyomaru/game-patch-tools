@@ -129,7 +129,7 @@ export function mountBookmarks(root, ctx) {
       target ? el('label', { class: 'field', style: 'margin-bottom:12px' }, el('span', { class: 'label' }, '戻し先'), target) : null,
       items.length ? el('ul', { class: 'path-list' }, ...items.slice(0, 30).map(b => el('li', {},
         el('span', {}, `${whenText(b.at)}　${b.name}`),
-        el('button', { type: 'button', class: 'btn small', onclick: () => restore(b, target) }, '戻す…'))))
+        el('button', { type: 'button', class: 'btn small', 'aria-label': `${whenText(b.at)}の「${b.name}」で戻す`, onclick: () => restore(b, target) }, '戻す…'))))
         : el('p', { class: 'faint', style: 'margin:0 0 12px' }, 'バックアップはまだありません。'),
       items.length > 30 ? el('p', { class: 'faint' }, `ほかに ${items.length - 30} 件あります（フォルダを開くと見られます）。`) : null,
       el('div', { class: 'buttons' }, el('button', { type: 'button', class: 'btn', onclick: () => ctx.api('POST', '/api/backups/open-folder').catch(e => reportError(ctx, e)) }, 'バックアップのフォルダを開く')),

@@ -12,6 +12,12 @@ Describe 'サーバー' {
   It '合言葉なしの API は 403' { (Send-Http $srv 'GET' '/api/ping' -NoToken).Status | Should Be 403 }
   It '古い合言葉の API は 403' { (Send-Http $srv 'POST' '/api/as-results' @{ head = @(); rows = @() } -Token ('0' * 64) -Origin 'https://www.anime-sharing.com').Status | Should Be 403 }
   It 'Host が localhost の要求は 403' { (Send-Http $srv 'GET' '/' -HostHeader 'localhost:18731' -NoToken).Status | Should Be 403 }
+  It 'localhost で画面を開くと、JSON でなく開き直す場所を文で返す' {
+    $r = Send-Http $srv 'GET' '/' -HostHeader 'localhost:18731' -NoToken
+    $r.Body | Should BeOfType [string]
+    $r.Body | Should Match 'http://127\.0\.0\.1:18731/ で開いてください'
+  }
+  It 'API の 403 は理由を JSON で返す（画面が文言を分ける）' { (Send-Http $srv 'GET' '/api/ping' -NoToken).Body.error | Should Be '合言葉が違います' }
   It '画面の index.html を返す' { (Send-Http $srv 'GET' '/' -NoToken -Origin '').Body | Should Match '<html' }
   It '知らない API は 404' { (Send-Http $srv 'GET' '/api/nope').Status | Should Be 404 }
   It '知らない job は 404' { (Send-Http $srv 'GET' '/api/jobs/zzz').Status | Should Be 404 }

@@ -23,6 +23,7 @@ let token = '';
 
 // 終了を押したあと（サーバーに届かないのは当たり前なので、「連絡が取れません」を出さない）
 let quitting = false;
+const RESTART = 'デスクトップの「所持チェック」で起動し直してください。';
 
 // ---------- 小さな部品 ----------
 
@@ -102,7 +103,9 @@ export async function api(method, path, body, { signal } = {}) {
     }
   }
   if (res.status === 403) {
-    banner('この画面の合言葉が古くなっています。「所持チェック.bat」で起動し直してください。', 'error', { key: 'token', closable: false });
+    // 403 は合言葉のほか、開いた場所（Host）や、ほかのページからの要求でも返る。合言葉のときだけ「起動し直して」と言う
+    if (data?.error === '合言葉が違います') banner(`この画面の合言葉が古くなっています。${RESTART}`, 'error', { key: 'token', closable: false });
+    else banner(`所持チェックのサーバーに断られました（${data?.error || '403'}）。${RESTART}`, 'error', { key: 'token', closable: false });
   }
   if (!res.ok) throw new ApiError(data?.error || `うまくいきませんでした（${res.status}）`, res.status);
   clearBanner('lost');
@@ -111,7 +114,7 @@ export async function api(method, path, body, { signal } = {}) {
 
 function lostServer() {
   if (quitting) return;
-  banner('所持チェックのサーバーと連絡が取れません（終了したか、止まっています）。「所持チェック.bat」で起動し直してください。', 'error', { key: 'lost', closable: false });
+  banner(`所持チェックのサーバーと連絡が取れません（終了したか、止まっています）。${RESTART}`, 'error', { key: 'lost', closable: false });
 }
 
 // ---------- 裏の処理（進み具合と「やめる」） ----------
@@ -365,7 +368,7 @@ const ping = () => api('GET', '/api/ping').then(r => showBroken(r?.broken)).catc
 pingTimer = setInterval(ping, 30000);
 ping();
 
-if (!token) banner('合言葉がありません。「所持チェック.bat」から開いてください。', 'error', { key: 'token', closable: false });
+if (!token) banner(`合言葉がありません。デスクトップの「所持チェック」（か、このツールのフォルダの 所持チェック.exe）から開いてください。`, 'error', { key: 'token', closable: false });
 addEventListener('hashchange', onHashChange);
 route({ focus: false });
 resumeJob();

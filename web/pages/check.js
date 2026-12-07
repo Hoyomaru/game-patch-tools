@@ -1,6 +1,6 @@
 // 「照らし合わせ」の画面：気になるリストとゲームフォルダを照らし合わせ、持っている作品のブックマークを消す
 import { el, runJob, isJobBusy } from '../app.js';
-import { statusLabel, scoreWord, checkSummary, sortCheckRows, filterRows, whenText, keepChecks, limitRows } from '../lib/format.js';
+import { statusLabel, scoreWord, checkSummary, sortCheckRows, filterRows, whenText, keepChecks, limitRows, skippedDirsText } from '../lib/format.js';
 import { runBookmarkWrite, makeAsk } from '../ui/bookmark-ops.js';
 import { dlsiteUrl, extLink, openFolder, reportError, tsvInput, tableWrap, moreRows, keepFocus, failedState, searchInput, ROW_LIMIT } from '../ui/common.js';
 
@@ -32,9 +32,9 @@ export function mountCheck(root, ctx) {
     try {
       const r = await runJob('/api/check/run', { reuse }, { title: reuse ? '照らし合わせ直しています…' : '気になるリストを読んでいます…' });
       setData(await ctx.api('GET', '/api/check'), keep ? before : null);
-      if (r.missingDirs?.length) {
-        ctx.banner(`見つからないゲームフォルダ ${r.missingDirs.length} か所を飛ばしました。ドライブがつながっているか確かめてください（この中の作品は「持っていない」になっています）。\n${r.missingDirs.join('\n')}`, 'warn', { key: 'check-missing' });
-      } else ctx.clearBanner('check-missing');
+      const skipped = skippedDirsText(r, { missingTail: '（この中の作品は「持っていない」になっています）' });
+      if (skipped) ctx.banner(skipped, 'warn', { key: 'check-missing' });
+      else ctx.clearBanner('check-missing');
       render();
       return true;
     } catch (e) {

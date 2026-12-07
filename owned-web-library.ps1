@@ -8,7 +8,8 @@ $script:LibraryCollectBody = {
   param($Job, $A)
   $Job.Message = 'ゲームフォルダを調べています…'
   $missing = @($A.GameDirs | Where-Object { -not (Test-Path -LiteralPath $_) })
-  $cands = if ($A.Cands) { $A.Cands } else { Get-GameCandidates $A.GameDirs $A.Depth }
+  $bad = New-Object System.Collections.Generic.List[string]
+  $cands = if ($A.Cands) { $A.Cands } else { Get-GameCandidates $A.GameDirs $A.Depth $bad }
   if ($Job.CancelRequested) { throw 'cancelled' }
   $Job.Message = '作品を見分けています…'
   # ブックマークで「持っている」になった作品の番号（名前に番号のない作品に付ける）。読めなくても、名前の番号で作る
@@ -26,7 +27,7 @@ $script:LibraryCollectBody = {
     Set-LibraryScans $chunk (Get-ItemScansMany @($chunk | ForEach-Object Path))
     $Job.Done = [Math]::Min($i + 16, $items.Count)
   }
-  @{ Items = $items; Missing = $missing }
+  @{ Items = $items; Missing = $missing; Unreadable = $bad.ToArray() }
 }
 
 Register-Route 'POST' '/api/library/collect' {
@@ -45,8 +46,8 @@ Register-Route 'POST' '/api/library/collect' {
 $script:JobFinishers['library-collect'] = {
   param($Result)
   $items = @($Result.Items | Where-Object { $_ })
-  Save-LibraryCatalog $LibraryPath ([pscustomobject]@{ ScannedAt = (Get-Date).ToString('s'); MissingDirs = @($Result.Missing); Items = $items })
-  [ordered]@{ count = $items.Count; missingDirs = @($Result.Missing) }
+  Save-LibraryCatalog $LibraryPath ([pscustomobject]@{ ScannedAt = (Get-Date).ToString('s'); MissingDirs = @($Result.Missing); UnreadableDirs = @($Result.Unreadable); Items = $items })
+  [ordered]@{ count = $items.Count; missingDirs = @($Result.Missing); unreadableDirs = @($Result.Unreadable) }
 }
 
 # ---------- 名前を変えた・消したあと ----------
@@ -81,7 +82,7 @@ Register-Route 'GET' '/api/library' {
   $as = $null
   if ($st.ReceivedAt -and @($st.Head).Count) { try { $as = ConvertFrom-ASRows $st.Head $st.Rows } catch { $as = $null } }
   [ordered]@{
-    scannedAt = $cat.ScannedAt; missingDirs = @($cat.MissingDirs); asReceivedAt = $st.ReceivedAt
+    scannedAt = $cat.ScannedAt; missingDirs = @($cat.MissingDirs); unreadableDirs = @($cat.UnreadableDirs); asReceivedAt = $st.ReceivedAt
     marks = @($script:LibraryMarks.Keys | ForEach-Object { [ordered]@{ value = $_; label = $script:LibraryMarks[$_] } })
     items = @(Get-LibraryDtos $cat.Items $as (Read-LibraryNotes $LibraryNotesPath) (Read-CoverIndex $CoverDir) $script:PlaySessions)
   }

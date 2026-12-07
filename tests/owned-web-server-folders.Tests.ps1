@@ -227,3 +227,37 @@ Describe 'レビュー（段階 3）で見つかったこと' {
   }
   Stop-TestServer $srv
 }
+
+Describe 'フォルダ名をそろえる API：途中で失敗したとき' {
+  $data = Join-Path $TestDrive 'ren-fail'
+  $games = Join-Path $TestDrive 'ゲーム-ren-fail'
+  $a = Join-Path $games '番号のない作品A'; $b = Join-Path $games '番号のない作品B'
+  foreach ($d in $a, $b) { New-Item -ItemType Directory -Force $d | Out-Null; Set-Content -LiteralPath (Join-Path $d 'Game.exe') 'x' }
+  Set-Content -LiteralPath (Join-Path $a 'readme.txt') '作品番号 RJ01000020 です'
+  Set-Content -LiteralPath (Join-Path $b 'readme.txt') '作品番号 RJ01000021 です'
+  New-UpdatesData $data @($games)
+  $fake = [ordered]@{ search = [ordered]@{}; titles = [ordered]@{ RJ01000020 = '架空の作品A'; RJ01000021 = '架空の作品B' } }
+  [IO.File]::WriteAllText((Join-Path $data 'fake-dlsite.json'), (ConvertTo-Json -InputObject $fake -Depth 5), (New-Object Text.UTF8Encoding $false))
+  $srv = Start-TestServer $data 18751 -ExtraArgs @('-FakeDLsite')
+  [void](Invoke-JobWait $srv '/api/rename/collect')
+  [void](Invoke-JobWait $srv '/api/rename/titles')
+
+  It '記録を書けずに失敗しても、選ばなかった行は「変えられる」のまま残る' {
+    # 記録のフォルダの場所にファイルを置いて、書けなくする
+    Set-Content -LiteralPath (Join-Path $data 'rename-logs') 'x'
+    $r = Invoke-Api $srv 'GET' '/api/rename'
+    $ra = @($r.rows | Where-Object { $_.oldName -eq '番号のない作品A' })[0]
+    (Send-Http $srv 'POST' '/api/rename/apply' @{ ids = @($ra.id); gen = $r.gen }).Status | Should Not Be 200
+    Test-Path -LiteralPath $a | Should Be $true
+    $after = Invoke-Api $srv 'GET' '/api/rename'
+    @($after.rows | Where-Object { $_.state -eq 'ok' }).Count | Should Be 2
+    @($after.rows | Where-Object { $_.state -eq 'skip' }).Count | Should Be 0
+  }
+  It '直せば、もう一度変えられる' {
+    Remove-Item -LiteralPath (Join-Path $data 'rename-logs') -Force
+    $r = Invoke-Api $srv 'GET' '/api/rename'
+    $res = Invoke-Api $srv 'POST' '/api/rename/apply' @{ ids = @($r.rows | Where-Object { $_.state -eq 'ok' } | ForEach-Object id); gen = $r.gen }
+    $res.done | Should Be 2
+  }
+  Stop-TestServer $srv
+}

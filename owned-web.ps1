@@ -227,7 +227,7 @@ if (Test-Path -LiteralPath $LibraryScript) { . $LibraryScript }
 
 # ---------- 1 つの要求 ----------
 
-function Send-Response($Ctx, [int]$Status, [byte[]]$Bytes, [string]$Type, [switch]$NoCache) {
+function Send-Response($Ctx, [int]$Status, [byte[]]$Bytes, [string]$Type, [switch]$NoCache, [hashtable]$Headers) {
   $res = $Ctx.Response
   $res.StatusCode = $Status
   $res.ContentType = $Type
@@ -236,6 +236,7 @@ function Send-Response($Ctx, [int]$Status, [byte[]]$Bytes, [string]$Type, [switc
   $res.Headers['Content-Security-Policy'] = "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
   $res.Headers['Referrer-Policy'] = 'no-referrer'
   if ($NoCache) { $res.Headers['Cache-Control'] = 'no-store' }
+  if ($Headers) { foreach ($k in $Headers.Keys) { $res.Headers[$k] = [string]$Headers[$k] } }
   $res.ContentLength64 = $Bytes.Length
   if ($Bytes.Length) { $res.OutputStream.Write($Bytes, 0, $Bytes.Length) }
   $res.OutputStream.Close()
@@ -251,7 +252,14 @@ function Invoke-Request($Ctx) {
   $r = $Ctx.Request
   $path = $r.Url.AbsolutePath
   $check = Test-WebRequest ([string]$r.Headers['Host']) ([string]$r.Headers['Origin']) ([string]$r.Headers['X-Owned-Token']) $path $r.HttpMethod $Port $Token
-  if (-not $check.Ok) { Send-Json $Ctx $check.Status @{ error = $check.Reason }; return }
+  if (-not $check.Ok) {
+    # 画面を localhost などで開いたときは、JSON ではなく、開き直す場所を文で出す
+    if (-not $path.StartsWith('/api/') -and $check.Status -eq 403) {
+      $msg = "この画面は http://127.0.0.1:$Port/ で開いてください（$($check.Reason)）。デスクトップの「所持チェック」から開くと、正しい場所で開きます。"
+      Send-Response $Ctx 403 ([Text.Encoding]::UTF8.GetBytes($msg)) 'text/plain; charset=utf-8' -NoCache; return
+    }
+    Send-Json $Ctx $check.Status @{ error = $check.Reason }; return
+  }
   # 先に、終わった処理の後始末を済ませる（後始末の前の古い一覧で答えないように）
   Complete-FinishedJobs
   # 終わる途中（動いている処理を待っている間）は、様子を聞く・やめる・合図のほかは受けない
@@ -262,7 +270,13 @@ function Invoke-Request($Ctx) {
   if (-not $path.StartsWith('/api/')) {
     # 表紙の画像（covers\RJ番号.jpg など）。名前の形が合うものだけ
     $cover = Resolve-CoverFile $CoverDir $path
-    if ($cover) { Send-Response $Ctx 200 ([IO.File]::ReadAllBytes($cover)) (Get-WebContentType $cover); return }
+    if ($cover) {
+      # ブラウザに覚えさせ、変わっていなければ 304 で返す（ライブラリを開くたびに全部の表紙を読み直さない。取り直したら日時が変わる）
+      $mod = [IO.File]::GetLastWriteTimeUtc($cover)
+      $head = @{ 'Last-Modified' = $mod.ToString('r'); 'Cache-Control' = 'no-cache' }
+      if (Test-NotModified ([string]$r.Headers['If-Modified-Since']) $mod) { Send-Response $Ctx 304 ([byte[]]@()) (Get-WebContentType $cover) -Headers $head; return }
+      Send-Response $Ctx 200 ([IO.File]::ReadAllBytes($cover)) (Get-WebContentType $cover) -Headers $head; return
+    }
     $file = Resolve-WebFile $WebRoot $path
     if (-not $file) { Send-Response $Ctx 404 ([Text.Encoding]::UTF8.GetBytes('見つかりません')) 'text/plain; charset=utf-8'; return }
     Send-Response $Ctx 200 ([IO.File]::ReadAllBytes($file)) (Get-WebContentType $file) -NoCache

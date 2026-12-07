@@ -48,3 +48,30 @@ test('更新の画面：版を書き換えるのは、下見して確かめた�
   assert.ok(!/rename\(r\.code,\s*input\.value\)/.test(src), 'updates.js: 欄の今の値で名前を変えている');
   assert.ok(/addEventListener\('input',\s*\(\)\s*=>\s*\{\s*invalidate\(\)/.test(src), 'updates.js: 打ち込んだらすぐ「名前を変える」を押せなくする');
 });
+
+test('403 の合言葉の理由は、サーバー（owned-web-core.ps1）と画面（app.js）で同じ文', () => {
+  // 画面は理由の文で「起動し直して」を出すかを決める。片方だけ変えると、合言葉が古いときに案内が出なくなる
+  const root = path.join(__dirname, '..');
+  const server = fs.readFileSync(path.join(root, 'owned-web-core.ps1'), 'utf8');
+  const app = fs.readFileSync(path.join(root, 'web', 'app.js'), 'utf8');
+  const m = server.match(/& \$no 403 '([^']*合言葉[^']*)'/);
+  assert.ok(m, 'owned-web-core.ps1 に合言葉の 403 の理由がありません');
+  assert.ok(app.includes(`data?.error === '${m[1]}'`), `app.js が「${m[1]}」で見分けていません`);
+});
+
+test('同じ文字のボタンが並ぶ行（戻す・取り込む・入れる）は、何のボタンかを aria-label に書く', () => {
+  for (const f of ['rename.js', 'bookmarks.js', 'updates.js']) {
+    const src = fs.readFileSync(path.join(pagesDir, f), 'utf8');
+    const lines = src.split(/\r?\n/).filter(line => /el\('button'.*'(戻す…?|取り込む…|入れる…)'\)/.test(line));
+    assert.ok(lines.length, `${f}: 対象のボタンが見つかりません`);
+    for (const line of lines) assert.match(line, /'aria-label':/, `${f}: aria-label がない: ${line.trim().slice(0, 80)}`);
+  }
+});
+
+test('重なった作品：「残り N 件も表示」で組を増やしたら、消す件数の帯も描き直す', () => {
+  // 消す対象は画面に出している組だけなので、組を増やすと件数が変わる。帯が古いままだと、確認の件数と食い違う
+  const src = fs.readFileSync(path.join(pagesDir, 'dedupe.js'), 'utf8');
+  const m = src.match(/moreRows\(rest, \(\) => \{([^}]*)\}\)/);
+  assert.ok(m, 'dedupe.js に moreRows の呼び出しが見つかりません');
+  assert.match(m[1], /renderBar\(\)/);
+});

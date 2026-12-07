@@ -147,14 +147,28 @@ function Read-Wishlist([string[]]$Files, [string]$BookmarkFolder) {
 # （「Game」「audio」などが作品名の一部と一致して「たぶん持っている」になるのを防ぐ）
 $script:GameInternalDirRe = '^(?:www|data|save|saves|savedata|audio|bgm|se|sound|sounds|music|movie|movies|video|img|image|images|graphics|pictures|fonts?|js|css|locales|swiftshader|system|game|lib|libs|plugins?|icons?|effects|monobleedingedge|.+_data)$'
 
-# 戻り値: 候補の一覧。見つからなかったゲームフォルダは飛ばし、$script:MissingGameDirs に入れる（全部見つからなければエラー）
-function Get-GameCandidates([string[]]$Dirs, [int]$Depth = 2) {
+# ドライブの直下にある、Windows が使う隠しフォルダ（開けなくてよい）
+$script:SystemDirRe = '^(?:System Volume Information|\$RECYCLE\.BIN|Recovery|Config\.Msi|\$WinREAgent|\$SysReset|\$Windows\.~BT|\$Windows\.~WS)$'
+
+# 戻り値: 候補の一覧。見つからなかったゲームフォルダは飛ばし、$script:MissingGameDirs に入れる（全部見つからなければエラー）。
+# 開けなかったフォルダ（権限がない・パスが長すぎる など）は $Unreadable と $script:UnreadableGameDirs に入れる。
+# その中の作品は候補にならない（「持っていない」と出てしまう）ので、画面で知らせる
+function Get-GameCandidates([string[]]$Dirs, [int]$Depth = 2, [System.Collections.Generic.List[string]]$Unreadable) {
   $cands = New-Object System.Collections.Generic.List[object]
+  $bad = New-Object System.Collections.Generic.List[string]
   $archiveExt = '.zip', '.rar', '.7z', '.lzh'
   $collect = {
     param([string]$dir, [int]$level)
     if ($level -gt $Depth) { return }
-    foreach ($item in Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue) {
+    $ev = $null
+    $items = @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue -ErrorVariable ev)
+    foreach ($e in @($ev)) {
+      $p = if ($e.TargetObject -is [string] -and $e.TargetObject) { $e.TargetObject } else { $dir }
+      # ドライブの直下の、Windows が使う隠しフォルダ（ごみ箱・System Volume Information など）は、開けなくて当たり前なので数えない
+      if ((Split-Path -Leaf $p) -match $script:SystemDirRe) { continue }
+      if (-not $bad.Contains($p)) { $bad.Add($p) }
+    }
+    foreach ($item in $items) {
       $isDir = $item.PSIsContainer
       if ($isDir -and $level -gt 1 -and $item.Name -match $script:GameInternalDirRe) { continue }
       if ($isDir -or $archiveExt -contains $item.Extension.ToLowerInvariant()) {
@@ -174,6 +188,8 @@ function Get-GameCandidates([string[]]$Dirs, [int]$Depth = 2) {
   foreach ($d in $Dirs) {
     if (Test-Path -LiteralPath $d) { & $collect $d 1 }
   }
+  $script:UnreadableGameDirs = $bad.ToArray()
+  if ($null -ne $Unreadable) { foreach ($b in $bad) { $Unreadable.Add($b) } }
   return ,$cands
 }
 
@@ -693,7 +709,8 @@ function Read-WishlistFromText([string]$Text) {
 
 # DLsite から作品名を取ってくる（送るのは RJ 番号だけ）。戻り値: @{ RJ番号 = 作品名 }
 # 通信に失敗した RJ 番号の数は $script:DLsiteFailedCount に、最後のエラーは $script:DLsiteLastError に入れる
-function Get-DLsiteTitles([string[]]$Codes) {
+# $Stats（ハッシュテーブル）を渡すと、取れなかった数（Failed）と最後の理由（LastError）を入れる
+function Get-DLsiteTitles([string[]]$Codes, [hashtable]$Stats) {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
   $titles = @{}
   $script:DLsiteFailedCount = 0; $script:DLsiteLastError = ''
@@ -713,6 +730,7 @@ function Get-DLsiteTitles([string[]]$Codes) {
     }
     if ($i + 30 -lt $list.Count) { Start-Sleep -Milliseconds 800 }
   }
+  if ($null -ne $Stats) { $Stats.Failed = [int]$script:DLsiteFailedCount; $Stats.LastError = [string]$script:DLsiteLastError }
   return $titles
 }
 

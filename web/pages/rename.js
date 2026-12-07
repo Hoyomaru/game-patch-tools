@@ -205,7 +205,7 @@ export function mountRename(root, ctx) {
       const tr = el('tr', { class: ok ? null : 'muted-row' },
         el('td', { class: 'del' }, box),
         el('td', { class: 'path' }, el('button', { type: 'button', class: 'btn link', title: 'フォルダの場所を開く', onclick: () => openFolder(ctx, r.path) }, r.oldName)),
-        el('td', {}, codeCell, r.canEditCode ? el('button', { type: 'button', class: 'btn small ghost', 'data-focus': `e:${r.id}`, onclick: () => { s.edit = { id: r.id, mode: 'code' }; render(); } }, '入れる…') : null),
+        el('td', {}, codeCell, r.canEditCode ? el('button', { type: 'button', class: 'btn small ghost', 'aria-label': `${r.oldName} の番号を入れる`, 'data-focus': `e:${r.id}`, onclick: () => { s.edit = { id: r.id, mode: 'code' }; render(); } }, '入れる…') : null),
         el('td', { class: 'path' }, r.newName || ''),
         el('td', { class: 'faint' }, r.clueText || ''),
         el('td', { class: 'faint' }, r.how || ''),
@@ -232,7 +232,7 @@ export function mountRename(root, ctx) {
       el('p', { class: 'help' }, '名前を変えた記録から、元の名前に戻します（更新の画面で版を直したものも入っています）。'),
       logs.length ? el('ul', { class: 'path-list' }, ...logs.map(l => el('li', {},
         el('span', {}, `${whenText(l.at)}　${l.name}`, el('span', { class: 'faint' }, `（戻せるもの ${l.count} 件）`)),
-        el('button', { type: 'button', class: 'btn small', 'data-focus': `undo:${l.path}`, disabled: !l.count || null, onclick: () => undo(l) }, '戻す…'))))
+        el('button', { type: 'button', class: 'btn small', 'aria-label': `${whenText(l.at)}の「${l.name}」を戻す`, 'data-focus': `undo:${l.path}`, disabled: !l.count || null, onclick: () => undo(l) }, '戻す…'))))
         : el('p', { class: 'faint', style: 'margin:0' }, '名前を変えた記録はまだありません。'));
   }
 

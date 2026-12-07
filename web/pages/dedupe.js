@@ -1,12 +1,15 @@
 // 「重なった作品」の画面：同じ作品のフォルダ・アーカイブが 2 つ以上あるものを片付ける（組の中で 1 つは必ず残す）
 import { el, runJob, isJobBusy } from '../app.js';
-import { sizeText, canMarkDelete, freedSize, hashParam, saveText, saveSummary, saveResultLines } from '../lib/format.js';
+import { sizeText, canMarkDelete, freedSize, hashParam, saveText, saveSummary, saveResultLines, limitRows } from '../lib/format.js';
 import { makeAsk } from '../ui/bookmark-ops.js';
-import { openFolder, reportError, tableWrap, keepFocus, failedState } from '../ui/common.js';
+import { openFolder, reportError, tableWrap, keepFocus, failedState, moreRows } from '../ui/common.js';
+
+// 一度に描く組の数（組が多いと描くのが重くなる。残りは「残り N 件も表示」で出す）
+const GROUP_LIMIT = 100;
 
 export function mountDedupe(root, ctx) {
   const code = hashParam(location.hash, 'code');
-  const s = { data: null, marked: new Set() };
+  const s = { data: null, marked: new Set(), limit: GROUP_LIMIT };
   const opBox = el('div');
   const ask = makeAsk(opBox, ctx.signal);
   let listBox = null, barBox = null;
@@ -25,7 +28,8 @@ export function mountDedupe(root, ctx) {
     catch (e) { reportError(ctx, e); }
   });
 
-  function allItems() { return s.data.groups.flatMap(g => g.items); }
+  // 消す対象にするのは、画面に出している組だけ（出していない組の、はじめから付いているチェックで消さないように）
+  function allItems() { return limitRows(s.data.groups, s.limit).shown.flatMap(g => g.items); }
 
   const remove = ctx.guard(async () => {
     const sel = allItems().filter(it => s.marked.has(it.id));
@@ -88,7 +92,10 @@ export function mountDedupe(root, ctx) {
   }
 
   function renderList() {
-    listBox.replaceChildren(...s.data.groups.map(g => el('section', { class: 'card group' },
+    const { shown, rest } = limitRows(s.data.groups, s.limit);
+    // 出す組が増えると、消す対象（画面に出している組のチェック）も増えるので、下の帯も描き直す
+    const more = moreRows(rest, () => { s.limit += GROUP_LIMIT; keepFocus(renderList); renderBar(); });
+    listBox.replaceChildren(...shown.map(g => el('section', { class: 'card group' },
       el('h2', {}, g.items[0]?.name || g.key, el('span', { class: 'faint', style: 'font-weight:400;font-size:13px;margin-left:8px' }, g.items[0]?.how || '')),
       tableWrap(el('table', { class: 'table dedupe' },
         el('thead', {}, el('tr', {}, el('th', { class: 'del' }, '消す'), el('th', {}, '場所'), el('th', {}, '版'), el('th', {}, '大きさ'), el('th', {}, 'セーブ'), el('th', {}, ''))),
@@ -111,7 +118,7 @@ export function mountDedupe(root, ctx) {
             el('td', { class: 'num' }, sizeText(it.size)),
             el('td', { class: it.saves?.tooBig ? 'saves save-warn' : 'saves' }, saveText(it.saves)),
             el('td', { class: 'faint' }, it.canRecycle ? '' : '（ごみ箱なし）'));
-        })))))));
+        })))))), ...[more].filter(Boolean));
   }
 
   function renderBar() {
