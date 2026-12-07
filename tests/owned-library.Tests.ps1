@@ -589,6 +589,17 @@ Describe '名前を変えた・消したあと（目録と記録を直す）' {
       $c.Items[0].Code | Should Be 'RJ01000009'
       $c.Items[0].Version | Should Be '2.0'
     }
+    It 'アーカイブから取り込んだフォルダへ移すと、アーカイブでなくなり、名前の版の「.1」を拡張子として削らない' {
+      $dir = Join-Path $TestDrive 'RJ01000009 包みの話 v2.1'
+      New-Item -ItemType Directory -Force $dir | Out-Null
+      $zip = Join-Path $TestDrive 'RJ01000009 包みの話 v2.0.zip'
+      $it = [pscustomobject]@{ Path = $zip; Name = 'RJ01000009 包みの話 v2.0'; Code = 'RJ01000009'; Version = '2.0'; IsArchive = $true; Size = [long]1; Modified = [datetime]'2026-11-01'; Saves = $null }
+      $c = [pscustomobject]@{ ScannedAt = ''; MissingDirs = @(); Items = @($it) }
+      Move-LibraryPaths $c @{} @(, @($zip, $dir)) | Should Be $true
+      $c.Items[0].IsArchive | Should Be $false
+      $c.Items[0].Name | Should Be 'RJ01000009 包みの話 v2.1'
+      $c.Items[0].Version | Should Be '2.1'
+    }
     It '似た名前のほかのフォルダ（先頭だけ同じ）は動かさない。当たるものがなければ偽' {
       $c = NewCatalog (Item '作品 2')
       Move-LibraryPaths $c @{} @(, @("$g\作品", "$g\作品X")) | Should Be $false

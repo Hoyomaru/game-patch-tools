@@ -150,7 +150,7 @@ export function mountCheck(root, ctx) {
       el('thead', {}, el('tr', {},
         el('th', {}, '判定'), el('th', {}, '作品'), el('th', {}, '手元の候補'), el('th', {}, '似かた'),
         hasAS ? el('th', {}, 'AS') : null, el('th', { class: 'del' }, '消す'))),
-      body)), moreRows(rest, () => { s.limit = Infinity; renderTable(); })));
+      body)), ...[moreRows(rest, () => { s.limit = Infinity; renderTable(); })].filter(Boolean)));
   }
 
   function rowEls(r, hasAS) {

@@ -125,6 +125,7 @@ const JOB_TITLES = {
   'rename-titles': '作品名を取っています…',
   'dedupe-collect': '重なった作品を探しています…',
   'dedupe-delete': '消しています…',
+  'new-version': '新しい版を取り込んでいます…',
   'bulk-preview': '下見しています…',
   'library-collect': '作品を集めています…',
   'library-covers': 'DLsite から表紙を取っています…',

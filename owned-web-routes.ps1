@@ -108,6 +108,11 @@ Register-Route 'POST' '/api/pick-file' {
   $d = New-Object System.Windows.Forms.OpenFileDialog
   $d.Title = $(if ($Req.Body -and $Req.Body.title) { [string]$Req.Body.title } else { 'ファイルを選ぶ' })
   $d.Filter = 'すべてのファイル|*.*'
+  if ($Req.Body -and [string]$Req.Body.kind -eq 'archive') {
+    $d.Filter = 'アーカイブ（zip・7z・rar）|*.zip;*.7z;*.rar|すべてのファイル|*.*'
+    $dl = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Downloads'
+    if ([IO.Directory]::Exists($dl)) { $d.InitialDirectory = $dl }
+  }
   try { @{ path = $(if (Show-PickDialog $d) { $d.FileName } else { $null }) } } finally { $d.Dispose() }
 }
 
@@ -274,6 +279,81 @@ function Invoke-RenameUndo([string]$log) {
   if ($r.Done -and (Get-Command Clear-CheckCandidates -ErrorAction SilentlyContinue)) { Clear-CheckCandidates }
   Save-WebState $StatePath $st
   @{ done = $r.Done; skipped = @($r.Skipped | ForEach-Object { [ordered]@{ name = $_.Name; reason = $_.Reason } }) }
+}
+
+# ---------- 新しい版を取り込む（落としたアーカイブか展開したフォルダで、古い版を入れ替える） ----------
+
+# 取り込みの計画。戻り値: @{ State; Owned（持っている作品の 1 件）; Plan（Get-ImportPlan） }
+function Get-NewVersionPlan([string]$Code, [string]$Source, [string]$Version) {
+  $st = Read-WebState $StatePath
+  $o = @($st.Owned | Where-Object { $_.Code -eq $Code }) | Select-Object -First 1
+  if (-not $o) { throw 'その作品が見つかりません。「AS で更新を調べる」をやり直してください。' }
+  $plan = Get-ImportPlan $o $Source $Version @((Get-OwnedSettings).gameDirs)
+  foreach ($ps in @($script:PlaySessions.Values)) {
+    if ($ps -and (Test-SameOrUnder ([string]$ps.Path) $plan.OldPath)) { throw '古い版のゲームを遊んでいる途中です。ゲームを終えてから取り込んでください。' }
+  }
+  [pscustomobject]@{ State = $st; Owned = $o; Plan = $plan }
+}
+
+Register-Route 'POST' '/api/updates/new-version/preview' {
+  param($Req)
+  $p = (Get-NewVersionPlan ([string]$Req.Body.code) ([string]$Req.Body.source) ([string]$Req.Body.version)).Plan
+  [ordered]@{
+    oldName = (Split-Path -Leaf $p.OldPath); oldIsArchive = [bool]$p.OldIsArchive; newName = $p.NewName
+    sourceName = (Split-Path -Leaf $p.Source); sourceIsArchive = [bool]$p.SourceIsArchive
+    oldCanRecycle = [bool]$p.OldCanRecycle; sourceCanRecycle = [bool]$p.SourceCanRecycle
+    oldSaves = $(if ($p.OldSaves) { [ordered]@{ count = [int]$p.OldSaves.Count; latest = $p.OldSaves.Latest.ToString('s'); tooBig = [bool]$p.OldSaves.TooBig } } else { $null })
+  }
+}
+
+Register-Route 'POST' '/api/updates/new-version' {
+  param($Req)
+  Assert-NotBusy
+  $oldMode = [string]$Req.Body.old
+  if ($oldMode -notin @('recycle', 'keep')) { throw 'old は recycle か keep です。' }
+  $archiveMode = [string]$Req.Body.archive
+  if ($archiveMode -notin @('keep', 'recycle')) { throw 'archive は keep か recycle です。' }
+  $x = Get-NewVersionPlan ([string]$Req.Body.code) ([string]$Req.Body.source) ([string]$Req.Body.version)
+  $id = Start-OwnedJob $JobHost 'new-version' {
+    param($Job, $A)
+    $remover = if ($A.NoRecycle) { { param([string]$Path, [bool]$IsArchive, [bool]$Recycle) Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop } } else { $null }
+    $links = Read-OwnedLinks $A.LinksPath
+    $r = Invoke-VersionImport $A.Plan $A.OldMode $A.Hard $A.ArchiveMode $A.LogDir $links $A.LinksPath $A.SaveBackupDir $Job $remover
+    $r | Add-Member -NotePropertyName Code -NotePropertyValue $A.Plan.Code
+    $r | Add-Member -NotePropertyName NewName -NotePropertyValue $A.Plan.NewName
+    $r | Add-Member -NotePropertyName Source -NotePropertyValue $A.Plan.Source
+    $r | Add-Member -NotePropertyName OldMode -NotePropertyValue $A.OldMode
+    $r
+  } @{
+    Plan = $x.Plan; OldMode = $oldMode; Hard = ([string]$Req.Body.hard -eq 'yes'); ArchiveMode = $archiveMode
+    LogDir = $RenameLogDir; LinksPath = $LinksPath; SaveBackupDir = $SaveBackupDir; NoRecycle = [bool]$NoRecycle
+  }
+  @{ id = $id }
+}
+
+$script:JobFinishers['new-version'] = {
+  param($Result)
+  $st = Read-WebState $StatePath
+  foreach ($o in @($st.Owned | Where-Object { ([string]$_.Path).TrimEnd('\') -ieq $Result.OldPath })) { Set-OwnedPath $o $Result.NewPath }
+  if ($st.Logs -and $st.Logs.ContainsKey($Result.Code)) { $st.Logs.Remove($Result.Code) }
+  Save-WebState $StatePath $st
+  # ライブラリの行は新しい版へ移す（印・メモ・遊んだ時間はそのまま）。ごみ箱へ送ったアーカイブが目録にあれば外す
+  $removed = @(if ($Result.ArchiveRemoved) { , @([string]$Result.Source, [string]$Result.NewPath) })
+  if (Get-Command Update-LibraryAfterChanges -ErrorAction SilentlyContinue) {
+    Update-LibraryAfterChanges -Moves @(, @([string]$Result.OldPath, [string]$Result.NewPath)) -Removed $removed -Rescan @([string]$Result.NewPath)
+  }
+  # 「重なった作品」の一覧から、もうないものを外す
+  if ($script:Dedupe -and $script:Dedupe.Collected) {
+    foreach ($grp in @($script:Dedupe.Groups)) { $grp.Items = @(@($grp.Items) | Where-Object { Test-Path -LiteralPath $_.Path }) }
+    $script:Dedupe.Groups = @(@($script:Dedupe.Groups) | Where-Object { @($_.Items).Count -ge 2 })
+    $script:Dedupe.Gen = New-Gen
+  }
+  if (Get-Command Clear-CheckCandidates -ErrorAction SilentlyContinue) { Clear-CheckCandidates }
+  [ordered]@{
+    newName = [string]$Result.NewName; newPath = [string]$Result.NewPath; oldRemoved = [bool]$Result.OldRemoved; oldRecycled = [bool]$Result.OldRecycled; oldMode = [string]$Result.OldMode
+    savesBackedUp = [int]$Result.SavesBackedUp; savesCopied = [int]$Result.SavesCopied; saveBackupDir = [string]$Result.SaveBackupDir
+    archiveRemoved = [bool]$Result.ArchiveRemoved; notes = @(@($Result.Notes) | ForEach-Object { [string]$_ })
+  }
 }
 
 Register-Route 'POST' '/api/open-folder' {

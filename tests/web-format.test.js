@@ -223,3 +223,48 @@ test('重なった作品：消したあとのセーブの知らせ', async () =>
   // 退避しなくても（上限超えで消さなかった・写せなかったなど）、知らせは出す
   assert.deepEqual(f.saveResultLines({ savesBackedUp: 0, savesCopied: 0, saveNotes: ['あ'] }), ['・あ']);
 });
+
+test('新しい版の取り込み：下見の行', async () => {
+  const f = await load();
+  const p = { oldName: 'RJ01000001 かくう v1.00', newName: 'RJ01000001 かくう v1.10', sourceName: 'new.zip', sourceIsArchive: true,
+    oldCanRecycle: true, sourceCanRecycle: true, oldSaves: { count: 3, latest: '2026-12-01T10:00:00', tooBig: false } };
+  assert.deepEqual(f.importPlanLines(p, { old: 'recycle', archive: 'keep' }), [
+    'new.zip を古い版の横に展開して、名前を「RJ01000001 かくう v1.10」にします。',
+    '古い版のセーブ 3 件を save-backups へ退避し、新しい版にセーブがなければ写します。',
+    '古い版「RJ01000001 かくう v1.00」はごみ箱へ送ります（ごみ箱から戻せます）。',
+  ]);
+  assert.deepEqual(f.importPlanLines({ ...p, sourceIsArchive: false, sourceName: '展開した', oldSaves: null, oldCanRecycle: false },
+    { old: 'recycle', archive: 'recycle' }), [
+    '展開した を古い版の横へ移して、名前を「RJ01000001 かくう v1.10」にします。',
+    '古い版にセーブはありません。',
+    '古い版「RJ01000001 かくう v1.00」はごみ箱が使えない場所にあるので、消すと元に戻せません。',
+  ]);
+  assert.deepEqual(f.importPlanLines(p, { old: 'keep', archive: 'recycle' }), [
+    'new.zip を古い版の横に展開して、名前を「RJ01000001 かくう v1.10」にします。',
+    '古い版のセーブ 3 件を、新しい版にセーブがなければ写します。',
+    '古い版「RJ01000001 かくう v1.00」は残します。',
+    'うまくいったら、new.zip をごみ箱へ送ります。',
+  ]);
+  assert.match(f.importPlanLines({ ...p, sourceCanRecycle: false }, { old: 'keep', archive: 'recycle' }).at(-1), /ごみ箱が使えない場所なので、残します/);
+  assert.match(f.importPlanLines({ ...p, oldSaves: { count: 9, tooBig: true } }, { old: 'recycle', archive: 'keep' })[1], /多すぎる/);
+});
+
+test('新しい版の取り込み：終わったあとの知らせ', async () => {
+  const f = await load();
+  assert.deepEqual(f.importResultLines({ newName: 'RJ01000001 かくう v1.10', oldRemoved: true, oldRecycled: true, savesBackedUp: 1, savesCopied: 2,
+    saveBackupDir: 'C:\\t\\save-backups\\20261207-101010-000', archiveRemoved: true, notes: [] }), [
+    '「RJ01000001 かくう v1.10」を取り込みました。古い版はごみ箱へ送りました。',
+    'セーブ：古い版から退避しました（save-backups\\20261207-101010-000）。2 個のファイルを新しい版へ写しました。',
+    '落としたアーカイブはごみ箱へ送りました。',
+  ]);
+  assert.deepEqual(f.importResultLines({ newName: 'X v2', oldRemoved: false, savesBackedUp: 0, savesCopied: 0, archiveRemoved: false, notes: ['あ'] }), [
+    '「X v2」を取り込みました。',
+    '・あ',
+  ]);
+  assert.equal(f.importResultLines({ newName: 'X v2', oldRemoved: true, oldRecycled: false, notes: [] })[0], '「X v2」を取り込みました。古い版は消しました。');
+  assert.match(f.importResultLines({ newName: 'X v2', oldRemoved: false, oldMode: 'keep', notes: [] })[0], /古い版は残してあります/);
+  assert.deepEqual(f.importResultLines({ newName: 'X v2', oldRemoved: false, savesBackedUp: 0, savesCopied: 1, archiveRemoved: false, notes: [] }), [
+    '「X v2」を取り込みました。',
+    'セーブ：1 個のファイルを新しい版へ写しました。',
+  ]);
+});
