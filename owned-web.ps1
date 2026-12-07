@@ -35,7 +35,7 @@ trap {
   exit 1
 }
 
-$CoreScripts = @('owned-core.ps1', 'owned-identify.ps1', 'owned-stores.ps1', 'owned-rename.ps1', 'owned-dedupe.ps1', 'owned-library.ps1', 'owned-updates.ps1', 'owned-web-core.ps1') |
+$CoreScripts = @('owned-core.ps1', 'owned-identify.ps1', 'owned-stores.ps1', 'owned-rename.ps1', 'owned-dedupe.ps1', 'owned-library.ps1', 'owned-updates.ps1', 'owned-web-core.ps1', 'owned-import.ps1') |
   ForEach-Object { Join-Path $PSScriptRoot $_ }
 foreach ($s in $CoreScripts) { . $s }
 . (Join-Path $PSScriptRoot 'owned-jobs.ps1')

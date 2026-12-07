@@ -587,6 +587,8 @@ function Move-LibraryPaths($Catalog, $Notes, $Moves) {
       if ($null -eq $np) { continue }
       $oldKey = Get-LibraryKey $it.Code $it.Path
       if ($np -eq $new) {
+        # 新しい版を取り込んだとき（アーカイブ → 展開したフォルダ）は、フォルダとして扱う
+        if ($it.IsArchive -and [IO.Directory]::Exists($np)) { $it.IsArchive = $false }
         $leaf = [IO.Path]::GetFileName($np)
         $name = if ($it.IsArchive) { [IO.Path]::GetFileNameWithoutExtension($leaf) } else { $leaf }
         $nameCode = if ([string]$it.Name -match $script:CodeRe) { $Matches[1].ToUpperInvariant() } else { '' }
