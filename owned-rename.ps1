@@ -101,11 +101,11 @@ function New-RenameTarget([string]$Code, [string]$Path, [string]$OldName, [bool]
   [pscustomobject]@{
     Code = $Code; Path = $Path; OldName = $OldName; IsArchive = $IsArchive; How = $How; State = $State; NewName = ''; NewPath = ''
     Clue = $Clue; Choices = @(); Auto = $Auto; Term = ''; FromInnerTitle = $false; InnerLen = $null
-    InnerTitle = ''; Exes = @(); Words = @()
+    InnerTitle = ''; Exes = @(); Readmes = @(); Words = @()
   }
 }
 
-# 自分で調べるときの手がかり（画面でコピー・検索する）：フォルダ名・ゲームの中の作品名・exe の名前の順。
+# 自分で調べるときの手がかり（画面でコピー・検索する）：フォルダ名・ゲームの中の作品名・readme に書いてある作品名・exe の名前の順。
 # Text はそのままの文字（コピー用）、Term は版や括弧を除いた検索する言葉。同じ Term は 1 つにする
 function New-RenameWords($Target) {
   $out = New-Object System.Collections.Generic.List[object]
@@ -121,6 +121,7 @@ function New-RenameWords($Target) {
   }
   & $add 'フォルダ名' ([string]$Target.OldName) ([bool]$Target.IsArchive)
   & $add 'ゲームの中の作品名' ([string]$Target.InnerTitle) $false
+  foreach ($r in @($Target.Readmes | Where-Object { $_ })) { & $add 'readme' ([string]$r) $false }
   foreach ($e in @($Target.Exes | Where-Object { $_ })) { & $add 'exe' ([string]$e) $false }
   return , $out.ToArray()
 }
@@ -154,17 +155,17 @@ function Get-UnknownTargets($Candidates, [string[]]$ExcludePaths, [string[]]$Gam
   foreach ($w in $ws) {
     $codes = @($inside[$w.Path])
     # exe の名前は、画面で自分で調べるときの手がかり（コピー・検索）にする
-    $exes = @()
-    if (-not $w.IsArchive) { $exes = @(Get-ExeWords $w.Path) }
+    $exes = @(); $readmes = @()
+    if (-not $w.IsArchive) { $exes = @(Get-ExeWords $w.Path); $readmes = @(Get-ReadmeTitles $w.Path) }
     if ($codes.Count -eq 1) {
       $t = New-RenameTarget $codes[0] $w.Path $w.OldName $w.IsArchive '' 'pending' 'inside' $true
-      $t.Exes = $exes
+      $t.Exes = $exes; $t.Readmes = $readmes
       $t.Words = New-RenameWords $t
       $t
       continue
     }
     $t = New-RenameTarget '' $w.Path $w.OldName $w.IsArchive '' 'nocode' '' $false
-    $t.Exes = $exes
+    $t.Exes = $exes; $t.Readmes = $readmes
     $t.Choices = @($codes | ForEach-Object { [pscustomobject]@{ Code = $_; Title = '' } })
     # Steam 版の印（steam_appid.txt）があれば、候補の先頭に Steam の番号を置く（チェックは付けない）
     if ($codes.Count -eq 0 -and -not $w.IsArchive) {

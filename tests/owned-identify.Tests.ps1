@@ -152,6 +152,33 @@ Describe 'Get-InnerGameTitle' {
   It 'なければ空' { Get-InnerGameTitle (Join-Path $g 'none') | Should Be '' }
 }
 
+Describe 'Get-ReadmeTitleFromText / Get-ReadmeTitles（readme に書いてある作品名）' {
+  It '「作品名：〇〇」の行を先に使う（括弧も外す）' {
+    Get-ReadmeTitleFromText "このたびはお買い上げ`r`n【作品名】「架空のぼうけん」`r`n" | Should Be '架空のぼうけん'
+  }
+  It 'タイトル：〇〇 も読む。「タイトル画面で」のような文は見出しにしない' {
+    Get-ReadmeTitleFromText "■ 架空の物語 ■`r`nタイトル画面で選んでください`r`nタイトル：架空の物語 完全版" | Should Be '架空の物語 完全版'
+  }
+  It '見出しがなければ、飾りを除いた最初の行。readme だけの行・URL・日付・RJ番号の行は飛ばす' {
+    Get-ReadmeTitleFromText "=== Readme ===`r`n`r`nhttps://example.invalid/`r`n2026/12/10`r`nRJ01234567`r`n■■ 架空のRPG ■■`r`n本文" | Should Be '架空のRPG'
+  }
+  It '頭から 5 行に見つからなければ空' {
+    Get-ReadmeTitleFromText "readme`r`n----`r`n1`r`n2`r`n3`r`n4`r`n5`r`n架空" | Should Be ''
+  }
+
+  $g = Join-Path $TestDrive 'readme'
+  New-TestFile (Join-Path $g 'sjis\Readme.txt') "◆ 架空のぼうけん ◆`r`n" ([Text.Encoding]::GetEncoding(932))
+  New-TestFile (Join-Path $g 'deep\Game\はじめにお読みください.txt') "作品名：架空の迷宮`r`n"
+  New-TestFile (Join-Path $g 'deep\Game\manual.md') "# 架空の迷宮`r`n"
+  New-TestFile (Join-Path $g 'other\memo.txt') "架空のメモ`r`n"
+  It 'Shift_JIS の readme も読む' { @(Get-ReadmeTitles (Join-Path $g 'sjis')) -join '|' | Should Be '架空のぼうけん' }
+  It 'すぐ下のフォルダの readme も見る。同じ作品名は 1 つ' { @(Get-ReadmeTitles (Join-Path $g 'deep')) -join '|' | Should Be '架空の迷宮' }
+  It 'readme らしい名前でないファイルは見ない。ないフォルダは空' {
+    @(Get-ReadmeTitles (Join-Path $g 'other')).Count | Should Be 0
+    @(Get-ReadmeTitles (Join-Path $g 'nothing')).Count | Should Be 0
+  }
+}
+
 Describe 'New-SearchTerm' {
   It '版と括弧を除く' { New-SearchTerm 'かくうRPG_v1.02 (体験版)' $false | Should Be 'かくうRPG' }
   It 'アーカイブは拡張子を除く' { New-SearchTerm 'かくう ver2.zip' $true | Should Be 'かくう' }

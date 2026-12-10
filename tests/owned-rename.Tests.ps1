@@ -417,9 +417,10 @@ Describe '大文字・小文字だけ違う名前と、入れ子の名前を戻�
 
 Describe 'New-RenameWords / Get-ExeWords（自分で調べるときの手がかり）' {
   It '検索する言葉は版や括弧を除いたもの。アーカイブは拡張子も除く。同じ言葉は 1 つ' {
-    $t = [pscustomobject]@{ OldName = '[サークル] 架空のRPG v1.02.zip'; IsArchive = $true; InnerTitle = '架空のRPG'; Exes = @('Kakuu_RPG') }
+    $t = [pscustomobject]@{ OldName = '[サークル] 架空のRPG v1.02.zip'; IsArchive = $true; InnerTitle = '架空のRPG'; Readmes = @('架空のRPG 完全版', '架空のRPG 外伝'); Exes = @('Kakuu_RPG') }
     $w = New-RenameWords $t
-    @($w | ForEach-Object { "$($_.Kind)=$($_.Term)" }) -join '|' | Should Be 'フォルダ名=架空のRPG|exe=Kakuu RPG'
+    # 「完全版」を除くとフォルダ名と同じ言葉になるので出さない
+    @($w | ForEach-Object { "$($_.Kind)=$($_.Term)" }) -join '|' | Should Be 'フォルダ名=架空のRPG|readme=架空のRPG 外伝|exe=Kakuu RPG'
     $w[0].Text | Should Be '[サークル] 架空のRPG v1.02.zip'
   }
   It '1 つだけでも並び（配列）で返す' {
