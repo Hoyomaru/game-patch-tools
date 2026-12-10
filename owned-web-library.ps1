@@ -78,6 +78,12 @@ function Update-LibraryAfterChanges($Moves = @(), $Removed = @(), [string[]]$Res
 Register-Route 'GET' '/api/library' {
   param($Req)
   $cat = Read-LibraryCatalog $LibraryPath
+  # 所持チェックの外で消した作品は、集め直さなくても一覧から外す（ゲームフォルダごと見つからないときは残す）
+  try {
+    if ((Remove-LibraryGone $cat @((Get-OwnedSettings).gameDirs)) -gt 0) { Save-LibraryCatalog $LibraryPath $cat }
+  } catch {
+    Write-OwnedLog $DataDir ("見つからない作品を目録から外せませんでした`n" + (Format-ErrorDetail $_))
+  }
   $st = Read-WebState $StatePath
   $as = $null
   if ($st.ReceivedAt -and @($st.Head).Count) { try { $as = ConvertFrom-ASRows $st.Head $st.Rows } catch { $as = $null } }
