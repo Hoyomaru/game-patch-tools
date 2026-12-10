@@ -213,6 +213,68 @@ function Get-InnerGameTitle([string]$Path) {
   return ''
 }
 
+# テキストファイルを、文字コードを見分けて読む：BOM があればそれ、UTF-8 として正しければ UTF-8、ほかは Shift_JIS（日本語の readme に多い）
+function Read-TextAnyEncoding([string]$Path) {
+  $b = [IO.File]::ReadAllBytes($Path)
+  if ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF) { return [Text.Encoding]::UTF8.GetString($b, 3, $b.Length - 3) }
+  if ($b.Length -ge 2 -and $b[0] -eq 0xFF -and $b[1] -eq 0xFE) { return [Text.Encoding]::Unicode.GetString($b, 2, $b.Length - 2) }
+  try { return (New-Object Text.UTF8Encoding($false, $true)).GetString($b) }
+  catch { return [Text.Encoding]::GetEncoding(932).GetString($b) }
+}
+
+# readme らしいファイルの名前（拡張子を除いた名前の頭）
+$script:ReadmeNameRe = '^(?:read[\s_-]?me|はじめに|始めに|お読みください|およみください|最初にお読み|必ずお読み|必読|説明書|取扱説明書|取り扱い説明書|マニュアル|manual|このゲームについて|ゲームについて|ゲーム説明|操作説明)'
+# 「作品名：〇〇」のように、見出しの付いた行（【タイトル】〇〇 も）
+$script:ReadmeLabelRe = '^[\s■□◆◇●○★☆・*#\-]*[【\[［]?\s*(?:作品名|作品タイトル|タイトル|ゲーム名|ゲームタイトル|ソフト名|製品名|title|game\s*title)\s*(?:[】\]］]\s*[:：]?|[:：])\s*(.+?)\s*$'
+# 行の頭と終わりの飾り（■■ 〇〇 ■■、=== 〇〇 === など）
+$script:ReadmeDecoRe = '^[\s■□◆◇●○★☆※=＝\-－─━_＿*＊#~〜・]+|[\s■□◆◇●○★☆※=＝\-－─━_＿*＊#~〜・]+$'
+
+# readme の文字から作品名らしいもの。見出しの付いた行（作品名：〇〇）を先に探し、なければ最初の意味のある行。どちらもなければ ''
+#   最初の行は、飾りを除いて 2〜60 文字のもの。「readme」「はじめに」などの見出しだけの行・URL・日付のような行は飛ばす（頭から 5 行まで見る）
+function Get-ReadmeTitleFromText([string]$Text) {
+  $lines = @(($Text -split "\r?\n") | Select-Object -First 80)
+  foreach ($l in $lines) {
+    if ($l -match $script:ReadmeLabelRe) {
+      $v = ($Matches[1] -replace $script:ReadmeDecoRe, '' -replace '^[「『]|[」』]$', '').Trim()
+      if ($v.Length -ge 2 -and $v.Length -le 80) { return $v }
+    }
+  }
+  $seen = 0
+  foreach ($l in $lines) {
+    $v = ($l -replace '^#+\s*', '' -replace $script:ReadmeDecoRe, '').Trim()
+    if (-not $v) { continue }
+    $seen++
+    if ($seen -gt 5) { break }
+    $v = ($v -replace '^[【「『\[［](.+)[】」』\]］]$', '$1').Trim()
+    if ($v.Length -lt 2 -or $v.Length -gt 60) { continue }
+    # RJ番号の入った行（「作品番号 RJ01234567」など）も作品名ではない
+    if ($v -match $script:ReadmeNameRe -or $v -match '(?i)https?://|^\d{2,4}[/.\-年]\d{1,2}' -or $v -match $script:CodeRe -or $v -notmatch '[\p{L}]') { continue }
+    return $v
+  }
+  return ''
+}
+
+# フォルダ（と、すぐ下のフォルダ）の readme らしいテキストファイル（200KB 未満）から、作品名らしいものを $Max 個まで（重なりなし）。アーカイブ・ないパスは空
+function Get-ReadmeTitles([string]$Path, [int]$Max = 2) {
+  $out = New-Object System.Collections.Generic.List[string]
+  if (-not $Path -or -not [IO.Directory]::Exists($Path)) { return $out.ToArray() }
+  $dirs = @($Path)
+  try { $dirs += @([IO.Directory]::EnumerateDirectories($Path)) } catch { }
+  foreach ($d in $dirs) {
+    $files = @()
+    try { $files = @([IO.Directory]::EnumerateFiles($d) | Where-Object { [IO.Path]::GetExtension($_) -in '.txt', '.md', '' -and [IO.Path]::GetFileNameWithoutExtension($_) -match $script:ReadmeNameRe } | Sort-Object) } catch { }
+    foreach ($f in $files) {
+      try {
+        if ((New-Object IO.FileInfo $f).Length -ge 200KB) { continue }
+        $t = Get-ReadmeTitleFromText (Read-TextAnyEncoding $f)
+      } catch { continue }
+      if ($t -and -not $out.Contains($t)) { $out.Add($t) }
+      if ($out.Count -ge $Max) { return $out.ToArray() }
+    }
+  }
+  return $out.ToArray()
+}
+
 # フォルダ名（アーカイブなら拡張子を除く）から検索する言葉を作る：版・括弧の中・「体験版」などを除き、記号は空白1つにまとめる
 function New-SearchTerm([string]$Name, [bool]$IsArchive) {
   $s = if ($IsArchive) { [IO.Path]::GetFileNameWithoutExtension($Name) } else { $Name }
