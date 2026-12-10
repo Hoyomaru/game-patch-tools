@@ -165,24 +165,25 @@ Register-Route 'POST' '/api/library/launch' {
 
 $script:LibraryCoversBody = {
   param($Job, $A)
-  $Job.Message = 'DLsite から表紙を取っています…'
-  $ft = $null; $fb = $null; $gap = 800
+  $Job.Message = 'お店から表紙を取っています…'
+  $ft = $null; $fb = $null; $fs = $null; $gap = 800
   if ($null -ne $A.FakeInfo) {
-    # テスト用：作品情報は fake-dlsite.json の info、画像は小さな JPEG の頭だけ
+    # テスト用：作品情報は fake-dlsite.json の info、お店の作品は Steam だけ表紙あり、画像は小さな JPEG の頭だけ
     $info = [string]$A.FakeInfo
     $ft = { param($u) $info }.GetNewClosure()
-    $fb = { param($u) @{ Bytes = [byte[]](0xFF, 0xD8, 0xFF, 0xE0, 0, 0); Type = 'image/jpeg' } }
+    $fb = { param($u, $ref) @{ Bytes = [byte[]](0xFF, 0xD8, 0xFF, 0xE0, 0, 0); Type = 'image/jpeg' } }
+    $fs = { param($c) if ($c -like 'Steam *') { @{ Title = ''; Image = 'https://shared.akamai.steamstatic.com/x/header.jpg'; Referer = '' } } else { @{ Title = ''; Image = ''; Referer = '' } } }
     $gap = 0
   }
-  $r = Update-Covers $A.Codes $A.Dir $ft $fb $gap $Job
+  $r = Update-Covers $A.Codes $A.Dir $ft $fb $gap $Job $fs
   if ($Job.CancelRequested) { throw 'cancelled' }
   [ordered]@{ got = $r.Got; missing = $r.Missing; failed = $r.Failed; error = $r.Error }
 }
 
 Register-Route 'POST' '/api/library/covers' {
   param($Req)
-  $codes = @((Read-LibraryCatalog $LibraryPath).Items | Where-Object { $_.Code } | ForEach-Object { $_.Code } | Select-Object -Unique)
-  if (-not $codes.Count) { throw '表紙を取れる作品（RJ番号のわかる作品）がありません。先に「集め直す」を押してください。' }
+  $codes = @((Read-LibraryCatalog $LibraryPath).Items | ForEach-Object { Get-LibraryCoverKey $_ } | Where-Object { $_ } | Select-Object -Unique)
+  if (-not $codes.Count) { throw '表紙を取れる作品（RJ番号か、Steam などお店の番号のわかる作品）がありません。先に「集め直す」を押してください。' }
   $fakeInfo = $null
   if ($FakeDLsite) {
     $o = Get-Content -LiteralPath $FakeDLsitePath -Raw -Encoding UTF8 | ConvertFrom-Json

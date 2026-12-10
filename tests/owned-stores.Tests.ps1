@@ -107,6 +107,32 @@ Describe '作品名の読み取り（保存した見本で）' {
   It 'DiGiket の作品ページでなければ空' { ConvertFrom-DiGiketPage '<meta property="og:title" content="DiGiket">' | Should Be '' }
 }
 
+Describe '表紙の画像の URL の読み取り' {
+  It 'Steam は header_image' {
+    $j = '{"1234560":{"success":true,"data":{"name":"x","header_image":"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1234560/header.jpg?t=1"}}}'
+    Get-StoreSourceCover 'Steam 1234560' $j | Should Be 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1234560/header.jpg?t=1'
+    Get-StoreSourceCover 'Steam 1234560' '{"1234560":{"success":false}}' | Should Be ''
+    Get-StoreSourceCover 'Steam 1234560' 'not json' | Should Be ''
+  }
+  It 'BOOTH は最初の画像' {
+    Get-StoreSourceCover 'BOOTH 1000001' '{"name":"x","images":[{"original":"https://booth.pximg.net/a/i/1000001/a_base_resized.jpg"},{"original":"https://booth.pximg.net/b.jpg"}]}' | Should Be 'https://booth.pximg.net/a/i/1000001/a_base_resized.jpg'
+    Get-StoreSourceCover 'BOOTH 1000001' '{"name":"x","images":[]}' | Should Be ''
+  }
+  It 'Getchu の og:image は作品ページから見た URL にする' {
+    Get-StoreSourceCover 'Getchu 100001' '<meta property="og:image" content="/brandnew/100001/c100001package.jpg">' | Should Be 'https://www.getchu.com/brandnew/100001/c100001package.jpg'
+  }
+  It 'FANZA・DiGiket の og:image' {
+    Get-StoreSourceCover 'FANZA d_000001' '<meta property="og:image" content="https://doujin-assets.dmm.co.jp/digital/game/d_000001/d_000001pr.jpg">' | Should Be 'https://doujin-assets.dmm.co.jp/digital/game/d_000001/d_000001pr.jpg'
+    Get-StoreSourceCover 'DiGiket ITM0000001' '<meta property="og:image" content="https://img.digiket.net/cg/1/ITM0000001_1.jpg" />' | Should Be 'https://img.digiket.net/cg/1/ITM0000001_1.jpg'
+  }
+  It 'お店の所でない・https でない画像は使わない' {
+    Get-StoreSourceCover 'FANZA d_000001' '<meta property="og:image" content="https://example.com/x.jpg">' | Should Be ''
+    Get-StoreSourceCover 'FANZA d_000001' '<meta property="og:image" content="https://evildmm.co.jp/x.jpg">' | Should Be ''
+    Get-StoreSourceCover 'DiGiket ITM0000001' '<meta property="og:image" content="http://img.digiket.net/x.jpg">' | Should Be ''
+    Get-StoreSourceCover 'Getchu 100001' '<html></html>' | Should Be ''
+  }
+}
+
 Describe 'Get-StoreTitles' {
   It '自分で入れた作品名はネットに出ずに返す' {
     $c = New-ManualCode 'BOOTH' 'かくう'

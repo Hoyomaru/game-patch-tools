@@ -50,7 +50,7 @@ $BackupDir    = Join-Path $DataDir 'bookmark-backups'
 $SaveBackupDir = Join-Path $DataDir 'save-backups'
 $LibraryPath  = Join-Path $DataDir 'owned-library.json'         # ライブラリの目録
 $LibraryNotesPath = Join-Path $DataDir 'owned-library-notes.json'  # ライブラリの印・メモ・起動する exe
-$CoverDir     = Join-Path $DataDir 'covers'                     # 表紙の画像（DLsite から取ったもの）と index.json
+$CoverDir     = Join-Path $DataDir 'covers'                     # 表紙の画像（DLsite などのお店から取ったもの）と index.json
 
 # ---------- 画面を開く ----------
 

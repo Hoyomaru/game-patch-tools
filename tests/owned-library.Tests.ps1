@@ -440,7 +440,39 @@ Describe '表紙' {
       $r5.Error | Should Match 'つながりません'
       (Read-CoverIndex $d4).Count | Should Be 0
     }
+    It 'お店の番号は 1 件ずつ取り、Referer を付けて画像を取る。自分で入れた作品名は飛ばす' {
+      $d5 = Join-Path $TestDrive 'covers5'
+      $script:storeAsked = @(); $script:refs = @()
+      $fs = {
+        param([string]$c)
+        $script:storeAsked += $c
+        if ($c -eq 'Steam 1234560') { return @{ Title = '架空の空'; Image = 'https://shared.akamai.steamstatic.com/a/header.jpg'; Referer = 'https://store.steampowered.com/app/1234560/' } }
+        if ($c -eq 'FANZA d_000001') { throw 'つながりません' }
+        @{ Title = ''; Image = ''; Referer = '' }
+      }
+      $fb = { param([string]$u, [string]$ref) $script:refs += $ref; @{ Bytes = $jpg; Type = 'image/jpeg' } }
+      $codes = @('Steam 1234560', 'FANZA d_000001', 'Getchu 100001', (New-ManualCode 'BOOTH' 'かくう'))
+      $r6 = Update-Covers $codes $d5 { param($u) throw 'DLsite には聞かない' } $fb -GapMs 0 -FetchStore $fs
+      $r6.Got | Should Be 1; $r6.Missing | Should Be 1; $r6.Failed | Should Be 1
+      @($script:storeAsked) -join '|' | Should Be 'Steam 1234560|FANZA d_000001|Getchu 100001'
+      $script:refs[0] | Should Be 'https://store.steampowered.com/app/1234560/'
+      $idx = Read-CoverIndex $d5
+      $idx['Steam 1234560'].file | Should Be 'Steam_1234560.jpg'
+      $idx['Steam 1234560'].title | Should Be '架空の空'
+      Test-Path (Join-Path $d5 'Steam_1234560.jpg') | Should Be $true
+      $idx['Getchu 100001'].missing | Should Be $true
+      $idx.ContainsKey('FANZA d_000001') | Should Be $false
+    }
   }
+}
+
+Describe 'Get-LibraryCoverKey（表紙を探す鍵）' {
+  It 'RJ番号があればそれ' { Get-LibraryCoverKey ([pscustomobject]@{ Code = 'rj01000001'; Name = 'Steam 1 x' }) | Should Be 'RJ01000001' }
+  It 'なければ名前の頭のお店の番号' {
+    Get-LibraryCoverKey ([pscustomobject]@{ Code = ''; Name = 'Steam 1234560 架空の空' }) | Should Be 'Steam 1234560'
+    Get-LibraryCoverKey ([pscustomobject]@{ Code = ''; Name = 'FANZA D_000001 架空' }) | Should Be 'FANZA d_000001'
+  }
+  It 'どちらもなければ空' { Get-LibraryCoverKey ([pscustomobject]@{ Code = ''; Name = '番号のない庭' }) | Should Be '' }
 }
 
 Describe 'Get-LibraryDtos（画面に渡す形）' {

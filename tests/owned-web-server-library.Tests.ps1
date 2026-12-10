@@ -11,7 +11,9 @@ Describe 'ライブラリの API' {
   $house = Join-Path $games '[RJ01000060] 架空の館 v1.0'
   $garden = Join-Path $games '番号のない庭'
   $zip = Join-Path $games '[RJ01000061] 包みの話.zip'
-  New-Item -ItemType Directory -Force (Join-Path $house 'www\save'), $garden | Out-Null
+  $sky = Join-Path $games 'Steam 1234560 架空の空'
+  New-Item -ItemType Directory -Force (Join-Path $house 'www\save'), $garden, $sky | Out-Null
+  Set-Content -LiteralPath (Join-Path $sky 'Game.exe') 'x'
   Set-Content -LiteralPath (Join-Path $house 'Game.exe') 'x'
   Set-Content -LiteralPath (Join-Path $house 'unins000.exe') 'x'
   [IO.File]::WriteAllText((Join-Path $house 'www\save\file1.rpgsave'), 'save-1')
@@ -36,10 +38,10 @@ Describe 'ライブラリの API' {
   It '集め直すと、番号のない作品・アーカイブも入り、目録が保存される' {
     $j = Invoke-JobWait $srv '/api/library/collect'
     $j.state | Should Be 'done'
-    $j.result.count | Should Be 3
+    $j.result.count | Should Be 4
     $r = Invoke-Api $srv 'GET' '/api/library'
     $r.scannedAt | Should Match '^\d{4}-'
-    @($r.items).Count | Should Be 3
+    @($r.items).Count | Should Be 4
     Test-Path -LiteralPath (Join-Path $data 'owned-library.json') | Should Be $true
   }
   It '版・大きさ・セーブ・あるかないか' {
@@ -86,15 +88,22 @@ Describe 'ライブラリの API' {
   It '表紙を取ると、作品名と画像が付き、見つからない作品は覚える' {
     $j = Invoke-JobWait $srv '/api/library/covers'
     $j.state | Should Be 'done'
-    $j.result.got | Should Be 1
+    $j.result.got | Should Be 2
     $j.result.missing | Should Be 1
     $h = Get-LibRow '[RJ01000060] 架空の館 v1.0'
     $h.title | Should Be '架空の館（DLsite）'
     $h.cover | Should Be '/covers/RJ01000060.jpg'
     (Get-LibRow '[RJ01000061] 包みの話').cover | Should BeNullOrEmpty
   }
+  It 'Steam の番号がフォルダ名にある作品も、お店から表紙を取る' {
+    $s = Get-LibRow 'Steam 1234560 架空の空'
+    $s.cover | Should Be '/covers/Steam_1234560.jpg'
+    $s.title | Should Be 'Steam 1234560 架空の空'
+    (Get-LibRow '番号のない庭').cover | Should BeNullOrEmpty
+  }
   It '表紙の画像は合言葉なしの GET で出し、ほかの名前は 404' {
     (Send-Http $srv 'GET' '/covers/RJ01000060.jpg' -NoToken -Origin '').Status | Should Be 200
+    (Send-Http $srv 'GET' '/covers/Steam_1234560.jpg' -NoToken -Origin '').Status | Should Be 200
     (Send-Http $srv 'GET' '/covers/RJ01000061.jpg' -NoToken -Origin '').Status | Should Be 404
     (Send-Http $srv 'GET' '/covers/index.json' -NoToken -Origin '').Status | Should Be 404
   }

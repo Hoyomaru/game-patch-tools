@@ -1,6 +1,6 @@
 ﻿# owned-library.ps1 — 所持チェックの「ライブラリ」（持っている作品の目録・印とメモ・起動する exe・表紙）。画面なし。
 # owned-core.ps1・owned-identify.ps1・owned-dedupe.ps1 のあとに読み込みます。
-# ネットに送るのは、表紙を取るときの RJ番号だけです（DLsite の作品情報。今の作品名の取得と同じ所）。
+# ネットに送るのは、表紙を取るときの作品の番号だけです（RJ番号は DLsite、Steam などの番号はそのお店。作品名の取得と同じ所）。
 
 # ---------- 1. 目録 ----------
 
@@ -270,29 +270,73 @@ function Get-CoverWebText([string]$Url) {
   return [Text.Encoding]::UTF8.GetString($ms.ToArray())
 }
 
-# ネットからバイト列を取る。戻り値 @{ Bytes; Type（Content-Type） }
-function Get-WebBytes([string]$Url) {
+# ネットからバイト列を取る。$Referer があれば付ける（Getchu は付けないと画像を断る）。戻り値 @{ Bytes; Type（Content-Type） }
+function Get-WebBytes([string]$Url, [string]$Referer = '') {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
   $ProgressPreference = 'SilentlyContinue'
-  $res = Invoke-WebRequest -Uri $Url -UseBasicParsing -UserAgent 'Mozilla/5.0' -TimeoutSec 30
+  $p = @{ Uri = $Url; UseBasicParsing = $true; UserAgent = 'Mozilla/5.0'; TimeoutSec = 30 }
+  if ($Referer) { $p.Headers = @{ Referer = $Referer } }
+  $res = Invoke-WebRequest @p
   $ms = New-Object IO.MemoryStream
   $res.RawContentStream.Position = 0; $res.RawContentStream.CopyTo($ms)
   return @{ Bytes = $ms.ToArray(); Type = [string]$res.Headers['Content-Type'] }
 }
 
-# 表紙のない作品（$Codes のうち index.json にないもの）について、DLsite の作品情報を 30 件ずつ取り、画像を $Dir に保存する。
+# 表紙を探す鍵。RJ番号があればそれ、なければ名前の頭の「Steam 番号」などお店の番号。どちらもなければ ''
+function Get-LibraryCoverKey($Item) {
+  if (-not $Item) { return '' }
+  if ($Item.Code) { return ([string]$Item.Code).ToUpperInvariant() }
+  $c = Get-WorkCode ([string]$Item.Name)
+  if (Test-StoreCode $c) { return $c }
+  return ''
+}
+
+# 表紙のファイル名（拡張子なし）。「Steam 1234560」→「Steam_1234560」
+function Get-CoverFileStem([string]$Key) { return ($Key -replace ' ', '_') }
+
+# 1 件の表紙を保存し、$Idx と $R（数）を直す。$W = @{ Title; Image; Referer }（$null は見つからない）
+function Save-OneCover([string]$Key, $W, [string]$Dir, $Idx, $R, [scriptblock]$FetchBytes, [int]$GapMs) {
+  $now = (Get-Date).ToString('s')
+  if (-not $W -or -not $W.Image) {
+    $Idx[$Key] = @{ title = $(if ($W) { [string]$W.Title } else { '' }); file = ''; missing = $true; at = $now }
+    $R.Missing++
+    return
+  }
+  try {
+    if ($GapMs) { Start-Sleep -Milliseconds ([Math]::Min($GapMs, 300)) }
+    $img = & $FetchBytes $W.Image ([string]$W.Referer)
+    $ext = switch -regex ([string]$img.Type) { '^image/jpe?g' { '.jpg'; break } '^image/png' { '.png'; break } '^image/webp' { '.webp'; break } default { '' } }
+    if (-not $ext) { throw "画像ではありません（$($img.Type)）" }
+    if (@($img.Bytes).Length -gt $script:CoverMaxBytes) { throw '画像が大きすぎます（2 MB まで）' }
+    $file = (Get-CoverFileStem $Key) + $ext
+    [IO.File]::WriteAllBytes((Join-Path $Dir $file), [byte[]]$img.Bytes)
+    $Idx[$Key] = @{ title = [string]$W.Title; file = $file; missing = $false; at = $now }
+    $R.Got++
+  } catch { $R.Failed++; $R.Error = $_.Exception.Message }
+}
+
+# 表紙のない作品（$Codes のうち index.json にないもの）の表紙を取り、画像を $Dir に保存する。
+#   RJ番号は DLsite の作品情報を 30 件ずつ、Steam などお店の番号は 1 件ずつ（Get-StoreCover）。ほかの形（自分で入れた作品名など）は飛ばす
 #   見つからない（作品情報にない・画像がない）ものは missing として覚え、次は飛ばす。
 #   つながらない・画像でない・2 MB を超えるものは覚えない（次に取り直す）。区切りごとに index.json を保存する（やめても取れた分は残る）
-# $FetchText（URL → 文字）・$FetchBytes（URL → @{ Bytes; Type }）はテストで差し替える。$Job があれば進み具合を書き、やめるを見る
+# $FetchText（URL → 文字）・$FetchBytes（URL, Referer → @{ Bytes; Type }）・$FetchStore（お店の番号 → @{ Title; Image; Referer }）は
+# テストで差し替える。$Job があれば進み具合を書き、やめるを見る
 # 戻り値: @{ Got; Missing; Failed; Error（最後の理由） }
-function Update-Covers([string[]]$Codes, [string]$Dir, [scriptblock]$FetchText = $null, [scriptblock]$FetchBytes = $null, [int]$GapMs = 800, $Job = $null) {
+function Update-Covers([string[]]$Codes, [string]$Dir, [scriptblock]$FetchText = $null, [scriptblock]$FetchBytes = $null, [int]$GapMs = 800, $Job = $null, [scriptblock]$FetchStore = $null) {
   if (-not $FetchText) { $FetchText = { param($u) Get-CoverWebText $u } }
-  if (-not $FetchBytes) { $FetchBytes = { param($u) Get-WebBytes $u } }
+  if (-not $FetchBytes) { $FetchBytes = { param($u, $ref) Get-WebBytes $u $ref } }
+  # 年齢確認の cookie を使い回す（& で呼ぶので、この関数の $storeSessions が見える）
+  $storeSessions = @{}
+  if (-not $FetchStore) { $FetchStore = { param($c) Get-StoreCover $c $storeSessions } }
   New-Item -ItemType Directory -Force $Dir | Out-Null
   $idx = Read-CoverIndex $Dir
-  $todo = @($Codes | Where-Object { $_ } | ForEach-Object { $_.ToUpperInvariant() } | Select-Object -Unique | Where-Object { -not $idx.ContainsKey($_) })
+  $keys = @($Codes | Where-Object { $_ } | ForEach-Object {
+      if ($_ -match '^(?:RJ|VJ|BJ|RE)\d+$') { $_.ToUpperInvariant() } elseif (Test-StoreCode $_) { $_ }
+    } | Select-Object -Unique | Where-Object { -not $idx.ContainsKey($_) })
+  $todo = @($keys | Where-Object { $_ -match '^(?:RJ|VJ|BJ|RE)\d+$' })
+  $stores = @($keys | Where-Object { Test-StoreCode $_ })
   $r = @{ Got = 0; Missing = 0; Failed = 0; Error = '' }
-  if ($Job) { $Job.Total = $todo.Count; $Job.Done = 0 }
+  if ($Job) { $Job.Total = $keys.Count; $Job.Done = 0 }
   for ($i = 0; $i -lt $todo.Count; $i += 30) {
     if ($Job -and $Job.CancelRequested) { break }
     $chunk = @($todo[$i..([Math]::Min($i + 29, $todo.Count - 1))])
@@ -305,28 +349,31 @@ function Update-Covers([string[]]$Codes, [string]$Dir, [scriptblock]$FetchText =
     }
     foreach ($c in $chunk) {
       if ($Job -and $Job.CancelRequested) { break }
-      $now = (Get-Date).ToString('s')
       $w = $info[$c]
-      if (-not $w -or -not $w.Image) {
-        $idx[$c] = @{ title = $(if ($w) { $w.Title } else { '' }); file = ''; missing = $true; at = $now }
-        $r.Missing++
-      } else {
-        try {
-          if ($GapMs) { Start-Sleep -Milliseconds ([Math]::Min($GapMs, 300)) }
-          $img = & $FetchBytes $w.Image
-          $ext = switch -regex ([string]$img.Type) { '^image/jpe?g' { '.jpg'; break } '^image/png' { '.png'; break } '^image/webp' { '.webp'; break } default { '' } }
-          if (-not $ext) { throw "画像ではありません（$($img.Type)）" }
-          if (@($img.Bytes).Length -gt $script:CoverMaxBytes) { throw '画像が大きすぎます（2 MB まで）' }
-          [IO.File]::WriteAllBytes((Join-Path $Dir "$c$ext"), [byte[]]$img.Bytes)
-          $idx[$c] = @{ title = $w.Title; file = "$c$ext"; missing = $false; at = $now }
-          $r.Got++
-        } catch { $r.Failed++; $r.Error = $_.Exception.Message }
-      }
+      $one = if ($w) { @{ Title = $w.Title; Image = $w.Image; Referer = '' } } else { $null }
+      Save-OneCover $c $one $Dir $idx $r $FetchBytes $GapMs
       if ($Job) { $Job.Done++ }
     }
     Save-CoverIndex $Dir $idx
   }
-  if ($todo.Count) { Save-CoverIndex $Dir $idx }
+  # お店は 1 件ずつ。間を空け、1 件ごとに index.json を保存する
+  $first = -not $todo.Count
+  foreach ($c in $stores) {
+    if ($Job -and $Job.CancelRequested) { break }
+    if (-not $first -and $GapMs) { Start-Sleep -Milliseconds $GapMs }
+    $first = $false
+    $w = $null
+    try { $w = & $FetchStore $c }
+    catch {
+      $r.Failed++; $r.Error = $_.Exception.Message
+      if ($Job) { $Job.Done++ }
+      continue
+    }
+    Save-OneCover $c $w $Dir $idx $r $FetchBytes $GapMs
+    if ($Job) { $Job.Done++ }
+    Save-CoverIndex $Dir $idx
+  }
+  if ($keys.Count) { Save-CoverIndex $Dir $idx }
   return $r
 }
 
@@ -519,7 +566,8 @@ function Get-LibraryDtos($Items, $ASInfo, $Notes, $Covers, $Sessions = $null) {
     $playSeconds = $(if ($n) { [long]$n.playSeconds } else { [long]0 }) + $(if ($ses) { [long][Math]::Floor($ses.Pending) } else { [long]0 })
     $playCount = $(if ($n) { [int]$n.playCount } else { 0 }) + $(if ($ses -and -not $ses.Counted) { 1 } else { 0 })
     $lastPlayed = if ($ses) { $ses.LastSeen.ToString('s') } elseif ($n -and $n.lastPlayed) { [string]$n.lastPlayed } else { $null }
-    $c = if ($it.Code -and $Covers -and $Covers.ContainsKey($it.Code)) { $Covers[$it.Code] } else { $null }
+    $ck = Get-LibraryCoverKey $it
+    $c = if ($ck -and $Covers -and $Covers.ContainsKey($ck)) { $Covers[$ck] } else { $null }
     $a = if ($it.Code -and $ASInfo) { $ASInfo[$it.Code] } else { $null }
     [ordered]@{
       key = $key; path = $it.Path; name = $it.Name

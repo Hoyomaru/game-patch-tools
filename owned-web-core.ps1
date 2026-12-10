@@ -39,10 +39,11 @@ function Resolve-WebFile([string]$WebRoot, [string]$UrlPath) {
   return $full
 }
 
-# URL のパス /covers/<RJ番号>.(jpg|png|webp) を表紙の置き場（$CoverDir）の中のファイルにする。形が違う・ないものは $null
+# URL のパス /covers/<番号>.(jpg|png|webp) を表紙の置き場（$CoverDir）の中のファイルにする。形が違う・ないものは $null
+# 番号は RJ番号か、お店の番号（Steam_1234560・FANZA_d_123456・BOOTH_1234567・Getchu_123456・DiGiket_ITM0123456）
 # （名前の形を決めてあるので、.. や index.json は通らない）
 function Resolve-CoverFile([string]$CoverDir, [string]$UrlPath) {
-  $m = [regex]::Match([string]$UrlPath, '^/covers/((?:RJ|VJ|BJ|RE)\d{6,8}\.(?:jpg|png|webp))$', 'IgnoreCase')
+  $m = [regex]::Match([string]$UrlPath, '^/covers/((?:(?:RJ|VJ|BJ|RE)\d{6,8}|Steam_\d+|FANZA_[a-z0-9_]+|BOOTH_\d+|Getchu_\d+|DiGiket_ITM\d+)\.(?:jpg|png|webp))$', 'IgnoreCase')
   if (-not $m.Success -or -not $CoverDir) { return $null }
   $full = Join-Path $CoverDir $m.Groups[1].Value
   if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { return $null }
