@@ -648,3 +648,27 @@ function Remove-LibraryPaths($Catalog, $Notes, $Removed) {
   }
   return $changed
 }
+
+# 所持チェックの外（エクスプローラーなど）で消した・動かした作品を目録から外す。
+# 作品のあるゲームフォルダ（$GameDirs のどれか）は開けるのに、その作品だけ見つからないものを外す。
+# ゲームフォルダごと見つからない（USB メモリを抜いた・NAS が止まっているなど）ときや、ゲームフォルダの外のものは外さない。
+# 印・メモ・遊んだ時間（owned-library-notes.json）はそのまま（同じ作品を入れ直したときに付いてくるように）。戻り値: 外した数
+function Remove-LibraryGone($Catalog, [string[]]$GameDirs) {
+  if (-not $Catalog) { return 0 }
+  $bases = @(foreach ($d in @($GameDirs)) {
+      if (-not $d) { continue }
+      try { $b = [IO.Path]::GetFullPath($d).TrimEnd('\') } catch { continue }
+      if (Test-Path -LiteralPath $b -PathType Container) { $b + '\' }
+    })
+  if (-not $bases.Count) { return 0 }
+  $n = 0
+  $rest = @(foreach ($it in @($Catalog.Items)) {
+      if (-not $it) { continue }
+      $p = [string]$it.Path
+      $under = @($bases | Where-Object { $p.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count
+      if ($under -and -not (Test-Path -LiteralPath $p)) { $n++; continue }
+      $it
+    })
+  if ($n) { $Catalog.Items = [object[]]$rest }
+  return $n
+}

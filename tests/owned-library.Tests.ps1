@@ -648,3 +648,30 @@ Describe '名前を変えた・消したあと（目録と記録を直す）' {
     }
   }
 }
+
+Describe 'Remove-LibraryGone（所持チェックの外で消した作品）' {
+  $g = Join-Path $TestDrive 'gone-games'
+  New-TextFile (Join-Path $g '[RJ01000001] 残っている作品\Game.exe')
+  New-TextFile (Join-Path $g '[RJ01000002] 包み.zip')
+  $offline = Join-Path $TestDrive 'unplugged'
+  function Row([string]$path) { [pscustomobject]@{ Path = $path; Name = [IO.Path]::GetFileName($path); Code = ''; Version = ''; IsArchive = $false; Size = [long]1; Modified = [datetime]'2026-11-01'; Saves = $null } }
+
+  It 'ゲームフォルダは開けるのに見つからない作品だけ外し、外した数を返す' {
+    $cat = [pscustomobject]@{ ScannedAt = '2026-12-07T10:00:00'; MissingDirs = @(); Items = @(
+        (Row (Join-Path $g '[RJ01000001] 残っている作品')), (Row (Join-Path $g '[RJ01000002] 包み.zip')),
+        (Row (Join-Path $g '消した作品')), (Row (Join-Path $g 'サークル\二重\二重')) ) }
+    Remove-LibraryGone $cat @($g) | Should Be 2
+    @($cat.Items).Count | Should Be 2
+    @($cat.Items | Where-Object { $_.Path -like '*消した作品' }).Count | Should Be 0
+  }
+  It 'ゲームフォルダごと見つからないとき・ゲームフォルダの外のものは外さない' {
+    $cat = [pscustomobject]@{ ScannedAt = $null; MissingDirs = @(); Items = @((Row (Join-Path $offline '抜いたUSBの作品')), (Row (Join-Path $TestDrive 'よそ\作品'))) }
+    Remove-LibraryGone $cat @($g, $offline) | Should Be 0
+    @($cat.Items).Count | Should Be 2
+  }
+  It 'ゲームフォルダが 1 つも開けないときは何もしない' {
+    $cat = [pscustomobject]@{ ScannedAt = $null; MissingDirs = @(); Items = @((Row (Join-Path $offline 'x'))) }
+    Remove-LibraryGone $cat @($offline) | Should Be 0
+    @($cat.Items).Count | Should Be 1
+  }
+}
