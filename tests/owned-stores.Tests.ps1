@@ -19,6 +19,35 @@ Describe 'ConvertTo-StoreCode' {
   It 'どれでもなければ空' { ConvertTo-StoreCode 'https://example.com/app/123' | Should Be '' }
   It '見直し：入っている「FANZA 番号」をそのまま OK しても読める' { ConvertTo-StoreCode 'FANZA d_123456' | Should Be 'FANZA d_123456'; ConvertTo-StoreCode 'fanza Kakuu_0001' | Should Be 'FANZA kakuu_0001' }
   It '見直し：Steam の年齢確認の URL も読む' { ConvertTo-StoreCode 'https://store.steampowered.com/agecheck/app/1234560/' | Should Be 'Steam 1234560' }
+  It 'BOOTH の URL（言語付き・ショップのページ）' {
+    ConvertTo-StoreCode 'https://booth.pm/ja/items/1234567' | Should Be 'BOOTH 1234567'
+    ConvertTo-StoreCode 'https://kakuu.booth.pm/items/1234567?x=1' | Should Be 'BOOTH 1234567'
+    ConvertTo-StoreCode 'booth 1234567' | Should Be 'BOOTH 1234567'
+  }
+  It 'Getchu の URL（soft.phtml と item）' {
+    ConvertTo-StoreCode 'https://www.getchu.com/soft.phtml?id=123456' | Should Be 'Getchu 123456'
+    ConvertTo-StoreCode 'https://www.getchu.com/soft.phtml?gc=gc&id=123456' | Should Be 'Getchu 123456'
+    ConvertTo-StoreCode 'https://www.getchu.com/item/123456/' | Should Be 'Getchu 123456'
+    ConvertTo-StoreCode 'Getchu 123456' | Should Be 'Getchu 123456'
+  }
+  It 'DiGiket の URL と ITM の番号（大文字にそろえる）' {
+    ConvertTo-StoreCode 'https://www.digiket.com/work/show/_data/ID=ITM0123456/' | Should Be 'DiGiket ITM0123456'
+    ConvertTo-StoreCode 'itm0123456' | Should Be 'DiGiket ITM0123456'
+    ConvertTo-StoreCode 'DiGiket ITM0123456' | Should Be 'DiGiket ITM0123456'
+  }
+  It 'お店の名前だけ・番号の形が違うものは読まない' {
+    ConvertTo-StoreCode 'https://booth.pm/ja/browse/game' | Should Be ''
+    ConvertTo-StoreCode 'booth かくう' | Should Be ''
+  }
+}
+
+Describe 'Test-StoreCode' {
+  It 'お店から作品名を取る Code' {
+    foreach ($c in @('Steam 1', 'FANZA d_1', 'BOOTH 1', 'Getchu 1', 'DiGiket ITM0000001')) { Test-StoreCode $c | Should Be $true }
+  }
+  It 'RJ番号・自分で入れたもの・空は違う' {
+    foreach ($c in @('RJ01234567', (New-ManualCode 'BOOTH' 'かくう'), '')) { Test-StoreCode $c | Should Be $false }
+  }
 }
 
 Describe '自分で入れた名前の Code' {
@@ -41,6 +70,9 @@ Describe 'Get-StorePageUrl' {
   It 'Steam' { Get-StorePageUrl 'Steam 1234560' | Should Be 'https://store.steampowered.com/app/1234560/' }
   It 'FANZA 同人' { Get-StorePageUrl 'FANZA d_123456' | Should Be 'https://www.dmm.co.jp/dc/doujin/-/detail/=/cid=d_123456/' }
   It 'FANZA GAMES' { Get-StorePageUrl 'FANZA kakuu_0001' | Should Be 'https://dlsoft.dmm.co.jp/detail/kakuu_0001/' }
+  It 'BOOTH' { Get-StorePageUrl 'BOOTH 1234567' | Should Be 'https://booth.pm/ja/items/1234567' }
+  It 'Getchu' { Get-StorePageUrl 'Getchu 123456' | Should Be 'https://www.getchu.com/soft.phtml?id=123456' }
+  It 'DiGiket' { Get-StorePageUrl 'DiGiket ITM0123456' | Should Be 'https://www.digiket.com/work/show/_data/ID=ITM0123456/' }
   It '自分で入れたものは空' { Get-StorePageUrl (New-ManualCode 'BOOTH' 'かくう') | Should Be '' }
 }
 
@@ -58,6 +90,21 @@ Describe '作品名の読み取り（保存した見本で）' {
   It '見直し：作品名らしい h1 も og:title もなければ空' { ConvertFrom-FanzaPage '<h1>年齢認証</h1>' | Should Be '' }
   It 'FANZA の見出しがなければ og:title' { ConvertFrom-FanzaPage '<meta property="og:title" content="架空 &amp; 作品">' | Should Be '架空 & 作品' }
   It 'FANZA の og:title がなければ空（年齢確認のページなど）' { ConvertFrom-FanzaPage '<html><head><title>年齢認証</title></head></html>' | Should Be '' }
+
+  $booth = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fixtures\booth-item-sample.json'), [Text.Encoding]::UTF8)
+  $getchu = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fixtures\getchu-page-sample.html'), [Text.Encoding]::UTF8)
+  $digiket = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fixtures\digiket-page-sample.html'), [Text.Encoding]::UTF8)
+  It 'BOOTH の name（前後の空白を取る）' { ConvertFrom-BoothItemJson $booth | Should Be '架空のゲーム -完全版-' }
+  It 'BOOTH の返事が壊れている・name がなければ空' {
+    ConvertFrom-BoothItemJson 'not json' | Should Be ''
+    ConvertFrom-BoothItemJson '{"id":1}' | Should Be ''
+  }
+  It 'Getchu は見出し（soft-title）を使う（中のタグと &amp; を戻し、関連商品のリンクは外す）' { ConvertFrom-GetchuPage $getchu | Should Be '架空のゲーム & 体験 〜副題〜' }
+  It 'Getchu の見出しがなければ og:title からブランドを外す' { ConvertFrom-GetchuPage '<meta property="og:title" content="架空の作品  | 架空ブランド">' | Should Be '架空の作品' }
+  It 'Getchu のどちらもなければ空（年齢確認のページなど）' { ConvertFrom-GetchuPage '<html><title>年齢認証</title></html>' | Should Be '' }
+  It 'DiGiket は見出し（works-page-title）を使う' { ConvertFrom-DiGiketPage $digiket | Should Be '架空の作品(2)' }
+  It 'DiGiket の見出しがなければ og:title からサークルとお店の名前を外す' { ConvertFrom-DiGiketPage '<meta property="og:title" content="架空の作品 [架空サークル] | DiGiket" />' | Should Be '架空の作品' }
+  It 'DiGiket の作品ページでなければ空' { ConvertFrom-DiGiketPage '<meta property="og:title" content="DiGiket">' | Should Be '' }
 }
 
 Describe 'Get-StoreTitles' {

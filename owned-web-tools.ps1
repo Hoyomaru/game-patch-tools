@@ -204,14 +204,14 @@ Register-Route 'POST' '/api/rename/{id}/code' {
   Assert-Gen ([string]$Req.Body.gen) $script:Rename.Gen
   $t = Get-RenameTarget $Req.Params.id
   $clue = $t.Clue
-  if (-not (Set-TargetCode $t ([string]$Req.Body.text))) { throw 'RJ番号（RJ01234567 など）か、DLsite・Steam・FANZA の作品ページの URL を入れてください。ほかのお店の作品は、作品名を入れてください。' }
-  $t.Clue = $(if ($clue -eq 'inside') { 'inside' } elseif ($t.Code -match '^(Steam|FANZA) ') { 'store' } else { 'search' })
+  if (-not (Set-TargetCode $t ([string]$Req.Body.text))) { throw 'RJ番号（RJ01234567 など）か、DLsite・Steam・FANZA・BOOTH・Getchu・DiGiket の作品ページの URL を入れてください。ほかのお店の作品は、作品名を入れてください。' }
+  $t.Clue = $(if ($clue -eq 'inside') { 'inside' } elseif (Test-StoreCode $t.Code) { 'store' } else { 'search' })
   if (-not $script:Rename.Titles.ContainsKey($t.Code)) {
     $got = Get-TitlesFor @($t.Code) (Read-FakeDLsite)
     foreach ($k in $got.Keys) { $script:Rename.Titles[$k] = $got[$k] }
   }
   Update-TargetStates $script:Rename.Targets $script:Rename.Titles
-  $needTitle = $t.Code -match '^(Steam|FANZA) ' -and -not $script:Rename.Titles[$t.Code]
+  $needTitle = (Test-StoreCode $t.Code) -and -not $script:Rename.Titles[$t.Code]
   @{ needTitle = $needTitle; store = $(if ($needTitle) { [string]$t.Code } else { '' }); list = (Get-RenameDto) }
 }
 

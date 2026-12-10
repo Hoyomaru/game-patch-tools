@@ -25,12 +25,24 @@ Describe 'Get-WorkCode' {
   It 'RJ番号' { Get-WorkCode 'RJ01234567 かくう v1.02' | Should Be 'RJ01234567' }
   It 'Steam' { Get-WorkCode 'Steam 1234560 かくう' | Should Be 'Steam 1234560' }
   It 'FANZA は番号を小文字に' { Get-WorkCode 'FANZA D_123456 かくう' | Should Be 'FANZA d_123456' }
+  It 'BOOTH・Getchu・DiGiket（DiGiket は大文字に）' {
+    Get-WorkCode 'BOOTH 1234567 かくう' | Should Be 'BOOTH 1234567'
+    Get-WorkCode 'Getchu 123456 かくう' | Should Be 'Getchu 123456'
+    Get-WorkCode 'DiGiket itm0123456 かくう' | Should Be 'DiGiket ITM0123456'
+  }
+  It '自分で入れたお店の名前（BOOTH 作品名）は番号にしない' { Get-WorkCode 'BOOTH かくう' | Should Be '' }
   It 'なければ空' { Get-WorkCode 'かくう' | Should Be '' }
 }
 
 Describe 'Get-WorkNameKey' {
   It '頭の番号を外して比べる' { Get-WorkNameKey 'RJ01234567 かくうのげーむ v1.02' | Should Be (Get-WorkNameKey 'かくうのげーむ') }
   It 'Steam の番号も外す' { Get-WorkNameKey 'Steam 1234560 かくうのげーむ' | Should Be (Get-WorkNameKey 'かくうのげーむ') }
+  It 'BOOTH・Getchu・DiGiket の番号も外す' {
+    $k = Get-WorkNameKey 'かくうのげーむ'
+    Get-WorkNameKey 'BOOTH 1234567 かくうのげーむ' | Should Be $k
+    Get-WorkNameKey 'Getchu 123456 かくうのげーむ' | Should Be $k
+    Get-WorkNameKey 'DiGiket ITM0123456 かくうのげーむ' | Should Be $k
+  }
   It '短い名前は空' { Get-WorkNameKey 'game' | Should Be '' }
 }
 

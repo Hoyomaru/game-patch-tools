@@ -50,7 +50,7 @@ export function mountRename(root, ctx) {
       }
       if (needTitles && ctx.alive) {
         const go = await ask(`正式な作品名を取るため、番号 ${needTitles} 件を送ります`, [
-          '新しい名前に使う正式な作品名を、DLsite（Steam・FANZA の作品はそのお店）から取ります。送るのは番号だけです。',
+          '新しい名前に使う正式な作品名を、DLsite（Steam・FANZA・BOOTH・Getchu・DiGiket の作品はそのお店）から取ります。送るのは番号だけです。',
         ], [['送る', true, true], ['送らない', false]]);
         if (go) {
           const t = await runJob('/api/rename/titles', {}, { title: '作品名を取っています…' });
@@ -94,7 +94,7 @@ export function mountRename(root, ctx) {
     const e = s.edit;
     const close = () => { s.edit = null; render(); };
     if (e.mode === 'code') {
-      const input = el('input', { class: 'input', type: 'text', value: r.code && !r.code.startsWith('Manual:') ? r.code : '', placeholder: 'RJ01234567 か、DLsite・Steam・FANZA の作品ページの URL', 'aria-label': '番号か URL', style: 'flex:1;min-width:260px' });
+      const input = el('input', { class: 'input', type: 'text', value: r.code && !r.code.startsWith('Manual:') ? r.code : '', placeholder: 'RJ01234567 か、DLsite・Steam・FANZA・BOOTH・Getchu・DiGiket の作品ページの URL', 'aria-label': '番号か URL', style: 'flex:1;min-width:260px' });
       const ok = () => {
         if (input.value.trim()) return setCode(r, input.value);
         s.edit = { id: r.id, mode: 'manual', store: '', note: '' };
@@ -103,7 +103,7 @@ export function mountRename(root, ctx) {
       input.addEventListener('keydown', ev => { if (ev.key === 'Enter') ok(); if (ev.key === 'Escape') close(); });
       queueMicrotask(() => input.focus());
       return el('div', { class: 'editor' },
-        el('div', { class: 'label' }, `「${r.oldName}」の RJ番号か、作品ページの URL（DLsite・Steam・FANZA）`),
+        el('div', { class: 'label' }, `「${r.oldName}」の RJ番号か、作品ページの URL（DLsite・Steam・FANZA・BOOTH・Getchu・DiGiket）`),
         el('div', { class: 'buttons', style: 'margin-top:0' }, input,
           el('button', { type: 'button', class: 'btn primary small', onclick: ok }, '決める'),
           el('button', { type: 'button', class: 'btn small', onclick: () => { s.edit = { id: r.id, mode: 'manual', store: '', note: '' }; render(); } }, 'ほかのお店（作品名を入れる）'),
