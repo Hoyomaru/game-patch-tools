@@ -200,6 +200,9 @@ select.input { padding-right: 28px; }
 .table.rename td, .table.dedupe td { font-size: 13px; }
 .table.rename .path, .table.dedupe .path { word-break: break-all; }
 .table.rename select.input { max-width: 260px; font-size: 13px; padding: 4px 8px; }
+.rename-words .path-list { margin-bottom: 4px; }
+.rename-words li > span:first-child { min-width: 0; word-break: break-all; }
+.rename-words li > .buttons { flex: none; gap: 6px; }
 .table.dedupe tr.marked > td { background: var(--error-soft); }
 .table.dedupe td.saves { white-space: nowrap; }
 .table.dedupe td.save-warn { color: var(--warn); font-weight: 600; }

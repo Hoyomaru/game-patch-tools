@@ -1,8 +1,8 @@
 // 「フォルダ名」の画面：手元のフォルダ・ファイルの名前を「RJ番号 正式な作品名 v版」にそろえる。変えた記録から戻す
 import { el, runJob, isJobBusy } from '../app.js';
-import { whenText, limitRows } from '../lib/format.js';
+import { whenText, limitRows, searchUrls } from '../lib/format.js';
 import { makeAsk } from '../ui/bookmark-ops.js';
-import { openFolder, reportError, tableWrap, moreRows, keepFocus, failedState, ROW_LIMIT } from '../ui/common.js';
+import { openFolder, reportError, tableWrap, moreRows, keepFocus, failedState, extLink, ROW_LIMIT } from '../ui/common.js';
 
 const ORDER = { ok: 0, nocode: 1 };
 const collator = new Intl.Collator('ja');
@@ -90,6 +90,28 @@ export function mountRename(root, ctx) {
     } catch (e) { reportError(ctx, e); }
   });
 
+  // 自分で調べるための手がかり（フォルダ名・ゲームの中の作品名・exe の名前）。コピーと、ブラウザで検索
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); ctx.toast(`「${text}」をコピーしました。`, 'info'); }
+    catch { ctx.toast('コピーできませんでした。', 'warn'); }
+  }
+
+  function wordsBox(r) {
+    const words = r.words || [];
+    if (!words.length) return null;
+    return el('div', { class: 'rename-words' },
+      el('div', { class: 'label' }, '調べるための手がかり（検索で作品ページを見つけたら、その URL を下に貼ってください）'),
+      el('ul', { class: 'path-list' }, ...words.map(w => {
+        const u = searchUrls(w.term);
+        return el('li', {},
+          el('span', {}, el('span', { class: 'faint' }, `${w.kind}　`), w.text),
+          el('span', { class: 'buttons', style: 'margin-top:0' },
+            el('button', { type: 'button', class: 'btn small', 'aria-label': `${w.kind}「${w.text}」をコピー`, onclick: () => copyText(w.text) }, 'コピー'),
+            u ? extLink(u.dlsite, 'DLsite で検索') : null,
+            u ? extLink(u.google, 'Google で検索') : null));
+      })));
+  }
+
   function editorRow(r) {
     const e = s.edit;
     const close = () => { s.edit = null; render(); };
@@ -103,6 +125,7 @@ export function mountRename(root, ctx) {
       input.addEventListener('keydown', ev => { if (ev.key === 'Enter') ok(); if (ev.key === 'Escape') close(); });
       queueMicrotask(() => input.focus());
       return el('div', { class: 'editor' },
+        wordsBox(r),
         el('div', { class: 'label' }, `「${r.oldName}」の RJ番号か、作品ページの URL（DLsite・Steam・FANZA・BOOTH・Getchu・DiGiket）`),
         el('div', { class: 'buttons', style: 'margin-top:0' }, input,
           el('button', { type: 'button', class: 'btn primary small', onclick: ok }, '決める'),

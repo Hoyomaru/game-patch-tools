@@ -227,6 +227,10 @@ Describe 'Get-UnknownTargets / Set-SearchResults' {
   It '中の番号が1つなら pending・inside・Auto' { $r = & $row 'naka'; $r.Code | Should Be 'RJ00000501'; $r.Clue | Should Be 'inside'; $r.Auto | Should Be $true; $r.State | Should Be 'pending' }
   It '中の作品名があれば検索語にする' { $r = & $row 'mv'; $r.Term | Should Be '架空のRPG'; $r.FromInnerTitle | Should Be $true; $r.State | Should Be 'nocode' }
   It 'なければフォルダ名を検索語にする' { $r = & $row 'tekitou'; $r.Term | Should Be 'tekitou'; $r.FromInnerTitle | Should Be $false }
+  It '手がかりの言葉：フォルダ名・ゲームの中の作品名の順（Game.exe は除く。owned-library.ps1 を読まないと exe は空）' {
+    @((& $row 'mv').Words | ForEach-Object { "$($_.Kind)=$($_.Text)=$($_.Term)" }) -join '|' | Should Be 'フォルダ名=mv=mv|ゲームの中の作品名=架空のRPG=架空のRPG'
+    @((& $row 'naka').Words | ForEach-Object Kind) -join '|' | Should Be 'フォルダ名'
+  }
   It '中の番号が2つなら候補に並べて nocode' { $r = & $row 'futatsu'; $r.State | Should Be 'nocode'; @($r.Choices | ForEach-Object Code) -join ',' | Should Be 'RJ00000502,RJ00000503' }
 
   $cache = @{
@@ -409,4 +413,26 @@ Describe '大文字・小文字だけ違う名前と、入れ子の名前を戻�
     Test-Path -LiteralPath (Join-Path $g 'RJ00000061 そと\なか') | Should Be $true
     @($u.Skipped).Count | Should Be 1
   }
+}
+
+Describe 'New-RenameWords / Get-ExeWords（自分で調べるときの手がかり）' {
+  It '検索する言葉は版や括弧を除いたもの。アーカイブは拡張子も除く。同じ言葉は 1 つ' {
+    $t = [pscustomobject]@{ OldName = '[サークル] 架空のRPG v1.02.zip'; IsArchive = $true; InnerTitle = '架空のRPG'; Exes = @('Kakuu_RPG') }
+    $w = New-RenameWords $t
+    @($w | ForEach-Object { "$($_.Kind)=$($_.Term)" }) -join '|' | Should Be 'フォルダ名=架空のRPG|exe=Kakuu RPG'
+    $w[0].Text | Should Be '[サークル] 架空のRPG v1.02.zip'
+  }
+  It '1 つだけでも並び（配列）で返す' {
+    $w = New-RenameWords ([pscustomobject]@{ OldName = 'abc'; IsArchive = $false; InnerTitle = ''; Exes = @() })
+    , $w | Should BeOfType [object[]]
+    $w.Count | Should Be 1
+  }
+
+  # Get-GameExes（owned-library.ps1）は Get-GameRoot（owned-dedupe.ps1）を使う
+  . (Join-Path $root 'owned-dedupe.ps1')
+  . (Join-Path $root 'owned-library.ps1')
+  $g = Join-Path $TestDrive 'exes'
+  foreach ($n in 'Game.exe', 'nw.exe', 'unins000.exe', 'Kakuu.exe', 'Kakuu_Config.exe') { New-TestFile2 (Join-Path $g "a\$n") }
+  It 'ありふれた名前（Game・nw）とアンインストーラーを除き、拡張子なしで返す' { @(Get-ExeWords (Join-Path $g 'a')) -join '|' | Should Be 'Kakuu|Kakuu_Config' }
+  It 'ないフォルダは空' { @(Get-ExeWords (Join-Path $g 'nothing')).Count | Should Be 0 }
 }
