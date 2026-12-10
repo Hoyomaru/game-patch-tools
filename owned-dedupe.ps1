@@ -15,18 +15,21 @@ $script:NameKeyMinLenAscii = 6
 
 # ---------- 1. 名前から番号と比べる名前を読む ----------
 
-# RJ番号（大文字）、名前の頭の「Steam 数字」「FANZA 番号」。なければ ''
+# RJ番号（大文字）、名前の頭の「Steam 数字」「FANZA 番号」「BOOTH 数字」「Getchu 数字」「DiGiket ITM番号」。なければ ''
 function Get-WorkCode([string]$Name) {
   if ($Name -match $script:CodeRe) { return $Matches[1].ToUpperInvariant() }
   if ($Name -match '^(?i)\s*steam\s+(\d+)(?=\s|$)') { return "Steam $($Matches[1])" }
   if ($Name -match '^(?i)\s*fanza\s+([a-z0-9_]+)(?=\s|$)') { return "FANZA $($Matches[1].ToLowerInvariant())" }
+  if ($Name -match '^(?i)\s*booth\s+(\d+)(?=\s|$)') { return "BOOTH $($Matches[1])" }
+  if ($Name -match '^(?i)\s*getchu\s+(\d+)(?=\s|$)') { return "Getchu $($Matches[1])" }
+  if ($Name -match '^(?i)\s*digiket\s+(itm\d+)(?=\s|$)') { return "DiGiket $($Matches[1].ToUpperInvariant())" }
   return ''
 }
 
-# 名前で比べるための形。頭の番号（RJ番号・Steam・FANZA）を外してから Normalize-Title。短すぎるものは ''
+# 名前で比べるための形。頭の番号（RJ番号・Steam・FANZA・BOOTH・Getchu・DiGiket）を外してから Normalize-Title。短すぎるものは ''
 function Get-WorkNameKey([string]$Name) {
   $s = $Name -replace $script:CodeRe, ' '
-  $s = $s -replace '^(?i)\s*(?:steam\s+\d+|fanza\s+[a-z0-9_]+)(?=\s|$)', ' '
+  $s = $s -replace '^(?i)\s*(?:steam\s+\d+|fanza\s+[a-z0-9_]+|booth\s+\d+|getchu\s+\d+|digiket\s+itm\d+)(?=\s|$)', ' '
   $k = Normalize-Title $s
   $min = if ($k -match '^[\x00-\x7F]*$') { $script:NameKeyMinLenAscii } else { $script:NameKeyMinLen }
   if ($k.Length -lt $min) { return '' }

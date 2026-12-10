@@ -160,7 +160,7 @@ function Set-TargetCode($Target, [string]$Text) {
   $code = ConvertTo-StoreCode $Text
   if (-not $code) { return $false }
   $Target.Code = $code
-  $Target.Clue = $(if ($code -match '^(Steam|FANZA) ') { 'store' } else { 'manual' })
+  $Target.Clue = $(if (Test-StoreCode $code) { 'store' } else { 'manual' })
   $Target.State = 'pending'; $Target.NewName = ''; $Target.NewPath = ''
   return $true
 }
