@@ -9,7 +9,7 @@ bookmark-backups/
 rename-logs/
 # 重なった作品を消す前に退避したセーブ
 save-backups/
-# ライブラリの目録・印とメモ（パスが入る）と、DLsite から取った表紙
+# ライブラリの目録・印とメモ（パスが入る）と、DLsite などのお店から取った表紙
 owned-library.json
 owned-library-notes.json
 covers/

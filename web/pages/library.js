@@ -59,9 +59,9 @@ export function mountLibrary(root, ctx) {
   const getCovers = ctx.guard(async () => {
     if (busy()) return;
     try {
-      const r = await runJob('/api/library/covers', {}, { title: 'DLsite から表紙を取っています…' });
+      const r = await runJob('/api/library/covers', {}, { title: 'お店から表紙を取っています…' });
       const parts = [`表紙を ${r.got} 件取りました。`];
-      if (r.missing) parts.push(`DLsite に表紙のない作品 ${r.missing} 件は、次から飛ばします。`);
+      if (r.missing) parts.push(`お店に表紙のない作品 ${r.missing} 件は、次から飛ばします。`);
       if (r.failed) parts.push(`${r.failed} 件は取れませんでした（${r.error}）。もう一度押すと取り直します。`);
       ctx.toast(parts.join('\n'), r.failed ? 'warn' : 'ok');
       await load();

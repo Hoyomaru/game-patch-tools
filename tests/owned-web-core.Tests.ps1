@@ -77,6 +77,13 @@ Describe 'Resolve-CoverFile（表紙の画像）' {
   Set-Content (Join-Path $TestDrive 'RJ01000002.jpg') 'x'
   It 'RJ番号.jpg はそのファイル' { Resolve-CoverFile $covers '/covers/RJ01000001.jpg' | Should Be (Join-Path $covers 'RJ01000001.jpg') }
   It 'ないものは $null' { Resolve-CoverFile $covers '/covers/RJ01000009.jpg' | Should Be $null }
+  It 'お店の番号の名前（Steam_1234560.jpg など）も出す' {
+    Set-Content (Join-Path $covers 'Steam_1234560.jpg') 'x'
+    Set-Content (Join-Path $covers 'FANZA_d_000001.png') 'x'
+    Resolve-CoverFile $covers '/covers/Steam_1234560.jpg' | Should Be (Join-Path $covers 'Steam_1234560.jpg')
+    Resolve-CoverFile $covers '/covers/FANZA_d_000001.png' | Should Be (Join-Path $covers 'FANZA_d_000001.png')
+    Resolve-CoverFile $covers '/covers/Steam_x.jpg' | Should Be $null
+  }
   It '番号の形でない名前は $null（index.json も出さない）' { Resolve-CoverFile $covers '/covers/index.json' | Should Be $null }
   It '外に出られない' {
     Resolve-CoverFile $covers '/covers/../RJ01000002.jpg' | Should Be $null

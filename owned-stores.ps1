@@ -159,9 +159,37 @@ function New-AgeCheckSession([string]$Name, [string]$Value, [string]$Domain) {
   return $s
 }
 
+# お店の作品情報を取る（送るのは番号だけ）。Steam は appdetails、BOOTH は商品の JSON、ほかは作品ページ。取れなければ $null
+#   Getchu は EUC-JP、DiGiket は Shift_JIS のページ。$Sessions（@{}）に年齢確認の cookie を入れて使い回す
+function Get-StoreSource([string]$Code, [hashtable]$Sessions) {
+  if ($null -eq $Sessions) { $Sessions = @{} }
+  if ($Code -match '^Steam (\d+)$') { return (Get-WebTextUtf8 "https://store.steampowered.com/api/appdetails?appids=$($Matches[1])&l=japanese") }
+  if ($Code -match '^FANZA ') {
+    if (-not $Sessions.FANZA) { $Sessions.FANZA = New-AgeCheckSession 'age_check_done' '1' '.dmm.co.jp' }
+    return (Get-WebTextUtf8 (Get-StorePageUrl $Code) $Sessions.FANZA)
+  }
+  if ($Code -match '^BOOTH (\d+)$') { return (Get-WebTextUtf8 "https://booth.pm/ja/items/$($Matches[1]).json") }
+  if ($Code -match '^Getchu ') {
+    if (-not $Sessions.Getchu) { $Sessions.Getchu = New-AgeCheckSession 'getchu_adalt_flag' 'getchu.com' '.getchu.com' }
+    return (Get-WebText (Get-StorePageUrl $Code) $Sessions.Getchu 'euc-jp')
+  }
+  if ($Code -match '^DiGiket ') { return (Get-WebText (Get-StorePageUrl $Code) $null 'shift_jis') }
+  return $null
+}
+
+# Get-StoreSource で取ったものから作品名。なければ ''
+function Get-StoreSourceTitle([string]$Code, [string]$Body) {
+  if (-not $Body) { return '' }
+  if ($Code -match '^Steam (\d+)$') { return (ConvertFrom-SteamAppDetails $Body $Matches[1]) }
+  if ($Code -match '^FANZA ') { return (ConvertFrom-FanzaPage $Body) }
+  if ($Code -match '^BOOTH ') { return (ConvertFrom-BoothItemJson $Body) }
+  if ($Code -match '^Getchu ') { return (ConvertFrom-GetchuPage $Body) }
+  if ($Code -match '^DiGiket ') { return (ConvertFrom-DiGiketPage $Body) }
+  return ''
+}
+
 # Code ごとの正式な作品名（Code → 作品名）。取れなかった数を $script:StoreFailedCount に入れる
 #   RJ はまとめて DLsite、ほかのお店は1件ずつ（間は 800 ミリ秒）、自分で入れたものはネットに出ない
-#   Getchu は EUC-JP、DiGiket は Shift_JIS のページ
 function Get-StoreTitles([string[]]$Codes) {
   $titles = @{}
   $script:StoreFailedCount = 0
@@ -172,37 +200,76 @@ function Get-StoreTitles([string[]]$Codes) {
     foreach ($k in $got.Keys) { $titles[$k] = $got[$k] }
     $script:StoreFailedCount += [int]$script:DLsiteFailedCount
   }
-  $fanzaSession = $null
-  $getchuSession = $null
+  $sessions = @{}
   $first = $true
   foreach ($c in $list) {
     if ($c -match '^Manual:') { $titles[$c] = Get-ManualTitle $c; continue }
     if (-not (Test-StoreCode $c)) { continue }
     if (-not $first) { Start-Sleep -Milliseconds 800 }
     $first = $false
-    $t = ''
-    if ($c -match '^Steam (\d+)$') {
-      $id = $Matches[1]
-      $body = Get-WebTextUtf8 "https://store.steampowered.com/api/appdetails?appids=$id&l=japanese"
-      if ($body) { $t = ConvertFrom-SteamAppDetails $body $id }
-    } elseif ($c -match '^FANZA ') {
-      if (-not $fanzaSession) { $fanzaSession = New-AgeCheckSession 'age_check_done' '1' '.dmm.co.jp' }
-      $body = Get-WebTextUtf8 (Get-StorePageUrl $c) $fanzaSession
-      if ($body) { $t = ConvertFrom-FanzaPage $body }
-    } elseif ($c -match '^BOOTH (\d+)$') {
-      $body = Get-WebTextUtf8 "https://booth.pm/ja/items/$($Matches[1]).json"
-      if ($body) { $t = ConvertFrom-BoothItemJson $body }
-    } elseif ($c -match '^Getchu ') {
-      if (-not $getchuSession) { $getchuSession = New-AgeCheckSession 'getchu_adalt_flag' 'getchu.com' '.getchu.com' }
-      $body = Get-WebText (Get-StorePageUrl $c) $getchuSession 'euc-jp'
-      if ($body) { $t = ConvertFrom-GetchuPage $body }
-    } elseif ($c -match '^DiGiket ') {
-      $body = Get-WebText (Get-StorePageUrl $c) $null 'shift_jis'
-      if ($body) { $t = ConvertFrom-DiGiketPage $body }
-    }
+    $t = Get-StoreSourceTitle $c (Get-StoreSource $c $sessions)
     if ($t) { $titles[$c] = $t } else { $script:StoreFailedCount++ }
   }
   return $titles
+}
+
+# ---------- 2b. 表紙の画像 ----------
+
+# 表紙の画像として受け取る所（https で、このホストか、その下のホスト）
+$script:StoreCoverHosts = @{
+  Steam = @('steamstatic.com', 'akamaihd.net')
+  FANZA = @('dmm.co.jp', 'dmm.com')
+  BOOTH = @('pximg.net', 'booth.pm')
+  Getchu = @('getchu.com')
+  DiGiket = @('digiket.net', 'digiket.com')
+}
+
+function Get-OgImage([string]$Html) {
+  if ($Html -match '<meta\s+property="og:image"\s+content="([^"]*)"') { return [System.Web.HttpUtility]::HtmlDecode($Matches[1]).Trim() }
+  return ''
+}
+
+# 画像の URL を、作品ページから見た https の URL にする。お店の所（$script:StoreCoverHosts）でなければ ''
+function Resolve-StoreCoverUrl([string]$Code, [string]$Url) {
+  if (-not $Url -or $Code -notmatch '^(\w+) ') { return '' }
+  $hosts = $script:StoreCoverHosts[$Matches[1]]
+  if (-not $hosts) { return '' }
+  $u = $null
+  $base = [Uri](Get-StorePageUrl $Code)
+  if (-not [Uri]::TryCreate($base, $Url, [ref]$u) -or $u.Scheme -ne 'https') { return '' }
+  foreach ($h in $hosts) {
+    if ($u.Host -eq $h -or $u.Host.EndsWith('.' + $h)) { return $u.AbsoluteUri }
+  }
+  return ''
+}
+
+# Get-StoreSource で取ったものから表紙の画像の URL。なければ ''
+#   Steam は header_image、BOOTH は最初の画像、ほかは作品ページの og:image
+function Get-StoreSourceCover([string]$Code, [string]$Body) {
+  if (-not $Body) { return '' }
+  $img = ''
+  if ($Code -match '^Steam (\d+)$') {
+    try {
+      $o = ($Body | ConvertFrom-Json).($Matches[1])
+      if ($o -and $o.success) { $img = [string]$o.data.header_image }
+    } catch { }
+  } elseif ($Code -match '^BOOTH ') {
+    try {
+      $o = $Body | ConvertFrom-Json
+      if ($o -and @($o.images).Count) { $img = [string]@($o.images)[0].original }
+    } catch { }
+  } else {
+    $img = Get-OgImage $Body
+  }
+  return (Resolve-StoreCoverUrl $Code $img)
+}
+
+# お店の作品の表紙を取る準備。戻り値 @{ Title; Image（なければ ''）; Referer（作品ページ。Getchu は付けないと画像を断る） }
+#   取れなければ throw（次に取り直す）
+function Get-StoreCover([string]$Code, [hashtable]$Sessions) {
+  $body = Get-StoreSource $Code $Sessions
+  if (-not $body) { throw "$Code の作品情報を取れませんでした" }
+  return @{ Title = (Get-StoreSourceTitle $Code $body); Image = (Get-StoreSourceCover $Code $body); Referer = (Get-StorePageUrl $Code) }
 }
 
 # ---------- 3. Steam 版の印 ----------
