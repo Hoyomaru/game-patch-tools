@@ -258,9 +258,12 @@ function Save-CoverIndex([string]$Dir, $Index) {
   Write-TextFileSafely (Join-Path $Dir 'index.json') (ConvertTo-Json -InputObject $o -Depth 4)
 }
 
-# ネットから文字を取る（UTF-8 で読む）
-function Get-WebTextUtf8([string]$Url) {
+# ネットから文字を取る（UTF-8 で読む）。取れなければ throw（表紙を取る処理が理由を出す）。
+# owned-stores.ps1 の Get-WebTextUtf8（取れなければ $null）とは別の名前にする（同じ名前だと、あとで読んだほうが上書きする）
+function Get-CoverWebText([string]$Url) {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  # 進み具合の表示があると、1 回に 0.5〜1 秒余計にかかる（PowerShell 5.1）
+  $ProgressPreference = 'SilentlyContinue'
   $res = Invoke-WebRequest -Uri $Url -UseBasicParsing -UserAgent 'Mozilla/5.0' -TimeoutSec 30
   $ms = New-Object IO.MemoryStream
   $res.RawContentStream.Position = 0; $res.RawContentStream.CopyTo($ms)
@@ -270,6 +273,7 @@ function Get-WebTextUtf8([string]$Url) {
 # ネットからバイト列を取る。戻り値 @{ Bytes; Type（Content-Type） }
 function Get-WebBytes([string]$Url) {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  $ProgressPreference = 'SilentlyContinue'
   $res = Invoke-WebRequest -Uri $Url -UseBasicParsing -UserAgent 'Mozilla/5.0' -TimeoutSec 30
   $ms = New-Object IO.MemoryStream
   $res.RawContentStream.Position = 0; $res.RawContentStream.CopyTo($ms)
@@ -282,7 +286,7 @@ function Get-WebBytes([string]$Url) {
 # $FetchText（URL → 文字）・$FetchBytes（URL → @{ Bytes; Type }）はテストで差し替える。$Job があれば進み具合を書き、やめるを見る
 # 戻り値: @{ Got; Missing; Failed; Error（最後の理由） }
 function Update-Covers([string[]]$Codes, [string]$Dir, [scriptblock]$FetchText = $null, [scriptblock]$FetchBytes = $null, [int]$GapMs = 800, $Job = $null) {
-  if (-not $FetchText) { $FetchText = { param($u) Get-WebTextUtf8 $u } }
+  if (-not $FetchText) { $FetchText = { param($u) Get-CoverWebText $u } }
   if (-not $FetchBytes) { $FetchBytes = { param($u) Get-WebBytes $u } }
   New-Item -ItemType Directory -Force $Dir | Out-Null
   $idx = Read-CoverIndex $Dir

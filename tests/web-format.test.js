@@ -148,6 +148,15 @@ test('リンクにしてよいのは http・https だけ（javascript: などは
   assert.equal(f.safeUrl(null), null);
 });
 
+test('検索のページの URL：DLsite は空白を +、+ や / は % に。空なら null', async () => {
+  const f = await load();
+  const u = f.searchUrls(' 架空の RPG+2/外伝 ');
+  assert.equal(u.dlsite, 'https://www.dlsite.com/maniax/fsr/=/language/jp/keyword/%E6%9E%B6%E7%A9%BA%E3%81%AE+RPG%2B2%2F%E5%A4%96%E4%BC%9D/');
+  assert.equal(u.google, 'https://www.google.com/search?q=%E6%9E%B6%E7%A9%BA%E3%81%AE%20RPG%2B2%2F%E5%A4%96%E4%BC%9D');
+  assert.equal(f.searchUrls('  '), null);
+  assert.equal(f.searchUrls(null), null);
+});
+
 test('照らし合わせ直したとき、判定が変わらなかった作品のチェックを残し、変わったものは最初の選び方に戻す', async () => {
   const f = await load();
   const before = [{ code: 'A', status: 'owned' }, { code: 'B', status: 'maybe' }, { code: 'C', status: 'owned' }];

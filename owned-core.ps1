@@ -712,6 +712,8 @@ function Read-WishlistFromText([string]$Text) {
 # $Stats（ハッシュテーブル）を渡すと、取れなかった数（Failed）と最後の理由（LastError）を入れる
 function Get-DLsiteTitles([string[]]$Codes, [hashtable]$Stats) {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  # 進み具合の表示があると、1 回に 0.5〜1 秒余計にかかる（PowerShell 5.1）
+  $ProgressPreference = 'SilentlyContinue'
   $titles = @{}
   $script:DLsiteFailedCount = 0; $script:DLsiteLastError = ''
   $list = @($Codes | Select-Object -Unique)

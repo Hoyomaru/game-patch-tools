@@ -199,6 +199,17 @@ export function safeUrl(url) {
   return /^https?:\/\//i.test(s) ? s : null;
 }
 
+// 言葉で検索するページの URL（ブラウザで開く）。DLsite は空白を %20 にすると断るので + にする（+ そのものは %2B）
+export function searchUrls(term) {
+  const t = String(term ?? '').trim();
+  if (!t) return null;
+  const q = encodeURIComponent(t);
+  return {
+    dlsite: `https://www.dlsite.com/maniax/fsr/=/language/jp/keyword/${q.replace(/%20/g, '+')}/`,
+    google: `https://www.google.com/search?q=${q}`,
+  };
+}
+
 // 照らし合わせ直したあとの「消す」のチェック。prevRows（前の結果）があれば、判定が変わらなかった作品は
 // 前のチェック（prevDel）のまま、変わった・新しい作品は最初の選び方（defaultDelete）。「持っていない」には付けない
 export function keepChecks(rows, prevRows, prevDel) {

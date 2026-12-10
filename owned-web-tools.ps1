@@ -47,12 +47,16 @@ function Get-RenameDto {
     if ($t.Code -and -not @($choices | Where-Object { $_.code -eq $t.Code }).Count) {
       $choices = @([ordered]@{ code = [string]$t.Code; label = (Get-RenameCodeLabel ([string]$t.Code) ([string]$script:Rename.Titles[$t.Code])) }) + $choices
     }
+    $canEdit = ($t.State -ne 'multi' -and $t.Clue -ne 'bookmark')
+    # 自分で調べるときの手がかり（集めたときに作ったもの）。番号を変えられる行だけ
+    $words = @()
+    if ($canEdit) { $words = @(@($t.Words) | Where-Object { $_ } | ForEach-Object { [ordered]@{ kind = [string]$_.Kind; text = [string]$_.Text; term = [string]$_.Term } }) }
     [ordered]@{
       id = $i; oldName = $t.OldName; path = $t.Path; isArchive = [bool]$t.IsArchive; code = [string]$t.Code
       codeLabel = $(if ($t.Code) { Get-RenameCodeLabel ([string]$t.Code) ([string]$script:Rename.Titles[$t.Code]) } else { '' })
       choices = $choices; newName = [string]$t.NewName; clue = [string]$t.Clue; clueText = $RenameClueText[[string]$t.Clue]
       how = [string]$t.How; state = [string]$t.State; stateText = $RenameStateText[[string]$t.State]; auto = [bool]$t.Auto
-      canEditCode = ($t.State -ne 'multi' -and $t.Clue -ne 'bookmark')
+      canEditCode = $canEdit; words = $words
     }
   })
   $logs = @()

@@ -12,6 +12,7 @@ Describe 'フォルダ名をそろえる API' {
   foreach ($d in $a, $b, $c) { New-Item -ItemType Directory -Force $d | Out-Null; Set-Content -LiteralPath (Join-Path $d 'Game.exe') 'x' }
   Set-Content -LiteralPath (Join-Path $a 'readme.txt') '作品番号 RJ01000020 です'
   Set-Content -LiteralPath (Join-Path $c 'readme.txt') '作品番号 RJ01000022 です'
+  Set-Content -LiteralPath (Join-Path $b 'SakuhinB.exe') 'x'
   New-UpdatesData $data @($games)
   $fake = [ordered]@{
     search = [ordered]@{ '名前だけの作品B' = @([ordered]@{ code = 'RJ01000021'; title = '名前だけの作品B' }) }
@@ -28,6 +29,11 @@ Describe 'フォルダ名をそろえる API' {
     $r = Invoke-Api $srv 'GET' '/api/rename'
     (Get-RenRow $r '番号のない作品A').code | Should Be 'RJ01000020'
     (Get-RenRow $r '名前だけの作品B').state | Should Be 'nocode'
+  }
+  It '番号を入れられる行には、調べるための手がかり（フォルダ名・exe の名前。Game は除く）が付く' {
+    $w = @((Get-RenRow (Invoke-Api $srv 'GET' '/api/rename') '名前だけの作品B').words)
+    @($w | ForEach-Object { "$($_.kind)=$($_.text)" }) -join '|' | Should Be 'フォルダ名=名前だけの作品B|exe=SakuhinB'
+    $w[0].term | Should Be '名前だけの作品B'
   }
   It 'DLsite で検索すると候補が付き、作品名を取ると変えられるになる' {
     $j = Invoke-JobWait $srv '/api/rename/search'

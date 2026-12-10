@@ -101,7 +101,39 @@ function New-RenameTarget([string]$Code, [string]$Path, [string]$OldName, [bool]
   [pscustomobject]@{
     Code = $Code; Path = $Path; OldName = $OldName; IsArchive = $IsArchive; How = $How; State = $State; NewName = ''; NewPath = ''
     Clue = $Clue; Choices = @(); Auto = $Auto; Term = ''; FromInnerTitle = $false; InnerLen = $null
+    InnerTitle = ''; Exes = @(); Words = @()
   }
+}
+
+# 自分で調べるときの手がかり（画面でコピー・検索する）：フォルダ名・ゲームの中の作品名・exe の名前の順。
+# Text はそのままの文字（コピー用）、Term は版や括弧を除いた検索する言葉。同じ Term は 1 つにする
+function New-RenameWords($Target) {
+  $out = New-Object System.Collections.Generic.List[object]
+  $seen = @{}
+  $add = {
+    param([string]$Kind, [string]$Text, [bool]$IsArchive)
+    if (-not $Text) { return }
+    $term = New-SearchTerm $Text $IsArchive
+    if (-not $term) { $term = $Text }
+    if ($seen.ContainsKey($term)) { return }
+    $seen[$term] = $true
+    $out.Add([pscustomobject]@{ Kind = $Kind; Text = $Text; Term = $term })
+  }
+  & $add 'フォルダ名' ([string]$Target.OldName) ([bool]$Target.IsArchive)
+  & $add 'ゲームの中の作品名' ([string]$Target.InnerTitle) $false
+  foreach ($e in @($Target.Exes | Where-Object { $_ })) { & $add 'exe' ([string]$e) $false }
+  return , $out.ToArray()
+}
+
+# 調べるときの手がかりにしない exe の名前（どの作品にもある名前）
+$script:PlainExeRe = '^(?:game|rpg_rt|nw|start|launch(?:er)?|play|main|app|run|config|settings?|notification_helper)$'
+
+# フォルダの中の起動できる exe の名前（拡張子なし・Game などのありふれた名前は除く）。画面で、コピーや検索に使う。
+# Get-GameExes（owned-library.ps1）を読み込んでいなければ空
+function Get-ExeWords([string]$Path) {
+  if (-not (Get-Command Get-GameExes -ErrorAction SilentlyContinue)) { return @() }
+  return @(@(Get-GameExes $Path) | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) } |
+      Where-Object { $_ -and $_ -notmatch $script:PlainExeRe } | Select-Object -Unique)
 }
 
 # ブックマークに当たらない作品（Get-UnknownWorks）を対象の行にする。
@@ -121,11 +153,18 @@ function Get-UnknownTargets($Candidates, [string[]]$ExcludePaths, [string[]]$Gam
   if ($OnProgress -and $ws.Count) { & $OnProgress $ws.Count $ws.Count }
   foreach ($w in $ws) {
     $codes = @($inside[$w.Path])
+    # exe の名前は、画面で自分で調べるときの手がかり（コピー・検索）にする
+    $exes = @()
+    if (-not $w.IsArchive) { $exes = @(Get-ExeWords $w.Path) }
     if ($codes.Count -eq 1) {
-      New-RenameTarget $codes[0] $w.Path $w.OldName $w.IsArchive '' 'pending' 'inside' $true
+      $t = New-RenameTarget $codes[0] $w.Path $w.OldName $w.IsArchive '' 'pending' 'inside' $true
+      $t.Exes = $exes
+      $t.Words = New-RenameWords $t
+      $t
       continue
     }
     $t = New-RenameTarget '' $w.Path $w.OldName $w.IsArchive '' 'nocode' '' $false
+    $t.Exes = $exes
     $t.Choices = @($codes | ForEach-Object { [pscustomobject]@{ Code = $_; Title = '' } })
     # Steam 版の印（steam_appid.txt）があれば、候補の先頭に Steam の番号を置く（チェックは付けない）
     if ($codes.Count -eq 0 -and -not $w.IsArchive) {
@@ -133,9 +172,11 @@ function Get-UnknownTargets($Candidates, [string[]]$ExcludePaths, [string[]]$Gam
       if ($appid) { $t.Choices = @([pscustomobject]@{ Code = "Steam $appid"; Title = '' }) }
     }
     $inner = Get-InnerGameTitle $w.Path
+    $t.InnerTitle = [string]$inner
     # ゲームの中の作品名にも版（v1.1.0 など）が付いていることがあるので、フォルダ名と同じくゴミを取る
     $innerTerm = if ($inner) { New-SearchTerm $inner $false } else { '' }
     if ($innerTerm) { $t.Term = $innerTerm; $t.FromInnerTitle = $true } else { $t.Term = New-SearchTerm $w.OldName $w.IsArchive }
+    $t.Words = New-RenameWords $t
     $t
   }
 }

@@ -138,6 +138,8 @@ function ConvertFrom-DiGiketPage([string]$Html) {
 # URL の本文を文字コード（既定は UTF-8）を指定して取る。取れなければ $null。$Session を渡すと cookie を付ける
 function Get-WebText([string]$Url, $Session = $null, [string]$Encoding = 'utf-8') {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  # 進み具合の表示があると、1 回に 0.5〜1 秒余計にかかる（PowerShell 5.1）
+  $ProgressPreference = 'SilentlyContinue'
   try {
     $p = @{ Uri = $Url; UseBasicParsing = $true; UserAgent = 'Mozilla/5.0'; TimeoutSec = 10 }
     if ($Session) { $p.WebSession = $Session }
