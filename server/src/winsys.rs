@@ -1,10 +1,12 @@
 // Windows の部品：名前付き Mutex（二重起動の防止・保存の順番待ち）、プロセスが生きているか・動いているプロセスの名前、
 // 知らせの窓、画面（Edge のアプリ窓）やファイルを開く
 
-use std::ffi::OsStr;
-use std::os::windows::ffi::OsStrExt;
+use std::ffi::{OsStr, OsString};
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, STILL_ACTIVE, WAIT_ABANDONED, WAIT_OBJECT_0};
+use windows_sys::Win32::Storage::FileSystem::GetLongPathNameW;
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -116,6 +118,26 @@ pub fn with_named_mutex<T>(name: &str, f: impl FnOnce() -> T) -> T {
     }
     let _release = Release(handle, held);
     f()
+}
+
+/// パスに ~ があれば、短い名前（8.3 形式）を長い名前に直す（.NET Framework の GetFullPath と同じ）。直せなければそのまま
+pub fn long_path(p: &Path) -> PathBuf {
+    if !p.as_os_str().encode_wide().any(|c| c == u16::from(b'~')) {
+        return p.to_path_buf();
+    }
+    let w = wide(p);
+    let mut buf = vec![0u16; 1024];
+    loop {
+        // SAFETY: w は 0 で終わる UTF-16。buf の長さを渡す
+        let n = unsafe { GetLongPathNameW(w.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        if n == 0 {
+            return p.to_path_buf();
+        }
+        if n < buf.len() {
+            return PathBuf::from(OsString::from_wide(&buf[..n]));
+        }
+        buf.resize(n + 1, 0);
+    }
 }
 
 /// 動いているプロセスの名前（拡張子 .exe を外したもの。重複あり）

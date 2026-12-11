@@ -49,6 +49,19 @@ pub fn run_ps(script: &str, input: &Value) -> Value {
     v
 }
 
+/// 短い名前（8.3 形式。CI の一時フォルダは RUNNER~1 のようになっている）。作れなければそのまま
+pub fn short_path(p: &std::path::Path) -> String {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    let w: Vec<u16> = p.as_os_str().encode_wide().chain([0]).collect();
+    let mut buf = vec![0u16; 1024];
+    // SAFETY: w は 0 で終わる UTF-16。buf の長さを渡す
+    let n = unsafe { windows_sys::Win32::Storage::FileSystem::GetShortPathNameW(w.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    if n == 0 || n >= buf.len() {
+        return p.to_string_lossy().into_owned();
+    }
+    std::ffi::OsString::from_wide(&buf[..n]).to_string_lossy().into_owned()
+}
+
 /// 決まった並びの乱数（毎回同じものを作る）
 pub struct Lcg(pub u64);
 

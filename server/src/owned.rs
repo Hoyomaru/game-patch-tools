@@ -151,7 +151,8 @@ pub fn game_candidates(dirs: &[String], depth: i32) -> Result<(Candidates, Vec<S
         if !p.exists() {
             continue;
         }
-        let full = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+        // .NET Framework と同じく、~ のある短い名前（RUNNER~1 など）は長い名前に直す（候補のパスがそれで始まる）
+        let full = winsys::long_path(&std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()));
         if p.is_file() {
             // Get-ChildItem にファイルを渡すと、そのファイル自身が返る
             let name = full.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -612,8 +613,9 @@ mod ps_diff {
             assert!(st.is_ok_and(|o| o.status.success()), "icacls が失敗しました");
             locked.push(p);
         }
-        // 1 つは / で書いて最後に \ を付け、1 つはない場所
-        let g = games.to_string_lossy().into_owned();
+        // 1 つは短い名前（8.3 形式）を / で書いて最後に \ を付け、1 つはない場所
+        let g = crate::testutil::short_path(&games);
+        assert!(g.contains('~') || std::env::var("CI").is_err(), "短い名前を作れません: {g}");
         let game_dirs = vec![
             format!("{}\\", g.replace('\\', "/")),
             root.join("ない").to_string_lossy().into_owned(),
