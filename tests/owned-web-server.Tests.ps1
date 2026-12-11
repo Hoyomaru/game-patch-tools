@@ -62,7 +62,7 @@ Describe 'サーバー：同時に 2 つ起動しても 1 つだけ動く' -Tag 
   }
 }
 
-Describe 'サーバー：設定ファイルが壊れていても止まらない' {
+Describe 'サーバー：設定ファイルが壊れていても止まらない' -Tag 'rust' {
   It '写しを残して初回の形で答え、ping が写しを知らせる。画面から保存し直せる' {
     $data = Join-Path $TestDrive 'broken-settings'
     New-Item -ItemType Directory -Force $data | Out-Null
@@ -90,7 +90,7 @@ Describe 'サーバー：合図が途絶えたら終わる' -Tag 'rust' {
   }
 }
 
-Describe '設定の API' {
+Describe '設定の API' -Tag 'rust' {
   $data = Join-Path $TestDrive 'settings'
   New-Item -ItemType Directory -Force $data | Out-Null
   # 前の画面が書いた設定（知らない項目も入っている）

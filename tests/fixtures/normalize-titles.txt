@@ -1,0 +1,48 @@
+# 作品名を整える処理を、PowerShell 版と Rust 版で比べるための作品名（server/src/title.rs の ps_diff が読む）。すべて架空のもの
+# 1 行に 1 つ。# で始まる行と空の行は読まない
+[架空サークル] 架空の冒険II ver1.02 [RJ01000001]
+【架空工房】架空の物語 ～はじまりの森～ (v1.10)
+架空の冒険2 v1.02 [RJ01000001]
+架空の冒険【前編】
+架空の冒険【後編】 Ver.2.0.1
+架空の冒険【第1章】
+架空の冒険【第2章】
+架空の冒険（上巻）
+Fiction Tale (Part 2) [Fictional Circle]
+Fiction Tale [Vol.3] English Translation
+Fiction Tale Demo
+Fiction Tale_trial v0.9b
+Demon Castle of Fiction
+Patchwork Girl Story
+ＦＩＣＴＩＯＮ　Ｔａｌｅ　Ⅲ
+架空①の夜
+架空〜物語～ | DLsite 同人 - R18
+架空の学園 ｜ DLsite
+架空の学園 RJ123456 RJ01234567
+rj01000002_架空の旅
+架空の旅RJ0100000312
+VJ01000004 架空のノベル
+BJ01000005 架空の漫画 第 三 話
+RE01000006 架空の音声 episode 12
+架空ダンジョン season2 chapter.10
+架空ダンジョン (〔おまけ〕付き)
+架空ダンジョン〔体裁〕
+架空のRPG Ver1.0.3a パッチ
+架空のRPG_v2.01_DL版
+架空の村 完結編
+架空の村 中編 vol 4
+架空の村 第十二夜
+架空の村 第2部 下巻
+ｶｸｳのﾑﾗ ﾊﾟﾝ屋さん
+架空の町 ㋿ 版
+架空の町 ㍻ ㌔
+Mix Via Civil Diving
+I Am Fiction X
+架空の島 VI VII VIII IX IV
+架空の島 Ⅵ Ⅶ Ⅷ Ⅸ Ⅳ
+架空の島 vi-vii_viii
+架空の海😀𠮷
+Café Fiction e&#x301;
+Ǆungle ǅungle ǆungle
+ẞtraße ΣΟΦΙΑ σοφίας
+İstanbul Fiction
