@@ -1,5 +1,5 @@
 // 「ライブラリ」の画面：持っている作品の一覧（探す・絞り込む・並べ替える・表とカード）と、起動・表紙・印とメモ
-import { el, runJob, isJobBusy } from '../app.js';
+import { el, runJob, isJobBusy, refreshNav } from '../app.js';
 import { verText, whenText, sizeText, saveText, limitRows } from '../lib/format.js';
 import { asState, filterLibrary, libraryCounts, sortLibrary, coverInitial, markLabel, countText, playText, mergePlay, anyPlaying, LIBRARY_SHOWS, LIBRARY_SORTS } from '../lib/library.js';
 import { dlsiteUrl, extLink, openFolder, reportError, tableWrap, moreRows, keepFocus, failedState, searchInput, ROW_LIMIT } from '../ui/common.js';
@@ -78,6 +78,7 @@ export function mountLibrary(root, ctx) {
         it.playing = true;
         s.choose = null;
         ctx.toast(`「${it.title}」を起動しました（${r.exe}）。終わるまでの時間を数えます。`, 'ok');
+        refreshNav();
         refreshCounts();
         keepFocus(refreshList);
         focusKey(`launch-${it.key}`);

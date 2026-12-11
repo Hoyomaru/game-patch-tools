@@ -158,6 +158,7 @@ Describe '更新の API' {
     $u = Invoke-Api $srv 'GET' '/api/updates'
     $u.hasResults | Should Be $false
     @($u.rows).Count | Should Be 0
+    (Invoke-Api $srv 'GET' '/api/nav').updates | Should Be 0
   }
   It 'check で持っている作品を集め、apf-return つきの URL を返す' {
     $j = Invoke-JobWait $srv '/api/updates/check'
@@ -178,6 +179,11 @@ Describe '更新の API' {
     @($u.rows).Count | Should Be 1
     $u.rows[0].suggested | Should Be 'v1.10'
     $u.rows[0].code | Should Be 'RJ01000001'
+  }
+  It 'メニューの数：新しい版があって、まだ直していない作品の数と、遊んでいる作品の数' {
+    $n = Invoke-Api $srv 'GET' '/api/nav'
+    $n.updates | Should Be 1
+    $n.playing | Should Be 0
   }
   It 'AS の結果の形が違えば 400' {
     (Send-Http $srv 'POST' '/api/as-results' @{ head = @('作品コード'); rows = @() }).Status | Should Be 400
@@ -209,6 +215,7 @@ Describe '更新の API' {
     $r = Invoke-Api $srv 'POST' '/api/updates/rename' @{ code = 'RJ01000001'; version = 'v1.10' }
     Test-Path -LiteralPath (Join-Path $games '架空の冒険2 v1.10 [RJ01000001]') | Should Be $true
     $r.row.fixed | Should Be $true
+    (Invoke-Api $srv 'GET' '/api/nav').updates | Should Be 0   # 直した作品は数えない
     $u = Invoke-Api $srv 'POST' '/api/updates/undo' @{ log = $r.log }
     $u.done | Should Be 1
     Test-Path -LiteralPath (Join-Path $games '架空の冒険2 v1.02 [RJ01000001]') | Should Be $true
@@ -361,6 +368,10 @@ Describe '照らし合わせの API' {
     (Get-Row $c 'RJ01000007').confirmed | Should Be $true
     $links = Get-Content -LiteralPath (Join-Path $data 'owned-links.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $links.same.RJ01000007 | Should Be (Join-Path $games '夜明けの物語')
+    # その作品の行だけ比べ直した結果は、全部を比べ直したのと同じ（行の順も同じ）
+    [void](Invoke-JobWait $srv '/api/check/run' @{ reuse = $true })
+    $full = Invoke-Api $srv 'GET' '/api/check'
+    ConvertTo-Json -InputObject @($c.rows) -Depth 5 -Compress | Should Be (ConvertTo-Json -InputObject @($full.rows) -Depth 5 -Compress)
   }
   It '「合っている」の same が真偽でなければ 400 で、何も覚えない（文字の "false" を真にしない）' {
     $before = Get-Content -LiteralPath (Join-Path $data 'owned-links.json') -Raw -Encoding UTF8
@@ -372,6 +383,12 @@ Describe '照らし合わせの API' {
   It '「別の作品」と覚えると、その候補を使わない' {
     $c = Invoke-Api $srv 'POST' '/api/check/link' @{ code = 'RJ01000007'; same = $false }
     (Get-Row $c 'RJ01000007').status | Should Be 'notowned'
+  }
+  It '覚えたときはその作品の行だけ比べ直すが、全部を比べ直したのと同じ結果になる（行の順も同じ）' {
+    $part = Invoke-Api $srv 'GET' '/api/check'
+    [void](Invoke-JobWait $srv '/api/check/run' @{ reuse = $true })
+    $full = Invoke-Api $srv 'GET' '/api/check'
+    ConvertTo-Json -InputObject @($part.rows) -Depth 5 -Compress | Should Be (ConvertTo-Json -InputObject @($full.rows) -Depth 5 -Compress)
   }
   It '更新の画面で版を直したら、前回の候補を捨てて新しい名前で照らし合わせる' {
     [void](Invoke-JobWait $srv '/api/updates/check')

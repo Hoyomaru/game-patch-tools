@@ -4,12 +4,13 @@
 # ---------- 1. 作品の見分け ----------
 
 # 直下にゲームの印があるか：.exe ファイル、*_Data フォルダ、www フォルダ、data\System.json、Game.ini、package.json
+# （作品ごとに何度も呼ぶので、Join-Path ではなく [IO.Path]::Combine を使う。Join-Path は 1 回ごとに重い）
 function Test-GameFolder([string]$Path) {
   if (-not [IO.Directory]::Exists($Path)) { return $false }
   foreach ($rel in 'data\System.json', 'Game.ini', 'package.json') {
-    if ([IO.File]::Exists((Join-Path $Path $rel))) { return $true }
+    if ([IO.File]::Exists([IO.Path]::Combine($Path, $rel))) { return $true }
   }
-  if ([IO.Directory]::Exists((Join-Path $Path 'www'))) { return $true }
+  if ([IO.Directory]::Exists([IO.Path]::Combine($Path, 'www'))) { return $true }
   try {
     foreach ($f in [IO.Directory]::EnumerateFiles($Path, '*.exe')) { return $true }
     foreach ($d in [IO.Directory]::EnumerateDirectories($Path, '*_Data')) { return $true }
@@ -18,10 +19,8 @@ function Test-GameFolder([string]$Path) {
 }
 
 # パスの親を順にたどる（自分は含まない）
-function Get-PathAncestors([string]$Path) {
-  $p = [IO.Path]::GetDirectoryName($Path)
-  while ($p) { $p.TrimEnd('\'); $p = [IO.Path]::GetDirectoryName($p) }
-}
+# （作品ごとに何度も呼ぶので、中身は C#：owned-core.ps1 の OwnedMatch2.Ancestors）
+function Get-PathAncestors([string]$Path) { [OwnedMatch2]::Ancestors($Path) }
 
 # 名前に RJ番号のない手元の作品（ブックマークに当たらないもの）を見分ける。
 #   作品のもと（ユニット）：
@@ -59,28 +58,34 @@ function Get-WorkUnits($Candidates, [string[]]$GameDirs) {
   }
   $marker = @{}
   foreach ($p in @($byPath.Keys)) { if ($isDir[$p] -and (Test-GameFolder $p)) { $marker[$p] = $true } }
-  $inMarker = { param([string]$p) foreach ($a in @(Get-PathAncestors $p)) { if ($marker.ContainsKey($a)) { return $true } }; return $false }
-  $topMarkers = @($marker.Keys | Where-Object { -not (& $inMarker $_) })
-  $archives = @($byPath.Keys | Where-Object { -not $isDir[$_] -and -not (& $inMarker $_) })
+  # 親のどれかが $set に入っているか
+  $inSet = { param([string]$p, [hashtable]$set) foreach ($a in [OwnedMatch2]::Ancestors($p)) { if ($set.ContainsKey($a)) { return $true } }; return $false }
+  # 親のどれかに印のあるフォルダがある候補。候補ごとに 1 回だけ、ループで調べる
+  # （候補ごとに scriptblock や Where-Object を何度も呼ぶと、2000 件で 1〜2 秒かかる）
+  $underMarker = @{}
+  foreach ($p in @($byPath.Keys)) { foreach ($a in [OwnedMatch2]::Ancestors($p)) { if ($marker.ContainsKey($a)) { $underMarker[$p] = $true; break } } }
+  $topMarkers = @(foreach ($m in @($marker.Keys)) { if (-not $underMarker.ContainsKey($m)) { $m } })
+  $archives = @(foreach ($p in @($byPath.Keys)) { if (-not $isDir[$p] -and -not $underMarker.ContainsKey($p)) { $p } })
   # 印のある候補を下に持つフォルダ
   $hasMarkerBelow = @{}
-  foreach ($m in $topMarkers) { foreach ($a in @(Get-PathAncestors $m)) { $hasMarkerBelow[$a] = $true } }
+  foreach ($m in $topMarkers) { foreach ($a in [OwnedMatch2]::Ancestors($m)) { $hasMarkerBelow[$a] = $true } }
   $diskWorks = @()
   foreach ($p in @($byPath.Keys)) {
-    if (-not $isDir[$p] -or $marker.ContainsKey($p) -or $hasMarkerBelow.ContainsKey($p) -or (& $inMarker $p)) { continue }
+    if (-not $isDir[$p] -or $marker.ContainsKey($p) -or $hasMarkerBelow.ContainsKey($p) -or $underMarker.ContainsKey($p)) { continue }
     $kids = 0
     try { foreach ($d in [IO.Directory]::EnumerateDirectories($p)) { if (Test-GameFolder $d) { $kids++; if ($kids -gt 1) { break } } } } catch { }
     if ($kids -eq 1) { $diskWorks += $p }
   }
   # ディスクで見た作品のさらに下の候補は、その作品の中のもの
   $diskSet = @{}; foreach ($d in $diskWorks) { $diskSet[$d] = $true }
-  $inDisk = { param([string]$p) foreach ($a in @(Get-PathAncestors $p)) { if ($diskSet.ContainsKey($a)) { return $true } }; return $false }
-  $diskWorks = @($diskWorks | Where-Object { -not (& $inDisk $_) })
-  $archives = @($archives | Where-Object { -not (& $inDisk $_) })
+  if ($diskSet.Count) {
+    $diskWorks = @(foreach ($d in $diskWorks) { if (-not (& $inSet $d $diskSet)) { $d } })
+    $archives = @(foreach ($a in $archives) { if (-not (& $inSet $a $diskSet)) { $a } })
+  }
   # フォルダごとに、その下にあるユニットの数
   $units = @($topMarkers) + @($archives) + @($diskWorks)
   $below = @{}
-  foreach ($u in $units) { foreach ($a in @(Get-PathAncestors $u)) { $below[$a] = 1 + [int]$below[$a] } }
+  foreach ($u in $units) { foreach ($a in [OwnedMatch2]::Ancestors($u)) { $below[$a] = 1 + [int]$below[$a] } }
   $works = [ordered]@{}
   foreach ($m in $topMarkers) {
     $w = $m
@@ -100,9 +105,10 @@ function Get-WorkUnits($Candidates, [string[]]$GameDirs) {
   foreach ($w in $works.Keys) {
     if ($blocked.ContainsKey($w)) { continue }
     $nested = $false
-    foreach ($a in @(Get-PathAncestors $w)) { if ($workSet.ContainsKey($a)) { $nested = $true; break } }
+    foreach ($a in [OwnedMatch2]::Ancestors($w)) { if ($workSet.ContainsKey($a)) { $nested = $true; break } }
     if ($nested) { continue }
-    [pscustomobject]@{ Path = $w; Name = (Split-Path -Leaf $w); IsArchive = [bool]$works[$w] }
+    # （Split-Path は 1 回ごとに重いので、.NET で名前を取る。$w は末尾の \ を外したパス）
+    [pscustomobject]@{ Path = $w; Name = [IO.Path]::GetFileName($w); IsArchive = [bool]$works[$w] }
   }
 }
 

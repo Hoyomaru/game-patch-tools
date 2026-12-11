@@ -263,3 +263,6 @@ textarea.input { resize: vertical; }
 .lib-card .lib-editor, .lib-card .lib-chooser { padding: 8px; border-radius: var(--radius); background: var(--surface-2); }
 .lib-card .lib-editor .lib-memo-input { min-width: 0; width: 100%; }
 @media (max-width: 480px) { .lib-cards { grid-template-columns: 1fr; } .lib-tools .input.search { width: 100%; } .lib-count { margin-left: 0; } }
+/* メニューの数（更新の件数・遊んでいる作品） */
+.nav-count { margin-left: 4px; font-size: 11px; padding: 0 7px; background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.nav-count.library { background: var(--accent-strong); color: var(--surface); }

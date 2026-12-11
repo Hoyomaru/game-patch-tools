@@ -582,7 +582,9 @@ function Get-LibraryDtos($Items, $ASInfo, $Notes, $Covers, $Sessions = $null) {
       exists = (Test-LibraryPathExists ([string]$it.Path)); size = [long]$it.Size; modified = (& $date $it.Modified)
       saves = $(if ($it.Saves) { [ordered]@{ count = [int]$it.Saves.Count; bytes = [long]$it.Saves.Bytes; latest = (& $date $it.Saves.Latest) } } else { $null })
       as = $(if ($a) { [ordered]@{ found = [bool]$a.Found; kind = [string]$a.Kind; cmp = [string]$a.Cmp; latest = [string]$a.Version; patch = [bool]$a.Patch; url = [string]$a.Url } } else { $null })
-      cover = $(if ($c -and $c.file) { '/covers/' + $c.file } else { $null })
+      # ?v= に取った日時を付ける（取り直すと URL が変わる）。サーバーは ?v= 付きの表紙を「ずっと覚えてよい」で返すので、
+      # ライブラリを開くたびに、表紙ごとに「変わったか」を聞きに来ない
+      cover = $(if ($c -and $c.file) { '/covers/' + $c.file + $(if ($c.at) { '?v=' + [uri]::EscapeDataString([string]$c.at) } else { '' }) } else { $null })
       mark = $(if ($n) { [string]$n.mark } else { '' }); memo = $(if ($n) { [string]$n.memo } else { '' }); exe = $(if ($n) { [string]$n.exe } else { '' })
       playSeconds = $playSeconds; playCount = $playCount; lastPlayed = $lastPlayed; playing = [bool]$ses
     }

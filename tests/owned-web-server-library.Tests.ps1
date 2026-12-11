@@ -92,12 +92,12 @@ Describe 'ライブラリの API' {
     $j.result.missing | Should Be 1
     $h = Get-LibRow '[RJ01000060] 架空の館 v1.0'
     $h.title | Should Be '架空の館（DLsite）'
-    $h.cover | Should Be '/covers/RJ01000060.jpg'
+    $h.cover | Should Match '^/covers/RJ01000060\.jpg\?v=\S+$'
     (Get-LibRow '[RJ01000061] 包みの話').cover | Should BeNullOrEmpty
   }
   It 'Steam の番号がフォルダ名にある作品も、お店から表紙を取る' {
     $s = Get-LibRow 'Steam 1234560 架空の空'
-    $s.cover | Should Be '/covers/Steam_1234560.jpg'
+    $s.cover | Should Match '^/covers/Steam_1234560\.jpg\?v=\S+$'
     $s.title | Should Be 'Steam 1234560 架空の空'
     (Get-LibRow '番号のない庭').cover | Should BeNullOrEmpty
   }

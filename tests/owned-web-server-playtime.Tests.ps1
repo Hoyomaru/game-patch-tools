@@ -129,11 +129,11 @@ Describe '表紙の画像：変わっていなければ 304' {
   New-Item -ItemType Directory -Force $covers | Out-Null
   [IO.File]::WriteAllBytes((Join-Path $covers 'RJ01000070.jpg'), [byte[]](1, 2, 3, 4))
   $srv = Start-TestServer $d.Data 18796
-  function Get-Cover([string]$Since) {
-    $req = [Net.HttpWebRequest]::Create("http://127.0.0.1:$($srv.Port)/covers/RJ01000070.jpg")
+  function Get-Cover([string]$Since, [string]$Query = '') {
+    $req = [Net.HttpWebRequest]::Create("http://127.0.0.1:$($srv.Port)/covers/RJ01000070.jpg$Query")
     if ($Since) { $req.IfModifiedSince = [datetime]::Parse($Since) }
     try { $res = $req.GetResponse() } catch [Net.WebException] { $res = $_.Exception.Response; if (-not $res) { throw } }
-    $out = @{ Status = [int]$res.StatusCode; LastModified = [string]$res.Headers['Last-Modified']; Length = $res.ContentLength }
+    $out = @{ Status = [int]$res.StatusCode; LastModified = [string]$res.Headers['Last-Modified']; Length = $res.ContentLength; Cache = [string]$res.Headers['Cache-Control'] }
     $res.Close()
     $out
   }
@@ -143,7 +143,14 @@ Describe '表紙の画像：変わっていなければ 304' {
     $r.Status | Should Be 200
     $r.Length | Should Be 4
     $r.LastModified | Should Match 'GMT$'
+    $r.Cache | Should Be 'no-cache'
     $script:lm = $r.LastModified
+  }
+  It '?v=（取った日時）付きなら、ブラウザがずっと覚えてよい' {
+    $r = Get-Cover '' '?v=2026-12-01T10%3A00%3A00'
+    $r.Status | Should Be 200
+    $r.Length | Should Be 4
+    $r.Cache | Should Match 'max-age=31536000'
   }
   It '同じ日時を送ると 304' { (Get-Cover $script:lm).Status | Should Be 304 }
   It '取り直して変わったら 200' {

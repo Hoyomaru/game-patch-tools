@@ -11,35 +11,43 @@ $script:CodeRe = '(?<![A-Za-z0-9])((?:RJ|VJ|BJ|RE)\d{6,8})(?![0-9])'
 $script:SequelMarkRe = '前編|中編|後編|完結編|上巻|中巻|下巻|第\s*[0-9一二三四五六七八九十]+\s*[章話部巻幕夜]|(?<![a-z])(?:part|vol|volume|episode|ep|chapter|season)\.?\s*\d+(?![0-9])'
 
 # 比較用に作品名を整える：全角半角統一・小文字化・[サークル名] や (Ver..) などの付加情報を除去・記号除去
+# 同じ名前は何度も整える（候補を集める・作品を見分ける・照らし合わせる）ので、結果を覚えて使い回す（大文字小文字は区別する）
+$script:NormCache = [hashtable]::new([StringComparer]::Ordinal)
 function Normalize-Title([string]$s) {
   if (-not $s) { return '' }
+  $key = $s
+  if ($script:NormCache.ContainsKey($key)) { return $script:NormCache[$key] }
   $s = $s.Normalize([Text.NormalizationForm]::FormKC).ToLowerInvariant()
   $s = $s -replace '\s*[|｜]\s*dlsite.*$', ''
   # 括弧の中（サークル名・版・体験版・言語など）は外す。ただし続き物を見分ける印（前編・後編・第2章など）は残す。
   # 外してしまうと【前編】と【後編】が同じ名前になり、片方しか持っていなくても「持っている」になるため
-  $s = [regex]::Replace($s, '\[[^\]]*\]|【[^】]*】|\([^)]*\)|〔[^〕]*〕', {
-      param($m)
-      ' ' + ((@([regex]::Matches($m.Value, $script:SequelMarkRe) | ForEach-Object { $_.Value })) -join ' ') + ' '
-    })
+  # （scriptblock を渡す置き換えは 1 回ごとに重いので、括弧があるときだけ）
+  if ($s.IndexOfAny([char[]]'[【(〔') -ge 0) {
+    $s = [regex]::Replace($s, '\[[^\]]*\]|【[^】]*】|\([^)]*\)|〔[^〕]*〕', {
+        param($m)
+        ' ' + ((@([regex]::Matches($m.Value, $script:SequelMarkRe) | ForEach-Object { $_.Value })) -join ' ') + ' '
+      })
+  }
   $s = $s -replace '(?:\bver(?:sion)?\.?\s*|\bv)\d+(?:[._\-]\d+)*[a-z]?', ' '
   # 英語の語は単語のときだけ外す（Demon の demo、Patchwork の patch を消さない）
   $s = $s -replace '体験版|完全版|製品版|dl版|パッケージ版|日本語版|(?<![a-z])(?:trial|demo|english|translation|patch)(?![a-z])', ' '
   # ローマ数字だけの語（ii〜ix）を数字にして、「作品Ⅱ」「作品II」「作品2」をそろえる（Ⅱ は上の FormKC で II になっている）。
   # 前後に英字が続くもの（mix・via など）は語の一部なので変えない。i・v・x だけの語は普通の英字と見分けられないので変えない
-  $s = [regex]::Replace($s, '(?<![a-z])(viii|vii|iii|ii|ix|iv|vi)(?![a-z])', {
-      param($m)
-      switch ($m.Value) { 'ii' { '2' } 'iii' { '3' } 'iv' { '4' } 'vi' { '6' } 'vii' { '7' } 'viii' { '8' } 'ix' { '9' } }
-    })
+  if ($s -match '(?<![a-z])(?:viii|vii|iii|ii|ix|iv|vi)(?![a-z])') {
+    $s = [regex]::Replace($s, '(?<![a-z])(viii|vii|iii|ii|ix|iv|vi)(?![a-z])', {
+        param($m)
+        switch ($m.Value) { 'ii' { '2' } 'iii' { '3' } 'iv' { '4' } 'vi' { '6' } 'vii' { '7' } 'viii' { '8' } 'ix' { '9' } }
+      })
+  }
   $s = $s -replace '[^\p{L}\p{N}]', ''
+  # 覚えすぎない（とても多くなったら忘れて、覚え直す）
+  if ($script:NormCache.Count -ge 50000) { $script:NormCache.Clear() }
+  $script:NormCache[$key] = $s
   return $s
 }
 
-function Get-Bigrams([string]$s) {
-  $set = New-Object 'System.Collections.Generic.HashSet[string]'
-  if ($s.Length -eq 1) { [void]$set.Add($s) }
-  for ($i = 0; $i -lt $s.Length - 1; $i++) { [void]$set.Add($s.Substring($i, 2)) }
-  return ,$set
-}
+# 2文字ずつに区切った集まり（中身は下の C#。OwnedMatch2 はこの関数より後で作るが、呼ぶのは読み込みが済んでから）
+function Get-Bigrams([string]$s) { return , ([OwnedMatch2]::Bigrams($s)) }
 
 # 照合の重い部分（全候補との比較）は C# で行う。PowerShell のループだと、数百×数千件で十数秒〜1分かかるため。
 # 中身は以前の PowerShell 版と同じ計算です。
@@ -72,6 +80,22 @@ public static class OwnedMatch2 {
       if (s > best) { best = s; idx = i; }
     }
     return new double[] { idx, best, 0 };
+  }
+  // 2文字ずつに区切った集まり（1 文字ならその 1 文字、空なら空）。Get-Bigrams の中身（PowerShell のループだと 2000 件で 1 秒ほどかかるため）
+  public static HashSet<string> Bigrams(string s) {
+    var set = new HashSet<string>();
+    if (string.IsNullOrEmpty(s)) return set;
+    if (s.Length == 1) { set.Add(s); return set; }
+    for (int i = 0; i < s.Length - 1; i++) set.Add(s.Substring(i, 2));
+    return set;
+  }
+  // パスの親を近い順に（自分は含まない。末尾の \ は外す）。Get-PathAncestors の中身
+  public static string[] Ancestors(string path) {
+    var list = new List<string>();
+    if (string.IsNullOrEmpty(path)) return list.ToArray();
+    string p = System.IO.Path.GetDirectoryName(path);
+    while (!string.IsNullOrEmpty(p)) { list.Add(p.TrimEnd('\\')); p = System.IO.Path.GetDirectoryName(p); }
+    return list.ToArray();
   }
 }
 '@

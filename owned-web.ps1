@@ -280,6 +280,8 @@ function Invoke-Request($Ctx) {
       # ブラウザに覚えさせ、変わっていなければ 304 で返す（ライブラリを開くたびに全部の表紙を読み直さない。取り直したら日時が変わる）
       $mod = [IO.File]::GetLastWriteTimeUtc($cover)
       $head = @{ 'Last-Modified' = $mod.ToString('r'); 'Cache-Control' = 'no-cache' }
+      # ?v=（取った日時）付きの URL は、取り直すと変わるので、ブラウザがずっと覚えてよい（聞き直しにも来ない）
+      if ($r.QueryString['v']) { $head['Cache-Control'] = 'private, max-age=31536000, immutable' }
       if (Test-NotModified ([string]$r.Headers['If-Modified-Since']) $mod) { Send-Response $Ctx 304 ([byte[]]@()) (Get-WebContentType $cover) -Headers $head; return }
       Send-Response $Ctx 200 ([IO.File]::ReadAllBytes($cover)) (Get-WebContentType $cover) -Headers $head; return
     }
