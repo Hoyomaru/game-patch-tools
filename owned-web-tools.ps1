@@ -165,32 +165,33 @@ $script:JobFinishers['rename-search'] = {
   [ordered]@{ searched = [int]$Result.Searched; gaveUp = [bool]$Result.GaveUp; needTitles = @(Get-RenameNeedTitles).Count }
 }
 
-# 正式な作品名を取る（送るのは番号だけ）。$Fake があれば、その答え
-function Get-TitlesFor([string[]]$Codes, $Fake) {
-  if ($Fake) { $t = @{}; foreach ($c in $Codes) { if ($Fake.Titles[$c]) { $t[$c] = $Fake.Titles[$c] } }; return $t }
-  return (Get-StoreTitles $Codes)
-}
-
+# 正式な作品名を取る（送るのは番号だけ）。$A.Fake があれば、その答え
 $script:RenameTitlesBody = {
   param($Job, $A)
   $Job.Message = '作品名を取っています…（送るのは番号だけ）'
-  if ($A.Fake) { $t = @{}; foreach ($c in @($A.Codes)) { if ($A.Fake.Titles[$c]) { $t[$c] = $A.Fake.Titles[$c] } }; return @{ Titles = $t } }
-  @{ Titles = (Get-StoreTitles @($A.Codes)) }
+  if ($A.Fake) { $t = @{}; foreach ($c in @($A.Codes)) { if ($A.Fake.Titles[$c]) { $t[$c] = $A.Fake.Titles[$c] } }; return @{ Titles = $t; Codes = @($A.Codes) } }
+  @{ Titles = (Get-StoreTitles @($A.Codes)); Codes = @($A.Codes) }
 }
 
+# code を送ると、その番号だけ取る（一覧で番号を入れたとき）。ほかの番号は、送ってよいと言われていないので送らない
 Register-Route 'POST' '/api/rename/titles' {
   param($Req)
   if (-not $script:Rename.Collected) { throw '先に「対象を集める」を押してください。' }
-  $id = Start-OwnedJob $JobHost 'rename-titles' $script:RenameTitlesBody @{ Codes = @(Get-RenameNeedTitles); Fake = (Read-FakeDLsite) }
+  $one = $(if ($Req.Body) { ([string]$Req.Body.code).Trim() } else { '' })
+  if ($one) {
+    $codes = @()
+    if (-not $script:Rename.Titles.ContainsKey($one) -and @(@($script:Rename.Targets) | Where-Object { $_ -and $_.Code -eq $one }).Count) { $codes = @($one) }
+  } else { $codes = @(Get-RenameNeedTitles) }
+  $id = Start-OwnedJob $JobHost 'rename-titles' $script:RenameTitlesBody @{ Codes = $codes; Fake = (Read-FakeDLsite) }
   @{ id = $id }
 }
 
 $script:JobFinishers['rename-titles'] = {
   param($Result)
-  $need = @(Get-RenameNeedTitles)
   foreach ($k in $Result.Titles.Keys) { $script:Rename.Titles[$k] = $Result.Titles[$k] }
   Update-TargetStates $script:Rename.Targets $script:Rename.Titles
-  [ordered]@{ fetched = @($Result.Titles.Keys).Count; failed = @($need | Where-Object { -not $script:Rename.Titles.ContainsKey($_) }).Count }
+  # 取れなかった数は、頼んだ番号のうちで数える（一覧のほかの「作品名を取っていない」行は数えない）
+  [ordered]@{ fetched = @($Result.Titles.Keys).Count; failed = @(@($Result.Codes) | Where-Object { $_ -and -not $script:Rename.Titles.ContainsKey($_) }).Count }
 }
 
 Register-Route 'GET' '/api/rename' { param($Req) Get-RenameDto }
@@ -210,13 +211,16 @@ Register-Route 'POST' '/api/rename/{id}/code' {
   $clue = $t.Clue
   if (-not (Set-TargetCode $t ([string]$Req.Body.text))) { throw 'RJ番号（RJ01234567 など）か、DLsite・Steam・FANZA・BOOTH・Getchu・DiGiket の作品ページの URL を入れてください。ほかのお店の作品は、作品名を入れてください。' }
   $t.Clue = $(if ($clue -eq 'inside') { 'inside' } elseif (Test-StoreCode $t.Code) { 'store' } else { 'search' })
-  if (-not $script:Rename.Titles.ContainsKey($t.Code)) {
-    $got = Get-TitlesFor @($t.Code) (Read-FakeDLsite)
-    foreach ($k in $got.Keys) { $script:Rename.Titles[$k] = $got[$k] }
-  }
   Update-TargetStates $script:Rename.Targets $script:Rename.Titles
-  $needTitle = (Test-StoreCode $t.Code) -and -not $script:Rename.Titles[$t.Code]
-  @{ needTitle = $needTitle; store = $(if ($needTitle) { [string]$t.Code } else { '' }); list = (Get-RenameDto) }
+  # 作品名はここで取らない（お店が遅いと最長 30 秒、画面全体が止まるため）。
+  # fetchTitle のときは、画面が続けて /api/rename/titles に code を送り、裏の処理で取る（進み具合と「やめる」が出る）
+  $fetch = -not $script:Rename.Titles.ContainsKey($t.Code)
+  $isStore = [bool](Test-StoreCode $t.Code)
+  $needTitle = $isStore -and -not $fetch -and -not $script:Rename.Titles[$t.Code]
+  @{
+    needTitle = $needTitle; fetchTitle = $fetch; code = [string]$t.Code
+    store = $(if ($isStore) { [string]$t.Code } else { '' }); list = (Get-RenameDto)
+  }
 }
 
 Register-Route 'POST' '/api/rename/{id}/manual' {

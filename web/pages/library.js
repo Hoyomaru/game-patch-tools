@@ -306,7 +306,7 @@ export function mountLibrary(root, ctx) {
     }, v === 'table' ? '表' : 'カード'));
     countBox = el('span', { class: 'muted lib-count', role: 'status' });
     const tools = el('div', { class: 'lib-tools' },
-      searchInput(ctx, v => { s.text = v; s.limit = ROW_LIMIT; refreshList(); }, '作品名・RJ 番号・メモで探す'),
+      searchInput(ctx, v => { s.text = v; s.limit = ROW_LIMIT; refreshList(); }, '作品名・RJ 番号・メモで探す', s.text),
       showSelect,
       select('印', markOptions, s.mark, v => { s.mark = v; }),
       select('並べ替え', LIBRARY_SORTS, s.sort, v => { s.sort = v; }),

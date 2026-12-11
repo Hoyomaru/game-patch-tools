@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AS Patch Finder（検索結果のバージョン整理）
 // @namespace    local.patch-finder
-// @version      1.18.0
+// @version      1.18.1
 // @description  検索結果のタイトルからバージョン・作品コード・更新日を抜き出し、作品ごとにまとめて最新版をハイライトします。作品コードのリストを順番に自動検索して、見つかったスレッドのURLを集めることもできます。持っている作品・気になる作品の印をASのページに、検索結果を DLsite の作品ページに出します。
 // @icon         https://www.anime-sharing.com/styles/io/images/favicon.png
 // @homepageURL  https://github.com/Hoyomaru/game-patch-tools
@@ -1150,12 +1150,14 @@
         }
         tried.add(code);   // 「多すぎる」で待った作品はここに来ないので、もう一度検索される
         refreshPanel();
-        sendToOwned(false);
+        sendToOwnedSoon();
         if (nextCode()) await wait(auto.interval * 1000, '次の検索まで待機中');
       }
     } finally {
       running = false;
       stopCtl = null;
+      // 間引いてまだ送っていない結果があれば、止めたときに送る（すべて検索したときは、上で送り済み）
+      if (ownedUnsent) sendToOwned(false);
       releaseLock();
       if (stopReq) autoMsg('一時停止しました。「開始」で続きから再開します。');
       renderPanel();
@@ -1165,8 +1167,18 @@
   // ---- 所持チェック（Web の画面）へ直接送る ----
   //   #apf-owned=…&apf-return=<port>.<合言葉> で開いたときだけ。届かなくても検索は続け、結果はパネルと TSV に残る
   const RETURN_TTL_MS = 24 * 60 * 60 * 1000;
+  // 送るのはいつもリスト全部の結果なので、1 件ごとには送らず、30 秒に 1 回までにする（リストが大きいと、
+  // 送るたびに所持チェックが全部を読み直して画面が止まるため）。最初の 1 件と、止めたとき・終わったときは必ず送る
+  const OWNED_SEND_EVERY_MS = 30 * 1000;
+  let ownedSentAt = 0, ownedUnsent = false;
+  function sendToOwnedSoon(now = Date.now()) {
+    ownedUnsent = true;
+    if (now - ownedSentAt < OWNED_SEND_EVERY_MS) return;
+    sendToOwned(false);
+  }
   // 届かなかったら returnFailed を立てる。知らせは autoMsg が毎回後ろに付ける（returnNote）
   function sendToOwned(done) {
+    ownedSentAt = Date.now(); ownedUnsent = false;
     const r = auto.returnTo;
     if (!r || returnBlocked || auto.list !== 'owned' || Date.now() - r.at > RETURN_TTL_MS || typeof GM_xmlhttpRequest !== 'function') return Promise.resolve('');
     const failed = () => { const first = !returnFailed; returnFailed = true; if (first && !done) autoMsg(msgText); res0(''); };

@@ -19,7 +19,7 @@ export function asState(it) {
 
 // 絞り込みの種類（選択肢の順）
 export const LIBRARY_SHOWS = [
-  ['all', 'すべて'], ['new', '新しい版あり'], ['patch', '翻訳あり'], ['saves', 'セーブあり'],
+  ['all', 'すべて'], ['new', '新しい版あり'], ['patch', '翻訳あり'], ['asnone', 'AS になし'], ['asunchecked', 'AS 未検索'], ['saves', 'セーブあり'],
   ['played', '遊んだ記録あり'], ['unplayed', '遊んだ記録なし'],
   ['nocode', '番号なし'], ['archive', 'アーカイブ'], ['missing', '見つからない'],
 ];
@@ -31,6 +31,9 @@ const SHOW_TEST = {
   all: () => true,
   new: it => asState(it).key === 'new',
   patch: it => asState(it).patch,
+  // 番号のない作品は AS で調べないので、どちらにも入らない
+  asnone: it => asState(it).key === 'none',
+  asunchecked: it => asState(it).key === 'unchecked',
   nocode: it => !it.code,
   saves: it => !!it.saves,
   played: hasPlayed,

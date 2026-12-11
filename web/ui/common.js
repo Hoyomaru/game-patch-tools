@@ -61,10 +61,24 @@ export function failedState(message, retry) {
     retry ? el('button', { type: 'button', class: 'btn', onclick: retry }, 'もう一度読む') : null);
 }
 
-// 絞り込みの欄。打ち終わるのを少し待ってから onChange(文字) を呼ぶ（長い一覧を 1 文字ごとに描き直さない）
-export function searchInput(ctx, onChange, label = '作品名・RJ 番号で絞り込む') {
-  const input = el('input', { class: 'input search', type: 'search', placeholder: label, 'aria-label': label });
+// 絞り込みの欄。打ち終わるのを少し待ってから onChange(文字) を呼ぶ（長い一覧を 1 文字ごとに描き直さない）。
+// value は描き直すときの今の言葉（描き直しで欄だけ空になり、一覧は絞り込まれたまま、にならないように）
+export function searchInput(ctx, onChange, label = '作品名・RJ 番号で絞り込む', value = '') {
+  const input = el('input', { class: 'input search', type: 'search', placeholder: `${label}（/ キー）`, 'aria-label': label, 'aria-keyshortcuts': '/' });
+  input.value = value;
   let cancel = null;
   input.addEventListener('input', () => { cancel?.(); cancel = ctx.after(150, () => onChange(input.value)); });
+  // 「/」でこの欄へ移る（文字を入れている欄・確認の欄にいるときは、ふつうに「/」を入れる）
+  const onKey = e => {
+    // 画面に出ていない欄（描き直して外れたもの・まだ出していないもの）は動かない
+    if (e.key !== '/' || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented || !input.isConnected) return;
+    const t = e.target;
+    if (t instanceof Element && (t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'))) return;
+    e.preventDefault();
+    input.focus();
+    input.select();
+  };
+  document.addEventListener('keydown', onKey);
+  ctx.onClose(() => document.removeEventListener('keydown', onKey));
   return input;
 }
