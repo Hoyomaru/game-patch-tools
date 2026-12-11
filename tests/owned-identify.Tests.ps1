@@ -183,6 +183,13 @@ Describe 'New-SearchTerm' {
   It '版と括弧を除く' { New-SearchTerm 'かくうRPG_v1.02 (体験版)' $false | Should Be 'かくうRPG' }
   It 'アーカイブは拡張子を除く' { New-SearchTerm 'かくう ver2.zip' $true | Should Be 'かくう' }
   It '_ や - は空白にして1つにまとめる' { New-SearchTerm 'kakuu__game--x' $false | Should Be 'kakuu game x' }
+  It '英語の語の一部（Demon の demo・Industrial の trial・Patchwork の patch・Englishman の english）は消さない' {
+    New-SearchTerm 'Demon Kakuu' $false | Should Be 'Demon Kakuu'
+    New-SearchTerm 'Industrial Kakuu' $false | Should Be 'Industrial Kakuu'
+    New-SearchTerm 'Patchwork Kakuu v1.2' $false | Should Be 'Patchwork Kakuu'
+    New-SearchTerm 'Englishman Kakuu' $false | Should Be 'Englishman Kakuu'
+  }
+  It '単語の demo・trial・english・patch は外す' { New-SearchTerm 'Kakuu Quest Demo English_patch' $false | Should Be 'Kakuu Quest' }
 }
 
 Describe 'ConvertFrom-DLsiteSearch' {

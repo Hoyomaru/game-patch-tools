@@ -281,7 +281,8 @@ function New-SearchTerm([string]$Name, [bool]$IsArchive) {
   $s = $s.Normalize([Text.NormalizationForm]::FormKC)
   $s = $s -replace '\[[^\]]*\]|【[^】]*】|\([^)]*\)|〔[^〕]*〕', ' '
   $s = $s -replace '(?i)(?:(?<![a-z0-9])ver(?:sion)?\.?\s*|(?<![a-z0-9])v)\d+(?:[._\-]\d+)*[a-z]?(?![\w.])', ' '
-  $s = $s -replace '(?i)(体験版|trial|demo|完全版|製品版|dl版|パッケージ版|日本語版|english|translation|patch)', ' '
+  # 英語の語は単語のときだけ外す（Demon の demo・Industrial の trial・Patchwork の patch を消さない。Normalize-Title と同じ）
+  $s = $s -replace '(?i)体験版|完全版|製品版|dl版|パッケージ版|日本語版|(?<![a-z])(?:trial|demo|english|translation|patch)(?![a-z])', ' '
   # v の付かない版（0.7.1EA・3.7.3 など、点で区切った数字）と、配布の印（win・Fixed など）
   $s = $s -replace '(?i)(?<![\p{L}\p{N}.])\d+(?:\.\d+)+[a-z]{0,3}(?![\p{L}\p{N}])', ' '
   $s = $s -replace '(?i)(?<![a-z])(win(?:dows)?(?:32|64)?|mac|linux|android|x64|x86|64bit|32bit|fixed|fix|ea|early access)(?![a-z])', ' '

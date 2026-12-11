@@ -554,6 +554,12 @@ function Step-PlayTracking([hashtable]$Sessions, [string]$NotesPath, $Procs, [da
 
 # ---------- 6. 画面に渡す形 ----------
 
+# フォルダかファイルがあるか（Test-Path -LiteralPath と同じ答え。作品の数だけ呼ぶので、速い .NET で見る）
+function Test-LibraryPathExists([string]$Path) {
+  if (-not $Path) { return $false }
+  return ([IO.Directory]::Exists($Path) -or [IO.File]::Exists($Path))
+}
+
 # 目録の行に、AS の結果（ConvertFrom-ASRows の戻り値）・印とメモ・表紙・遊んだ記録を付ける。あるかないかもここで確かめる
 # $Sessions（数えている途中のもの）があれば、その分も足し、playing を真にする
 function Get-LibraryDtos($Items, $ASInfo, $Notes, $Covers, $Sessions = $null) {
@@ -573,7 +579,7 @@ function Get-LibraryDtos($Items, $ASInfo, $Notes, $Covers, $Sessions = $null) {
       key = $key; path = $it.Path; name = $it.Name
       title = $(if ($c -and $c.title) { [string]$c.title } else { [string]$it.Name })
       code = [string]$it.Code; version = [string]$it.Version; isArchive = [bool]$it.IsArchive
-      exists = [bool](Test-Path -LiteralPath $it.Path); size = [long]$it.Size; modified = (& $date $it.Modified)
+      exists = (Test-LibraryPathExists ([string]$it.Path)); size = [long]$it.Size; modified = (& $date $it.Modified)
       saves = $(if ($it.Saves) { [ordered]@{ count = [int]$it.Saves.Count; bytes = [long]$it.Saves.Bytes; latest = (& $date $it.Saves.Latest) } } else { $null })
       as = $(if ($a) { [ordered]@{ found = [bool]$a.Found; kind = [string]$a.Kind; cmp = [string]$a.Cmp; latest = [string]$a.Version; patch = [bool]$a.Patch; url = [string]$a.Url } } else { $null })
       cover = $(if ($c -and $c.file) { '/covers/' + $c.file } else { $null })
@@ -710,11 +716,13 @@ function Remove-LibraryGone($Catalog, [string[]]$GameDirs) {
     })
   if (-not $bases.Count) { return 0 }
   $n = 0
+  # ライブラリを開くたびに全部の作品で行うので、Where-Object と Test-Path ではなく、ループと .NET で見る（2000 作品で 0.5 秒ほど違う）
   $rest = @(foreach ($it in @($Catalog.Items)) {
       if (-not $it) { continue }
       $p = [string]$it.Path
-      $under = @($bases | Where-Object { $p.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count
-      if ($under -and -not (Test-Path -LiteralPath $p)) { $n++; continue }
+      $under = $false
+      foreach ($b in $bases) { if ($p.StartsWith($b, [StringComparison]::OrdinalIgnoreCase)) { $under = $true; break } }
+      if ($under -and -not (Test-LibraryPathExists $p)) { $n++; continue }
       $it
     })
   if ($n) { $Catalog.Items = [object[]]$rest }
