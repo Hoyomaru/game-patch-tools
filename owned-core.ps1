@@ -432,13 +432,18 @@ function ConvertFrom-ASRows([string[]]$Head, $Rows) {
     if (-not $col.ContainsKey($need)) { throw "AS Patch Finder の TSV ではないようです（「$need」の列がありません）。" }
   }
   $get = { param($cells, $name) if ($col.ContainsKey($name) -and $col[$name] -lt $cells.Count) { $cells[$col[$name]] } else { '' } }
+  # すべての行で読む列（作品コード・種類・最新）は、先に列の番号にしておき、番号で読む。
+  # セルを読むたびに $get（scriptblock）を呼んだり、行ごとにパイプラインで文字にしたりすると、
+  # 数千行で数秒かかる（PowerShell 5.1）。AS Patch Finder は 1 作品調べるたびに全部の行を送ってくるので、そのたびに待たせていた
+  $iCode = [int]$col['作品コード']; $iKind = [int]$col['種類']; $iLatest = [int]$col['最新']
   $res = @{}
   foreach ($row in @($Rows)) {
-    $cells = @($row | ForEach-Object { [string]$_ })
-    if (-not ($cells -join '').Trim()) { continue }
-    $code = (& $get $cells '作品コード').Trim().ToUpperInvariant()
+    $cells = [string[]]@($row)
+    if (-not ([string]::Join('', $cells)).Trim()) { continue }
+    $n = $cells.Count
+    $code = if ($iCode -lt $n) { $cells[$iCode].Trim().ToUpperInvariant() } else { '' }
     if (-not $code) { continue }
-    $kind = & $get $cells '種類'
+    $kind = if ($iKind -lt $n) { $cells[$iKind] } else { '' }
     $cur = $res[$code]
     if (-not $cur) {
       $cur = [pscustomobject]@{ Found = $false; Kind = ''; Version = ''; Url = ''; Title = ''; Mark = (& $get $cells '印'); Cmp = ''; LocalVer = ''; Patch = $false; Count = 0 }
@@ -446,7 +451,7 @@ function ConvertFrom-ASRows([string[]]$Head, $Rows) {
     }
     if ($kind -in 'なし', 'エラー', '未検索') { if (-not $cur.Found) { $cur.Kind = $kind }; continue }
     $cur.Found = $true; $cur.Kind = '見つかった'; $cur.Count++
-    if ((& $get $cells '最新') -eq '★') {
+    if ($iLatest -lt $n -and $cells[$iLatest] -eq '★') {
       $cur.Version = & $get $cells 'バージョン'; $cur.Url = & $get $cells 'URL'; $cur.Title = & $get $cells 'タイトル'
       $cur.Patch = ((& $get $cells 'パッチ/翻訳') -eq '○'); $cur.Cmp = & $get $cells '手元と比べて'
       $cur.LocalVer = & $get $cells '手元の版'

@@ -107,11 +107,12 @@ function Read-WebState([string]$Path) {
     $o = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($k in 'ReceivedAt', 'OwnedAt', 'CheckStartedAt', 'DoneAt', 'WishReceivedAt') { if ($o.$k) { $s.$k = [string]$o.$k } }
     if ($null -ne $o.WishHead) { $s.WishHead = @($o.WishHead | ForEach-Object { [string]$_ }) }
-    if ($null -ne $o.WishRows) { $s.WishRows = @($o.WishRows | ForEach-Object { , @($_ | ForEach-Object { [string]$_ }) }) }
+    # 行は [string[]] で文字にする（行ごとにパイプラインを通すと、数千行で 0.5 秒ほどかかる）
+    if ($null -ne $o.WishRows) { $s.WishRows = @(foreach ($r in @($o.WishRows)) { , [string[]]@($r) }) }
     $s.Done = [bool]$o.Done
     if ($o.Logs) { foreach ($p in $o.Logs.PSObject.Properties) { $s.Logs[$p.Name] = [string]$p.Value } }
     foreach ($k in 'Head', 'MissingDirs', 'UnreadableDirs') { if ($null -ne $o.$k) { $s.$k = @($o.$k | ForEach-Object { [string]$_ }) } }
-    if ($null -ne $o.Rows) { $s.Rows = @($o.Rows | ForEach-Object { , @($_ | ForEach-Object { [string]$_ }) }) }
+    if ($null -ne $o.Rows) { $s.Rows = @(foreach ($r in @($o.Rows)) { , [string[]]@($r) }) }
     if ($null -ne $o.Owned) {
       $s.Owned = @($o.Owned | ForEach-Object { [pscustomobject]@{ Code = [string]$_.Code; Path = [string]$_.Path; Name = [string]$_.Name; Version = [string]$_.Version } })
     }

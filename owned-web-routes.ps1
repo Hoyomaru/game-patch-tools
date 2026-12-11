@@ -191,8 +191,9 @@ $script:JobFinishers['owned'] = {
 # $Done: AS Patch Finder が全部調べ終えたとき（TSV の読み込みも、調べ終えたものとして扱う）。このときはすぐ書く
 # 途中の結果はメモリに置き、まとめて書く（Save-ASPending）。書けなくても結果はメモリに残り、次の機会に書くので、失敗にはしない
 function Save-ASRows($Head, $Rows, [bool]$Done) {
-  $head = @($Head | ForEach-Object { [string]$_ })
-  $rows = @($Rows | ForEach-Object { , @($_ | ForEach-Object { [string]$_ }) })
+  # 行ごとにパイプラインで文字にすると数千行で 0.5 秒ほどかかるので、[string[]] で変える（$null は '' になる）
+  $head = [string[]]@($Head)
+  $rows = @(foreach ($r in @($Rows)) { , [string[]]@($r) })
   $info = ConvertFrom-ASRows $head $rows
   # 先にメモリへ置く（すぐ書くときに失敗しても、行は残って次の機会に書かれる）
   $at = (Get-Date).ToString('s')
