@@ -319,7 +319,7 @@ Describe 'レビューで見つかったこと' {
   Stop-TestServer $srv
 }
 
-Describe '照らし合わせの API' {
+Describe '照らし合わせの API' -Tag 'rust' {
   $data = Join-Path $TestDrive 'check'
   $games = Join-Path $TestDrive 'ゲーム3'
   foreach ($n in '架空の冒険2 v1.02 [RJ01000001]', '架空の旅路', '夜明けの物語') { New-Item -ItemType Directory -Force (Join-Path $games $n) | Out-Null }
@@ -388,6 +388,27 @@ Describe '照らし合わせの API' {
     $full = Invoke-Api $srv 'GET' '/api/check'
     ConvertTo-Json -InputObject @($part.rows) -Depth 5 -Compress | Should Be (ConvertTo-Json -InputObject @($full.rows) -Depth 5 -Compress)
   }
+  It '気になるリストに作品がなければ、理由つきで失敗' {
+    [void](Invoke-Api $srv 'PUT' '/api/settings' @{ bookmarkFolder = 'その他のブックマーク' })
+    $j = Invoke-JobWait $srv '/api/check/run'
+    $j.state | Should Be 'failed'
+    $j.error | Should Match 'その他のブックマーク'
+    [void](Invoke-Api $srv 'PUT' '/api/settings' @{ bookmarkFolder = 'ブックマーク バー / 架空の棚' })
+  }
+  Stop-TestServer $srv
+}
+
+# 更新の画面（AS の結果・名前の変更）とつながるところ。Rust 版は段 4 で更新を移してから通す
+Describe '照らし合わせの API：更新の画面と合わせる' {
+  $data = Join-Path $TestDrive 'check-upd'
+  $games = Join-Path $TestDrive 'ゲーム3u'
+  foreach ($n in '架空の冒険2 v1.02 [RJ01000001]', '架空の旅路', '夜明けの物語') { New-Item -ItemType Directory -Force (Join-Path $games $n) | Out-Null }
+  $bm = Join-Path $TestDrive 'export-upd\Bookmarks'
+  New-TestBookmarks $bm
+  New-CheckData $data $bm @($games)
+  $srv = Start-TestServer $data 18765
+  [void](Invoke-JobWait $srv '/api/check/run')
+
   It '更新の画面で版を直したら、前回の候補を捨てて新しい名前で照らし合わせる' {
     [void](Invoke-JobWait $srv '/api/updates/check')
     [void](Invoke-Api $srv 'POST' '/api/as-results' @{ head = $script:Head; rows = @(Row 'RJ01000001' 'v1.10' 'v1.02' '新しい版あり'); done = $true })
@@ -397,13 +418,6 @@ Describe '照らし合わせの API' {
   }
   It 'AS の結果があれば、その作品の欄に出る' {
     (Get-Row (Invoke-Api $srv 'GET' '/api/check') 'RJ01000001').as.version | Should Be 'v1.10'
-  }
-  It '気になるリストに作品がなければ、理由つきで失敗' {
-    [void](Invoke-Api $srv 'PUT' '/api/settings' @{ bookmarkFolder = 'その他のブックマーク' })
-    $j = Invoke-JobWait $srv '/api/check/run'
-    $j.state | Should Be 'failed'
-    $j.error | Should Match 'その他のブックマーク'
-    [void](Invoke-Api $srv 'PUT' '/api/settings' @{ bookmarkFolder = 'ブックマーク バー / 架空の棚' })
   }
   Stop-TestServer $srv
 }

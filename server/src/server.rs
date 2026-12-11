@@ -3,7 +3,7 @@
 
 use crate::args::Args;
 use crate::fsx;
-use crate::jobs::{JobHost, JobState};
+use crate::jobs::{JobHost, JobState, Payload};
 use crate::web;
 use chrono::NaiveDateTime;
 use serde_json::{Value, json};
@@ -21,15 +21,24 @@ pub struct Paths {
     pub covers: PathBuf,
     /// 設定（前の画面のときからの名前のまま）
     pub settings: PathBuf,
+    /// 「たぶん持っている」を自分で確かめた結果
+    pub links: PathBuf,
+    /// ブックマークのバックアップ（消したブックマーク＝持っている作品の判定にも使う）
+    pub backups: PathBuf,
+    /// Edge の拡張機能「所持チェック ブックマーク係」
+    pub extension: PathBuf,
 }
 
 impl Paths {
     pub fn new(app_root: PathBuf, data_dir: PathBuf) -> Paths {
         Paths {
             web_root: app_root.join("web"),
+            extension: app_root.join("edge-extension"),
             lock: data_dir.join("owned-web.lock"),
             covers: data_dir.join("covers"),
             settings: data_dir.join("owned-gui-settings.json"),
+            links: data_dir.join("owned-links.json"),
+            backups: data_dir.join("bookmark-backups"),
             data_dir,
         }
     }
@@ -75,8 +84,9 @@ pub enum ApiError {
 
 pub type ApiResult = Result<Reply, ApiError>;
 type Handler = fn(&App, &Req) -> ApiResult;
-/// 裏の処理の後始末（処理の種類ごと。終わったあとにサーバーの中で 1 回だけ呼ぶ。結果を受けて新しい結果を返す）
-pub type Finisher = fn(&App, Value) -> Result<Value, ApiError>;
+/// 裏の処理の後始末（処理の種類ごと。終わったあとにサーバーの中で 1 回だけ呼ぶ。結果を受けて新しい結果を返す）。
+/// 2 つ目は処理が JobCtx::keep で渡した中身（なければ None）
+pub type Finisher = fn(&App, Value, Option<Payload>) -> Result<Value, ApiError>;
 
 enum Seg {
     Lit(&'static str),
@@ -125,6 +135,8 @@ pub struct App {
     pub serial: Mutex<()>,
     /// 後始末を 2 回しない
     finish_lock: Mutex<()>,
+    /// 照らし合わせの結果と手元の候補（起動し直したら照らし合わせ直す）
+    pub check: Mutex<crate::check::CheckState>,
     routes: Vec<Route>,
     finishers: HashMap<&'static str, Finisher>,
 }
@@ -149,12 +161,18 @@ impl App {
             }),
             serial: Mutex::new(()),
             finish_lock: Mutex::new(()),
+            check: Mutex::default(),
             routes: Vec::new(),
             finishers: HashMap::new(),
         };
         register_core(&mut app);
         crate::settings::register(&mut app);
+        crate::check::register(&mut app);
         app
+    }
+
+    pub fn check(&self) -> MutexGuard<'_, crate::check::CheckState> {
+        guard(&self.check)
     }
 
     /// 道順を足す。パスの {name} は Req.params で受け取れる。先に足したものが先に合う
@@ -169,7 +187,6 @@ impl App {
         self.routes.push(Route { method, segs, handler });
     }
 
-    #[allow(dead_code)] // 段 3 から使う（照らし合わせ・更新などの後始末）
     pub fn finisher(&mut self, kind: &'static str, f: Finisher) {
         self.finishers.insert(kind, f);
     }
@@ -190,13 +207,13 @@ impl App {
     pub fn complete_finished_jobs(&self) {
         let _g = guard(&self.finish_lock);
         for j in self.jobs.unfinished(|k| self.finishers.contains_key(k)) {
-            let result = {
+            let (result, payload) = {
                 let mut d = j.data();
                 d.finished = true;
-                std::mem::take(&mut d.result)
+                (std::mem::take(&mut d.result), d.payload.take())
             };
             let f = self.finishers[j.kind.as_str()];
-            let out = f(self, result);
+            let out = f(self, result, payload);
             let mut d = j.data();
             match out {
                 Ok(v) => d.result = v,
@@ -534,7 +551,7 @@ mod tests {
     #[test]
     fn job_status_waits_for_finisher() {
         let mut a = app();
-        a.finisher("demo", |_, v| Ok(json!({ "finished": v })));
+        a.finisher("demo", |_, v, _| Ok(json!({ "finished": v })));
         let id = a.jobs.start("demo", Box::new(|_| Ok(json!(1)))).unwrap();
         while a.jobs.is_busy() {
             std::thread::sleep(std::time::Duration::from_millis(5));

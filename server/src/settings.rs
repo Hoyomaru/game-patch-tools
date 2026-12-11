@@ -27,11 +27,27 @@ pub struct Settings {
     pub extension_ready: bool,
 }
 
-/// ファイルを UTF-8 で読む（Get-Content -Encoding UTF8 と同じく、頭の BOM を外し、読めない並びは置き換える）
+/// ファイルを UTF-8 で読む（Get-Content -Encoding UTF8 と同じく、頭の BOM を外し、読めない並びは置き換える。
+/// UTF-16 の BOM があれば UTF-16 として読む）
 pub fn read_text(path: &Path) -> std::io::Result<String> {
     let bytes = std::fs::read(path)?;
-    let text = String::from_utf8_lossy(&bytes);
-    Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
+    let utf16 = |rest: &[u8], le: bool| {
+        let units: Vec<u16> = rest
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| if le { u16::from_le_bytes(c) } else { u16::from_be_bytes(c) })
+            .collect();
+        String::from_utf16_lossy(&units)
+    };
+    Ok(match bytes.as_slice() {
+        [0xFF, 0xFE, rest @ ..] => utf16(rest, true),
+        [0xFE, 0xFF, rest @ ..] => utf16(rest, false),
+        _ => {
+            let text = String::from_utf8_lossy(&bytes);
+            text.strip_prefix('\u{feff}').unwrap_or(&text).to_string()
+        }
+    })
 }
 
 /// JSON のファイルを読む。空のファイルは null（ConvertFrom-Json と同じ）。読めなければ Err

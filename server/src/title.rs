@@ -123,12 +123,88 @@ impl CiView {
         CiView { view, map: Some(map) }
     }
 
+    /// 小文字にしていない名前から作る（1 文字ずつ ToLowerInvariant と CULTURE_LOWER_EXTRA をかける）
+    fn raw(s: &str) -> CiView {
+        let mut view = String::with_capacity(s.len());
+        let mut map = Vec::new();
+        let mut moved = false;
+        for (i, c) in s.char_indices() {
+            map.push((view.len(), i));
+            let l = lower_char(c);
+            moved |= l.len_utf8() != c.len_utf8();
+            view.push(l);
+        }
+        map.push((view.len(), s.len()));
+        CiView {
+            view,
+            map: moved.then_some(map),
+        }
+    }
+
     fn orig(&self, pos: usize) -> usize {
         match &self.map {
             None => pos,
             Some(m) => m[m.binary_search_by_key(&pos, |&(v, _)| v).expect("文字の境目")].1,
         }
     }
+}
+
+/// 大文字小文字を区別しない比べ方で見る 1 文字（ToLowerInvariant のあとに CULTURE_LOWER_EXTRA）
+fn lower_char(c: char) -> char {
+    let l = match LOWER.binary_search_by_key(&(c as u32), |&(from, _)| from) {
+        Ok(i) => char::from_u32(LOWER[i].1).unwrap_or(c),
+        Err(_) => c,
+    };
+    culture_extra(l).unwrap_or(l)
+}
+
+/// 小文字の式を、小文字にしていない文字に、PowerShell の -match（大文字小文字を区別しない）と同じく当てる。
+/// 式は小文字で書く（\D・\S などの大文字の書き方は使わない）
+pub fn ci_is_match(re: &Regex, s: &str) -> bool {
+    re.is_match(&CiView::raw(s).view).unwrap_or(false)
+}
+
+/// ci_is_match の置き換え（PowerShell の -replace）
+pub fn ci_replace(re: &Regex, s: &str, rep: &str) -> String {
+    let v = CiView::raw(s);
+    let mut out = String::with_capacity(s.len());
+    let mut last = 0;
+    for m in re.find_iter(&v.view).filter_map(|m| m.ok()) {
+        let (a, b) = (v.orig(m.start()), v.orig(m.end()));
+        out.push_str(&s[last..a]);
+        out.push_str(rep);
+        last = b;
+    }
+    out.push_str(&s[last..]);
+    out
+}
+
+/// ci_is_match の最初に合ったところ（( ) の 1 つ目。元の文字で返す）
+pub fn ci_capture1(re: &Regex, s: &str) -> Option<String> {
+    let v = CiView::raw(s);
+    let caps = re.captures(&v.view).ok()??;
+    let g = caps.get(1)?;
+    Some(s[v.orig(g.start())..v.orig(g.end())].to_string())
+}
+
+/// 文字に合わせた正規表現の式（PowerShell の [regex]::Escape の文字を、大文字小文字を区別しない比べ方の形にしたもの）
+pub fn ci_literal(s: &str) -> String {
+    fancy_regex::escape(&CiView::raw(s).view).into_owned()
+}
+
+/// 大文字小文字を区別しない等しさ（PowerShell の -eq に近いもの。1 文字ずつ小文字にして比べる）
+pub fn ci_eq(a: &str, b: &str) -> bool {
+    a.chars().map(lower_char).eq(b.chars().map(lower_char))
+}
+
+/// 大文字小文字をそろえた形（覚えておく表の鍵に使う）
+pub fn ci_key(s: &str) -> String {
+    s.chars().map(lower_char).collect()
+}
+
+/// 「| DLsite …」から後ろを外す（Read-Wishlist の作品名。-replace '\s*[|｜]\s*DLsite.*$'）
+pub fn strip_dlsite_tail(s: &str) -> String {
+    ci_replace(&DLSITE_TAIL_RE, s, "")
 }
 
 /// PowerShell の -replace（大文字小文字を区別しない）と同じ置き換え
@@ -476,57 +552,13 @@ mod tests {
 
 /// PowerShell 版（owned-core.ps1）と同じ作品名を通して、答えが同じかを比べる。powershell.exe（5.1）を使う
 #[cfg(test)]
-mod ps_diff {
+pub(crate) mod ps_diff {
     use super::*;
-    use serde_json::{Value, json};
-    use std::path::PathBuf;
-    use std::process::Command;
+    use crate::testutil::{Lcg, repo, run_ps};
+    use serde_json::json;
 
-    fn repo() -> PathBuf {
-        PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
-    }
-
-    fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("owned-web-psdiff-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        d.join(name)
-    }
-
-    /// PowerShell のスクリプトを動かし、Out に書いた JSON を返す
-    fn run_ps(script: &str, input: &Value) -> Value {
-        let ps1 = temp("diff.ps1");
-        let inp = temp("in.json");
-        let out = temp("out.json");
-        // 中は ASCII だけ（BOM なしでも 5.1 が読める）
-        std::fs::write(&ps1, script).unwrap();
-        std::fs::write(&inp, serde_json::to_vec(input).unwrap()).unwrap();
-        let st = Command::new("powershell.exe")
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-            .arg(&ps1)
-            .arg("-Root")
-            .arg(repo())
-            .arg("-In")
-            .arg(&inp)
-            .arg("-Out")
-            .arg(&out)
-            .status()
-            .expect("powershell.exe を起動できません");
-        assert!(st.success(), "PowerShell が失敗しました");
-        let text = std::fs::read_to_string(&out).unwrap();
-        serde_json::from_str(text.trim_start_matches('\u{feff}')).unwrap()
-    }
-
-    /// 決まった並びの乱数（毎回同じ作品名を作る）
-    struct Lcg(u64);
-    impl Lcg {
-        fn next(&mut self, n: usize) -> usize {
-            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-            ((self.0 >> 33) % n as u64) as usize
-        }
-    }
-
-    /// 作品名の部品（すべて架空）。.NET とちがいが出やすい文字も入れる
-    const PARTS: &[&str] = &[
+    /// 作品名の部品（すべて架空）。.NET とちがいが出やすい文字も入れる（照らし合わせの突き合わせでも使う）
+    pub(crate) const PARTS: &[&str] = &[
         "架空の冒険",
         "架空の物語",
         "Fiction Tale",

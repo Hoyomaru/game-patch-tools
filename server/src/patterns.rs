@@ -10,3 +10,10 @@ pub const SEQUEL_MARK: &str = r#"前編|中編|後編|完結編|上巻|中巻|�
 /// 版の種類を表す語（Normalize-Title で外す）
 pub const EDITION_WORDS: &str =
     r#"体験版|完全版|製品版|dl版|パッケージ版|日本語版|(?<![a-z])(?:trial|demo|english|translation|patch)(?![a-z])"#;
+
+/// ゲームの中によくあるフォルダ（$script:GameInternalDirRe。候補にせず、中にも入らない）
+pub const GAME_INTERNAL_DIR: &str = r#"^(?:www|data|save|saves|savedata|audio|bgm|se|sound|sounds|music|movie|movies|video|img|image|images|graphics|pictures|fonts?|js|css|locales|swiftshader|system|game|lib|libs|plugins?|icons?|effects|monobleedingedge|.+_data)$"#;
+
+/// ドライブの直下にある、Windows が使う隠しフォルダ（$script:SystemDirRe。開けなくてよい）
+pub const SYSTEM_DIR: &str =
+    r#"^(?:System Volume Information|\$RECYCLE\.BIN|Recovery|Config\.Msi|\$WinREAgent|\$SysReset|\$Windows\.~BT|\$Windows\.~WS)$"#;

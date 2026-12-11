@@ -1,11 +1,15 @@
-// Windows の部品：名前付き Mutex（二重起動の防止）、プロセスが生きているか、知らせの窓、画面（Edge のアプリ窓）を開く
+// Windows の部品：名前付き Mutex（二重起動の防止・保存の順番待ち）、プロセスが生きているか・動いているプロセスの名前、
+// 知らせの窓、画面（Edge のアプリ窓）やファイルを開く
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::ptr::null_mut;
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, STILL_ACTIVE, WAIT_ABANDONED, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, STILL_ACTIVE, WAIT_ABANDONED, WAIT_OBJECT_0};
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
 use windows_sys::Win32::System::Threading::{
-    CreateMutexW, GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, ReleaseMutex, WaitForSingleObject,
+    CreateMutexW, GetExitCodeProcess, INFINITE, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, ReleaseMutex, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW, SW_SHOWNORMAL};
@@ -86,7 +90,62 @@ pub fn error_box(text: &str, caption: &str) {
     unsafe { MessageBoxW(null_mut(), t.as_ptr(), c.as_ptr(), MB_OK | MB_ICONERROR) };
 }
 
-fn shell_open(file: &str, params: Option<&str>) -> bool {
+/// 名前付き Mutex を取るまで待ち、closure を動かしてから手放す（ほかのプロセスの PowerShell 版とも順番を守る）。
+/// 前の持ち主が手放さずに終わっていた（abandoned）ときも取れたとみなす。作れなければ待たずに動かす
+pub fn with_named_mutex<T>(name: &str, f: impl FnOnce() -> T) -> T {
+    let w = wide(name);
+    // SAFETY: w は 0 で終わる UTF-16。作れた HANDLE は最後に閉じる
+    let handle = unsafe { CreateMutexW(null_mut(), 0, w.as_ptr()) };
+    if handle.is_null() {
+        return f();
+    }
+    // SAFETY: handle は上で作った有効な Mutex
+    let r = unsafe { WaitForSingleObject(handle, INFINITE) };
+    let held = r == WAIT_OBJECT_0 || r == WAIT_ABANDONED;
+    struct Release(HANDLE, bool);
+    impl Drop for Release {
+        fn drop(&mut self) {
+            // SAFETY: 取ったスレッドで手放し、HANDLE を 1 回だけ閉じる（closure が panic しても）
+            unsafe {
+                if self.1 {
+                    ReleaseMutex(self.0);
+                }
+                CloseHandle(self.0);
+            }
+        }
+    }
+    let _release = Release(handle, held);
+    f()
+}
+
+/// 動いているプロセスの名前（拡張子 .exe を外したもの。重複あり）
+pub fn process_names() -> Vec<String> {
+    let mut out = Vec::new();
+    // SAFETY: 写しの HANDLE は最後に閉じる。PROCESSENTRY32W は dwSize を入れてから渡す
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE {
+            return out;
+        }
+        let mut e: PROCESSENTRY32W = std::mem::zeroed();
+        e.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        let mut ok = Process32FirstW(snap, &mut e) != 0;
+        while ok {
+            let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+            let name = String::from_utf16_lossy(&e.szExeFile[..len]);
+            let stem = match name.len().checked_sub(4) {
+                Some(i) if name.is_char_boundary(i) && name[i..].eq_ignore_ascii_case(".exe") => name[..i].to_string(),
+                _ => name,
+            };
+            out.push(stem);
+            ok = Process32NextW(snap, &mut e) != 0;
+        }
+        CloseHandle(snap);
+    }
+    out
+}
+
+pub fn shell_open(file: &str, params: Option<&str>) -> bool {
     let verb = wide("open");
     let f = wide(file);
     let p = params.map(wide);
