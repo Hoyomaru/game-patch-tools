@@ -132,6 +132,45 @@ function Save-WebState([string]$Path, $State) {
   Write-TextFileSafely $Path (ConvertTo-Json -InputObject $o -Depth 10)
 }
 
+# ---------- AS の途中結果のまとめ書き ----------
+# AS Patch Finder は 1 作品調べるたびに「全部の結果」を送ってくる。そのたびに大きな as-results.json を
+# 書き直すと、ウイルス対策ソフトなどとぶつかりやすいので、途中の結果はメモリに置き、ASSaveSeconds ごとにまとめて書く。
+# 状態を読む所は Read-WebStateNow（メモリの途中結果を重ねる）、書く所は Save-WebStateNow を使う
+$script:ASPending = $null
+$script:ASSavedAt = [datetime]::MinValue
+$script:ASSaveSeconds = 30
+
+function Set-ASPending($Head, $Rows, [string]$ReceivedAt) {
+  $script:ASPending = @{ Head = @($Head); Rows = @($Rows); ReceivedAt = $ReceivedAt }
+}
+
+# メモリの途中結果を $State に重ねて返す（無ければそのまま）
+function Merge-ASPending($State) {
+  $p = $script:ASPending
+  if ($p) { $State.Head = $p.Head; $State.Rows = $p.Rows; $State.ReceivedAt = $p.ReceivedAt }
+  return $State
+}
+
+function Read-WebStateNow([string]$Path) { Merge-ASPending (Read-WebState $Path) }
+
+# Read-WebStateNow で読んだ（途中結果を重ねた）状態を書く。書けたら途中結果は要らない
+function Save-WebStateNow([string]$Path, $State) {
+  Save-WebState $Path $State
+  $script:ASPending = $null
+  $script:ASSavedAt = Get-Date
+}
+
+# 途中結果があり、前に書いてから ASSaveSeconds たった（または -Force）なら書く。戻り値: 書いたか
+# 書けなければ途中結果を残したまま例外を投げる（次に呼ばれたときに書き直す）
+function Save-ASPending([string]$Path, [switch]$Force) {
+  if (-not $script:ASPending) { return $false }
+  if (-not $Force -and ((Get-Date) - $script:ASSavedAt).TotalSeconds -lt $script:ASSaveSeconds) { return $false }
+  # 書けなかったときも、次に試すのは ASSaveSeconds 後（サーバーのループで何度も待たない）
+  $script:ASSavedAt = Get-Date
+  Save-WebStateNow $Path (Read-WebStateNow $Path)
+  return $true
+}
+
 # Get-UpdateRows の 1 行を、画面に渡す形（JSON）にする。suggested は「版を ○○ に」に入れる版
 # $UndoLog: この作品の版を直したときの記録（「戻す」に使う）。スレッドの URL は https のものだけ渡す（javascript: などを画面のリンクにしない）
 function ConvertTo-UpdateDto($Row, [string]$UndoLog = '') {

@@ -133,7 +133,7 @@ function Test-Checking($State) {
 
 Register-Route 'GET' '/api/updates' {
   param($Req)
-  $st = Read-WebState $StatePath
+  $st = Read-WebStateNow $StatePath
   [ordered]@{
     receivedAt = $st.ReceivedAt; ownedAt = $st.OwnedAt; ownedCount = @($st.Owned).Count
     missingDirs = @($st.MissingDirs); unreadableDirs = @($st.UnreadableDirs); hasResults = [bool]$st.ReceivedAt; rows = @(Get-UpdateDtos $st)
@@ -173,13 +173,13 @@ Register-Route 'POST' '/api/updates/check' {
 $script:JobFinishers['owned'] = {
   param($Result)
   $owned = @($Result.Owned)
-  $st = Read-WebState $StatePath
+  $st = Read-WebStateNow $StatePath
   $st.Owned = $owned
   $st.OwnedAt = (Get-Date).ToString('s')
   $st.MissingDirs = @($Result.Missing)
   $st.UnreadableDirs = @($Result.Unreadable)
   if ($owned.Count) { $st.CheckStartedAt = (Get-Date).ToString('s'); $st.Done = $false; $st.DoneAt = $null }
-  Save-WebState $StatePath $st
+  Save-WebStateNow $StatePath $st
   if (-not $owned.Count) { throw 'RJ番号がわかる持っている作品が見つかりませんでした。設定の気になるリストとゲームフォルダを確かめてください。' }
   $parts = @($owned | ForEach-Object { if ($_.Version) { "$($_.Code)~$([uri]::EscapeDataString($_.Version))" } else { $_.Code } })
   $url = 'https://www.anime-sharing.com/search/#apf-owned=' + ($parts -join ',') + "&apf-return=$Port.$Token"
@@ -188,15 +188,20 @@ $script:JobFinishers['owned'] = {
 }
 
 # AS の結果（見出しと行）を確かめてから保存する。戻り値は作品の数
-# $Done: AS Patch Finder が全部調べ終えたとき（TSV の読み込みも、調べ終えたものとして扱う）
+# $Done: AS Patch Finder が全部調べ終えたとき（TSV の読み込みも、調べ終えたものとして扱う）。このときはすぐ書く
+# 途中の結果はメモリに置き、まとめて書く（Save-ASPending）。書けなくても結果はメモリに残り、次の機会に書くので、失敗にはしない
 function Save-ASRows($Head, $Rows, [bool]$Done) {
   $head = @($Head | ForEach-Object { [string]$_ })
   $rows = @($Rows | ForEach-Object { , @($_ | ForEach-Object { [string]$_ }) })
   $info = ConvertFrom-ASRows $head $rows
-  $st = Read-WebState $StatePath
-  $st.Head = $head; $st.Rows = $rows; $st.ReceivedAt = (Get-Date).ToString('s')
-  if ($Done) { $st.Done = $true; $st.DoneAt = $st.ReceivedAt }
-  Save-WebState $StatePath $st
+  # 先にメモリへ置く（すぐ書くときに失敗しても、行は残って次の機会に書かれる）
+  $at = (Get-Date).ToString('s')
+  Set-ASPending $head $rows $at
+  if ($Done) {
+    $st = Read-WebStateNow $StatePath
+    $st.Done = $true; $st.DoneAt = $at
+    Save-WebStateNow $StatePath $st
+  } else { Save-ASPendingLogged }
   return $info.Count
 }
 
@@ -216,7 +221,7 @@ Register-Route 'POST' '/api/updates/import' {
 
 # 版を直す計画。戻り値: @{ State; Owned（持っている作品の 1 件）; Row（Invoke-VersionRename に渡す形）; OldName; NewName }
 function Get-VersionRenamePlan([string]$Code, [string]$Version) {
-  $st = Read-WebState $StatePath
+  $st = Read-WebStateNow $StatePath
   $o = @($st.Owned | Where-Object { $_.Code -eq $Code }) | Select-Object -First 1
   if (-not $o) { throw 'その作品が見つかりません。「AS で更新を調べる」をやり直してください。' }
   $ver = ConvertTo-FolderVersionText $Version
@@ -259,7 +264,7 @@ Register-Route 'POST' '/api/updates/rename' {
   Set-OwnedPath $p.Owned $r.NewPath
   $p.State.Logs[$p.Owned.Code] = [string]$r.Log
   if (Get-Command Clear-CheckCandidates -ErrorAction SilentlyContinue) { Clear-CheckCandidates }
-  Save-WebState $StatePath $p.State
+  Save-WebStateNow $StatePath $p.State
   $row = @(Get-UpdateDtos $p.State | Where-Object { $_.code -eq $p.Owned.Code }) | Select-Object -First 1
   @{ row = $row; log = $r.Log; newName = $p.NewName }
 }
@@ -274,14 +279,14 @@ function Invoke-RenameUndo([string]$log) {
   $links = Read-OwnedLinks $LinksPath
   $r = Undo-FolderRename $log $links $LinksPath
   if (Get-Command Update-LibraryAfterChanges -ErrorAction SilentlyContinue) { Update-LibraryAfterChanges -Moves @($r.Moves) }
-  $st = Read-WebState $StatePath
+  $st = Read-WebStateNow $StatePath
   foreach ($e in $entries) {
     if (-not (Test-Path -LiteralPath $e.old) -or (Test-Path -LiteralPath $e.new)) { continue }
     foreach ($o in @($st.Owned | Where-Object { $_.Path -eq $e.new })) { Set-OwnedPath $o ([string]$e.old) }
   }
   if ($r.Done) { foreach ($k in @($st.Logs.Keys)) { if ($st.Logs[$k] -eq $log) { $st.Logs.Remove($k) } } }
   if ($r.Done -and (Get-Command Clear-CheckCandidates -ErrorAction SilentlyContinue)) { Clear-CheckCandidates }
-  Save-WebState $StatePath $st
+  Save-WebStateNow $StatePath $st
   @{ done = $r.Done; skipped = @($r.Skipped | ForEach-Object { [ordered]@{ name = $_.Name; reason = $_.Reason } }) }
 }
 
@@ -304,7 +309,7 @@ function Assert-NotPlaying([string[]]$Paths, [string]$What) {
 
 # 取り込みの計画。戻り値: @{ State; Owned（持っている作品の 1 件）; Plan（Get-ImportPlan） }
 function Get-NewVersionPlan([string]$Code, [string]$Source, [string]$Version) {
-  $st = Read-WebState $StatePath
+  $st = Read-WebStateNow $StatePath
   $o = @($st.Owned | Where-Object { $_.Code -eq $Code }) | Select-Object -First 1
   if (-not $o) { throw 'その作品が見つかりません。「AS で更新を調べる」をやり直してください。' }
   $plan = Get-ImportPlan $o $Source $Version @((Get-OwnedSettings).gameDirs)
@@ -350,10 +355,10 @@ Register-Route 'POST' '/api/updates/new-version' {
 
 $script:JobFinishers['new-version'] = {
   param($Result)
-  $st = Read-WebState $StatePath
+  $st = Read-WebStateNow $StatePath
   foreach ($o in @($st.Owned | Where-Object { ([string]$_.Path).TrimEnd('\') -ieq $Result.OldPath })) { Set-OwnedPath $o $Result.NewPath }
   if ($st.Logs -and $st.Logs.ContainsKey($Result.Code)) { $st.Logs.Remove($Result.Code) }
-  Save-WebState $StatePath $st
+  Save-WebStateNow $StatePath $st
   # ライブラリの行は新しい版へ移す（印・メモ・遊んだ時間はそのまま）。ごみ箱へ送ったアーカイブが目録にあれば外す
   $removed = @(if ($Result.ArchiveRemoved) { , @([string]$Result.Source, [string]$Result.NewPath) })
   if (Get-Command Update-LibraryAfterChanges -ErrorAction SilentlyContinue) {
@@ -477,7 +482,7 @@ Register-Route 'GET' '/api/check' { param($Req) Get-CheckDto }
 # 照らし合わせで使う AS の結果：更新で受け取ったものに、読み込んだ「気になる」の結果を重ねる
 function Get-ASInfoForCheck {
   $info = @{}
-  $st = Read-WebState $StatePath
+  $st = Read-WebStateNow $StatePath
   if ($st.ReceivedAt) { try { $info = ConvertFrom-ASRows $st.Head $st.Rows } catch { $info = @{} } }
   if ($st.WishReceivedAt) { try { $w = ConvertFrom-ASRows $st.WishHead $st.WishRows; foreach ($k in $w.Keys) { $info[$k] = $w[$k] } } catch { } }
   return $info
@@ -491,9 +496,9 @@ Register-Route 'POST' '/api/check/as-import' {
   $head = @($lines[0] -split "`t")
   $rows = @($lines | Select-Object -Skip 1 | ForEach-Object { , @($_ -split "`t") })
   $info = ConvertFrom-ASRows $head $rows
-  $st = Read-WebState $StatePath
+  $st = Read-WebStateNow $StatePath
   $st.WishHead = $head; $st.WishRows = $rows; $st.WishReceivedAt = (Get-Date).ToString('s')
-  Save-WebState $StatePath $st
+  Save-WebStateNow $StatePath $st
   @{ ok = $true; count = $info.Count }
 }
 

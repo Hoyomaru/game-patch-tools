@@ -297,12 +297,35 @@ function Update-OwnedLinks([string]$Path, [scriptblock]$Change, [object[]]$Argum
 
 # 文字列を UTF-8（BOM なし）でファイルに書く。いったん横の .tmp に書いてから差し替えるので、
 # 書いている途中で止まっても元のファイルは壊れない。書けなければ例外を投げる（呼ぶ側で知らせる）
+# ウイルス対策ソフトや検索インデックスが一瞬ファイルを開いていると差し替えに失敗するので、
+# そのとき（IOException）だけ、少しずつ長く待って何回かやり直す（最大 5 回・合計約 2.5 秒）。フォルダが無いなど、待っても直らないものはすぐ投げる
+function Test-RetryableIOError($ErrorRecord) {
+  $e = $ErrorRecord.Exception
+  while ($e) {
+    if ($e -is [IO.FileNotFoundException] -or $e -is [IO.DirectoryNotFoundException] -or $e -is [IO.PathTooLongException]) { return $false }
+    if ($e -is [IO.IOException]) { return $true }
+    $e = $e.InnerException
+  }
+  return $false
+}
+
 function Write-TextFileSafely([string]$Path, [string]$Text) {
   $tmp = "$Path.tmp"
   try {
     [IO.File]::WriteAllText($tmp, $Text, (New-Object Text.UTF8Encoding $false))
-    if (Test-Path -LiteralPath $Path) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) }
-    else { [IO.File]::Move($tmp, $Path) }
+    $waits = @(100, 200, 400, 800, 1000)
+    $try = 0
+    while ($true) {
+      try {
+        if (Test-Path -LiteralPath $Path) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) }
+        else { [IO.File]::Move($tmp, $Path) }
+        break
+      } catch {
+        if ($try -ge $waits.Count -or -not (Test-RetryableIOError $_)) { throw }
+        Start-Sleep -Milliseconds $waits[$try]
+        $try++
+      }
+    }
   } catch {
     Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
     throw
