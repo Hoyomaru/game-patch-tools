@@ -234,6 +234,19 @@ Describe '更新の API' {
   It 'ゲームフォルダの外は開かない' {
     (Send-Http $srv 'POST' '/api/open-folder' @{ path = 'C:\Windows' }).Status | Should Be 400
   }
+  It 'AS の途中の結果はまとめて書く。画面には新しい結果が見え、終了するときに書く' {
+    $state = Join-Path $data 'as-results.json'
+    # TSV の読み込み（調べ終えたもの）はすぐ書かれている
+    (Get-Content -LiteralPath $state -Raw -Encoding UTF8) -match 'v2\.0' | Should Be $true
+    foreach ($v in 'v3.0', 'v3.1') {
+      [void](Invoke-Api $srv 'POST' '/api/as-results' @{ head = $script:Head; rows = @(Row 'RJ01000001' $v 'v1.02' '新しい版あり'); done = $false })
+    }
+    (Invoke-Api $srv 'GET' '/api/updates').rows[0].latest | Should Be 'v3.1'
+    (Get-Content -LiteralPath $state -Raw -Encoding UTF8) -match 'v3\.1' | Should Be $false
+    Stop-TestServer $srv
+    $srv.Process.HasExited | Should Be $true
+    (Get-Content -LiteralPath $state -Raw -Encoding UTF8) -match 'v3\.1' | Should Be $true
+  }
 
   It '起動し直したあとに届いた結果でも、残した持っている作品で行を作る' {
     Stop-TestServer $srv

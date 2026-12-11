@@ -35,11 +35,42 @@ Describe 'Write-TextFileSafely' {
     [IO.File]::ReadAllText($p) | Should BeExactly 'keep'
     Test-Path -LiteralPath "$p.tmp" | Should Be $false
   }
-  It '書き込み先のフォルダが無いときも例外を投げる' {
+  It '書き込み先のフォルダが無いときも例外を投げる（待っても直らないので、やり直さずにすぐ）' {
     $p = Join-Path $TestDrive 'no-such-dir\x.json'
     $threw = $false
+    $sw = [Diagnostics.Stopwatch]::StartNew()
     try { Write-TextFileSafely $p 'x' } catch { $threw = $true }
+    $sw.Stop()
     $threw | Should Be $true
+    $sw.ElapsedMilliseconds -lt 1000 | Should Be $true
+  }
+  It 'ほかが一瞬開いていても、離されたら書ける（ウイルス対策ソフトなどとぶつかったとき）' {
+    $p = Join-Path $TestDrive 'busy.json'
+    [IO.File]::WriteAllText($p, 'old')
+    # 「消してよい」の許可なしで開いておき、別の流れで 400ms 後に閉じる
+    $fs = [IO.File]::Open($p, 'Open', 'Read', 'ReadWrite')
+    $ps = [powershell]::Create().AddScript({ param($f) Start-Sleep -Milliseconds 400; $f.Dispose() }).AddArgument($fs)
+    $h = $ps.BeginInvoke()
+    try {
+      Write-TextFileSafely $p 'new'
+    } finally { $ps.EndInvoke($h); $ps.Dispose(); $fs.Dispose() }
+    [IO.File]::ReadAllText($p) | Should BeExactly 'new'
+    Test-Path -LiteralPath "$p.tmp" | Should Be $false
+  }
+  It 'ほかが開いたまま離さなければ、何回かやり直したあと例外を投げ、元のファイルはそのまま' {
+    $p = Join-Path $TestDrive 'busy2.json'
+    [IO.File]::WriteAllText($p, 'keep')
+    $fs = [IO.File]::Open($p, 'Open', 'Read', 'ReadWrite')
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    try {
+      $threw = $false
+      try { Write-TextFileSafely $p 'new' } catch { $threw = $true }
+    } finally { $fs.Dispose() }
+    $sw.Stop()
+    $threw | Should Be $true
+    $sw.ElapsedMilliseconds -ge 2000 | Should Be $true
+    [IO.File]::ReadAllText($p) | Should BeExactly 'keep'
+    Test-Path -LiteralPath "$p.tmp" | Should Be $false
   }
 }
 

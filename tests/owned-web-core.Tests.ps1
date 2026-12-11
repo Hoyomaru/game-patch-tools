@@ -146,6 +146,66 @@ Describe 'Read-WebState / Save-WebState' {
   }
 }
 
+Describe 'AS の途中結果のまとめ書き（Save-ASPending）' {
+  function New-PendingFile([string]$Name) {
+    $p = Join-Path $TestDrive $Name
+    $s = New-WebState
+    $s.Head = @('作品コード'); $s.Rows = @(, @('RJ01000001')); $s.ReceivedAt = '2026-12-01T10:00:00'
+    $s.Owned = @([pscustomobject]@{ Code = 'RJ01000001'; Path = 'C:\g\a'; Name = 'a'; Version = 'v1' })
+    Save-WebState $p $s
+    $script:ASPending = $null
+    return $p
+  }
+
+  It '時間がたつ前は書かない。読む側（Read-WebStateNow）には新しい結果が見える' {
+    $p = New-PendingFile 'wait.json'
+    $script:ASSavedAt = Get-Date
+    Set-ASPending @('作品コード') @(@('RJ01000002'), @('RJ01000003')) '2026-12-01T10:05:00'
+    Save-ASPending $p | Should Be $false
+    @((Read-WebState $p).Rows).Count | Should Be 1
+    $now = Read-WebStateNow $p
+    @($now.Rows).Count | Should Be 2
+    $now.Rows[1][0] | Should Be 'RJ01000003'
+    $now.ReceivedAt | Should Be '2026-12-01T10:05:00'
+    @($now.Owned).Count | Should Be 1
+  }
+  It '時間がたてば書き、書いたら途中結果を消す（ほかの項目はファイルのまま）' {
+    $p = New-PendingFile 'due.json'
+    $script:ASSavedAt = (Get-Date).AddSeconds(-$script:ASSaveSeconds - 1)
+    Set-ASPending @('作品コード') @(, @('RJ01000002')) '2026-12-01T10:05:00'
+    Save-ASPending $p | Should Be $true
+    $script:ASPending | Should Be $null
+    $r = Read-WebState $p
+    @($r.Rows).Count | Should Be 1
+    $r.Rows[0][0] | Should Be 'RJ01000002'
+    $r.ReceivedAt | Should Be '2026-12-01T10:05:00'
+    $r.Owned[0].Path | Should Be 'C:\g\a'
+  }
+  It '-Force なら時間を待たずに書く。途中結果がなければ何もしない' {
+    $p = New-PendingFile 'force.json'
+    Save-ASPending $p -Force | Should Be $false
+    $script:ASSavedAt = Get-Date
+    Set-ASPending @('作品コード') @(, @('RJ01000002')) '2026-12-01T10:05:00'
+    Save-ASPending $p -Force | Should Be $true
+    (Read-WebState $p).Rows[0][0] | Should Be 'RJ01000002'
+  }
+  It '書けないときは途中結果を残して例外を投げ、あとで書ける' {
+    $p = New-PendingFile 'locked.json'
+    Set-ASPending @('作品コード') @(, @('RJ01000002')) '2026-12-01T10:05:00'
+    # 読めるが「消してよい」の許可なしで開いている（ウイルス対策ソフトなどと同じ）
+    $fs = [IO.File]::Open($p, 'Open', 'Read', 'ReadWrite')
+    try {
+      $threw = $false
+      try { Save-ASPending $p -Force } catch { $threw = $true }
+      $threw | Should Be $true
+    } finally { $fs.Dispose() }
+    $script:ASPending | Should Not Be $null
+    Save-ASPending $p | Should Be $false   # すぐには試し直さない（次は ASSaveSeconds 後）
+    Save-ASPending $p -Force | Should Be $true
+    (Read-WebState $p).Rows[0][0] | Should Be 'RJ01000002'
+  }
+}
+
 Describe 'ConvertTo-UpdateDto' {
   It '提案の版は v つきの形' { (ConvertTo-UpdateDto (New-Row -Latest '1.10')).suggested | Should Be 'v1.10' }
   It '日付の版の / は - に' { (ConvertTo-UpdateDto (New-Row -Latest '2026/11/20')).suggested | Should Be 'v2026-11-20' }

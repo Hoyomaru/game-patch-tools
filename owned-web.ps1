@@ -161,6 +161,12 @@ function Invoke-PlayTick([switch]$Final) {
   catch { Write-OwnedLog $DataDir ("遊んだ時間を記録に書けませんでした（次の区切りで書き直します）`n" + (Format-ErrorDetail $_)) }
 }
 
+# AS の途中の結果を書く（-Force: 時間を待たずに。終わるとき）。書けなければ記録に残して続ける
+function Save-ASPendingLogged([switch]$Force) {
+  try { $null = Save-ASPending $StatePath -Force:$Force }
+  catch { Write-OwnedLog $DataDir ("AS の途中の結果を書けませんでした`n" + (Format-ErrorDetail $_)) }
+}
+
 Register-Route 'GET' '/api/ping' {
   param($Req)
   # 終わる途中なら 503。2 つ目の起動は、終わりかけのこちらを開かずに、新しく起動する
@@ -343,6 +349,8 @@ try {
       $task = $listener.GetContextAsync()
     }
     Complete-FinishedJobs
+    # AS の途中の結果は、送られてこなくなっても ASSaveSeconds たてば書く
+    Save-ASPendingLogged
     if ($script:PlaySessions.Count -and ((Get-Date) - $script:PlayCheckedAt).TotalSeconds -ge $PlayPollSeconds) { Invoke-PlayTick }
     if ($script:Running) {
       # 最初の合図までは長めに待つ（Edge が開くまで時間がかかることがある）。
@@ -354,6 +362,7 @@ try {
       if (-not $stopUntil) {
         # 「終了」のときは、遊んでいる途中のものをそこまで記録する
         Invoke-PlayTick -Final
+        Save-ASPendingLogged -Force
         $stopUntil = (Get-Date).AddSeconds($QuitWaitSeconds); [void](Request-JobHostStop $JobHost); Release-InstanceMutex
       }
       if (-not (Test-JobBusy $JobHost) -or (Get-Date) -gt $stopUntil) { break }
@@ -361,8 +370,9 @@ try {
   }
   Complete-FinishedJobs
 } finally {
-  # 途中で止まったときも、遊んでいる途中のものは書けるだけ書く
+  # 途中で止まったときも、遊んでいる途中のものと AS の途中の結果は書けるだけ書く
   try { Invoke-PlayTick -Final } catch { }
+  try { Save-ASPendingLogged -Force } catch { }
   try { $listener.Stop(); $listener.Close() } catch { }
   try { Close-JobHost $JobHost } catch { }
   Release-InstanceMutex

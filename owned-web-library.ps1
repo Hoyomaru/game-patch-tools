@@ -84,7 +84,7 @@ Register-Route 'GET' '/api/library' {
   } catch {
     Write-OwnedLog $DataDir ("見つからない作品を目録から外せませんでした`n" + (Format-ErrorDetail $_))
   }
-  $st = Read-WebState $StatePath
+  $st = Read-WebStateNow $StatePath
   $as = $null
   if ($st.ReceivedAt -and @($st.Head).Count) { try { $as = ConvertFrom-ASRows $st.Head $st.Rows } catch { $as = $null } }
   [ordered]@{
