@@ -39,6 +39,24 @@ pub fn get_ci<'a>(o: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
         .or_else(|| o.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v))
 }
 
+/// 項目を名前で引いて書き換える（大文字小文字を区別しない）
+pub fn get_ci_mut<'a>(o: &'a mut Map<String, Value>, name: &str) -> Option<&'a mut Value> {
+    let key = if o.contains_key(name) {
+        name.to_string()
+    } else {
+        o.keys().find(|k| k.eq_ignore_ascii_case(name))?.clone()
+    };
+    o.get_mut(&key)
+}
+
+/// 項目を外す（大文字小文字を区別しない。PSObject.Properties.Remove と同じ。ほかの項目の順は変えない）
+pub fn remove_ci(o: &mut Map<String, Value>, name: &str) {
+    let keys: Vec<String> = o.keys().filter(|k| k.eq_ignore_ascii_case(name)).cloned().collect();
+    for k in keys {
+        o.shift_remove(&k);
+    }
+}
+
 /// 項目を書く。同じ名前（大文字小文字を区別しない）があればその場所の値を変え、なければ後ろに足す
 pub fn set_ci(o: &mut Map<String, Value>, name: &str, value: Value) {
     let key = o.keys().find(|k| k.eq_ignore_ascii_case(name)).cloned();

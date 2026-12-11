@@ -6,7 +6,7 @@
 . (Join-Path $PSScriptRoot 'owned-web-server.helpers.ps1')
 . (Join-Path $PSScriptRoot 'fake-process.helpers.ps1')
 
-Describe 'ブックマークを消す API' {
+Describe 'ブックマークを消す API' -Tag 'rust' {
   $games = Join-Path $TestDrive 'ゲーム4'
   foreach ($n in '架空の冒険2 v1.02 [RJ01000001]', '架空の旅路', '夜明けの物語') { New-Item -ItemType Directory -Force (Join-Path $games $n) | Out-Null }
 
@@ -88,7 +88,7 @@ Describe 'ブックマークを消す API' {
   }
 }
 
-Describe 'レビュー（段階 2）で見つかったこと' {
+Describe 'レビュー（段階 2）で見つかったこと' -Tag 'rust' {
   $games = Join-Path $TestDrive 'ゲーム5'
   New-Item -ItemType Directory -Force (Join-Path $games '架空の冒険2 v1.02 [RJ01000001]') | Out-Null
   $data = Join-Path $TestDrive 'rev2'

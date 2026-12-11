@@ -4,6 +4,7 @@
 
 use chrono::{DateTime, Local};
 use serde_json::{Value, json};
+use std::any::Any;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -60,6 +61,17 @@ pub struct JobData {
     pub finished: bool,
     /// 失敗を記録に書いたか
     pub logged: bool,
+    /// JSON にしない中身（候補の一覧など大きなもの）。後始末（finisher）が受け取る
+    pub payload: Option<Payload>,
+}
+
+/// 裏の処理から後始末に渡す、型のある中身
+pub struct Payload(pub Box<dyn Any + Send>);
+
+impl std::fmt::Debug for Payload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Payload")
+    }
 }
 
 #[derive(Debug)]
@@ -111,6 +123,10 @@ impl JobCtx<'_> {
     /// 「やめる」が頼まれていれば Err(Cancelled)
     pub fn check_cancel(&self) -> Result<(), JobError> {
         if self.cancelled() { Err(JobError::Cancelled) } else { Ok(()) }
+    }
+    /// JSON にしない中身を後始末に渡す（処理が done で終わったときだけ使われる）
+    pub fn keep<T: Any + Send>(&self, v: T) {
+        self.job.data().payload = Some(Payload(Box::new(v)));
     }
 }
 
@@ -185,6 +201,7 @@ impl JobHost {
                 ended_at: None,
                 finished: false,
                 logged: false,
+                payload: None,
             }),
         });
         inner.jobs.insert(id.clone(), job.clone());
@@ -313,6 +330,9 @@ fn run_job(job: &Job, body: JobBody) {
             d.error = m;
             d.state = JobState::Failed;
         }
+    }
+    if d.state != JobState::Done {
+        d.payload = None;
     }
     d.ended_at = Some(Local::now());
 }
