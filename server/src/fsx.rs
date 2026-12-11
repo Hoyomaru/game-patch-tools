@@ -1,0 +1,182 @@
+// ファイルの読み書き：安全な書き込み（owned-core.ps1 の Write-TextFileSafely）、読めなかったファイルの写し
+// （Save-BrokenCopy・Get-BrokenCopies）、失敗の記録（owned-web-core.ps1 の Write-OwnedLog）
+
+use chrono::{Local, NaiveDateTime};
+use regex::Regex;
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+use std::thread::sleep;
+use std::time::Duration;
+
+/// 文字列を UTF-8（BOM なし）でファイルに書く。いったん横の .tmp に書いてから差し替えるので、
+/// 書いている途中で止まっても元のファイルは壊れない。
+/// ウイルス対策ソフトなどが一瞬ファイルを開いていると差し替えに失敗するので、少しずつ長く待って
+/// 何回かやり直す（最大 5 回・合計約 2.5 秒）。フォルダが無いなど、待っても直らないものはすぐ返す
+pub fn write_text_safely(path: &Path, text: &str) -> io::Result<()> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    let result = (|| {
+        fs::write(&tmp, text.as_bytes())?;
+        let waits = [100u64, 200, 400, 800, 1000];
+        let mut attempt = 0;
+        loop {
+            // rename は、先にあれば置き換える（MoveFileExW の MOVEFILE_REPLACE_EXISTING）
+            match fs::rename(&tmp, path) {
+                Ok(()) => return Ok(()),
+                Err(e) if attempt < waits.len() && retryable(&e) => {
+                    sleep(Duration::from_millis(waits[attempt]));
+                    attempt += 1;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
+fn retryable(e: &io::Error) -> bool {
+    !matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::InvalidFilename)
+}
+
+/// 日時の印（Save-BrokenCopy と同じ形 yyyyMMdd-HHmmss-fff）
+const STAMP: &str = "%Y%m%d-%H%M%S-%3f";
+
+/// 読めなかったファイルを、次の保存で上書きされる前に「<名前>.broken-<日時>.<拡張子>」として横に写す。
+/// 戻り値: 写した先。元のファイルが無ければ None
+pub fn save_broken_copy(path: &Path) -> io::Result<Option<PathBuf>> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let name = format!("{stem}.broken-{}{ext}", Local::now().format(STAMP));
+    let dest = path.with_file_name(name);
+    fs::copy(path, &dest)?;
+    Ok(Some(dest))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct BrokenCopy {
+    /// 元の名前
+    pub file: String,
+    /// 写しの名前
+    pub copy: String,
+}
+
+static BROKEN_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?<n>.+)\.broken-(?<t>\d{8}-\d{6}-\d{3})(?<e>\.[^.]+)?$").unwrap());
+
+/// dir にある、since より後に作った写し（名前の日時で見る）。写しの名前の順
+pub fn broken_copies(dir: &Path, since: NaiveDateTime) -> Vec<BrokenCopy> {
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    let mut out: Vec<BrokenCopy> = entries
+        .flatten()
+        .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let c = BROKEN_RE.captures(&name)?;
+            let at = NaiveDateTime::parse_from_str(&c["t"], STAMP).ok()?;
+            if at <= since {
+                return None;
+            }
+            let ext = c.name("e").map(|m| m.as_str()).unwrap_or("");
+            Some(BrokenCopy {
+                file: format!("{}{ext}", &c["n"]),
+                copy: name,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.copy.cmp(&b.copy));
+    out
+}
+
+/// owned-web-error.log に日時を付けて足す。max_bytes を超えたら owned-web-error.1.log に回す（1 つ前の分だけ残す）。
+/// 書けなくても何もしない（記録のせいで画面の操作を失敗させない）
+pub fn write_log(dir: &Path, text: &str) {
+    write_log_max(dir, text, 524_288)
+}
+
+pub fn write_log_max(dir: &Path, text: &str, max_bytes: u64) {
+    let _ = (|| -> io::Result<()> {
+        fs::create_dir_all(dir)?;
+        let log = dir.join("owned-web-error.log");
+        if fs::metadata(&log).map(|m| m.len() > max_bytes).unwrap_or(false) {
+            let old = dir.join("owned-web-error.1.log");
+            let _ = fs::remove_file(&old);
+            fs::rename(&log, &old)?;
+        }
+        let is_new = !log.exists();
+        let mut f = fs::OpenOptions::new().create(true).append(true).open(&log)?;
+        // PowerShell 5.1 の Add-Content -Encoding UTF8 と同じく、新しく作るときだけ BOM を付ける
+        if is_new {
+            f.write_all(b"\xEF\xBB\xBF")?;
+        }
+        let line = format!("{}  {}\r\n", Local::now().format("%Y-%m-%dT%H:%M:%S"), text);
+        f.write_all(line.as_bytes())
+    })();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("owned-web-test-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn safe_write_creates_and_replaces_without_bom() {
+        let d = temp_dir("write");
+        let p = d.join("設定.json");
+        write_text_safely(&p, "{\"a\":1}").unwrap();
+        write_text_safely(&p, "{\"a\":2}").unwrap();
+        assert_eq!(fs::read(&p).unwrap(), b"{\"a\":2}");
+        assert!(!d.join("設定.json.tmp").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn safe_write_fails_fast_without_folder() {
+        let d = temp_dir("nofolder");
+        let p = d.join("ない").join("x.json");
+        assert!(write_text_safely(&p, "x").is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn broken_copy_is_listed_after_since() {
+        let d = temp_dir("broken");
+        let p = d.join("owned-gui-settings.json");
+        fs::write(&p, "{ 壊れた").unwrap();
+        let before = Local::now().naive_local() - chrono::Duration::seconds(1);
+        let copy = save_broken_copy(&p).unwrap().unwrap();
+        let list = broken_copies(&d, before);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].file, "owned-gui-settings.json");
+        assert_eq!(list[0].copy, copy.file_name().unwrap().to_string_lossy());
+        assert!(broken_copies(&d, Local::now().naive_local() + chrono::Duration::seconds(1)).is_empty());
+        assert!(save_broken_copy(&d.join("ない.json")).unwrap().is_none());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn log_rotates_and_starts_with_bom() {
+        let d = temp_dir("log");
+        write_log_max(&d, "一つ目", 10);
+        let first = fs::read(d.join("owned-web-error.log")).unwrap();
+        assert!(first.starts_with(b"\xEF\xBB\xBF"));
+        write_log_max(&d, "二つ目", 10);
+        assert!(d.join("owned-web-error.1.log").exists());
+        let now = fs::read_to_string(d.join("owned-web-error.log")).unwrap();
+        assert!(now.contains("二つ目") && !now.contains("一つ目"));
+        let _ = fs::remove_dir_all(&d);
+    }
+}

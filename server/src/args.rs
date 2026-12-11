@@ -1,0 +1,142 @@
+// 起動の引数。owned-web.ps1 の param と同じ名前・同じ既定値（PowerShell と同じく、名前の大文字小文字は区別しない）。
+// テストは今の PowerShell 版と同じ引数でこの exe を起動する（tests/owned-web-server.helpers.ps1 の Start-ServerProcess）
+
+use std::path::PathBuf;
+
+#[derive(Debug, Clone)]
+pub struct Args {
+    /// 設定・記録・バックアップの置き場。None なら画面のファイル（web/）のある場所
+    pub data_dir: Option<PathBuf>,
+    /// 0 なら 8731〜8740 の空いているもの
+    pub port: u16,
+    /// 画面を開かない（テスト用）
+    pub no_browser: bool,
+    /// 画面からの合図がこの秒数途絶えたら終わる
+    pub idle_seconds: u64,
+    /// ブックマークを直接書き換える前のブラウザの起動確認を飛ばす（テスト用）
+    pub skip_browser_check: bool,
+    /// DLsite の検索と作品名を <DataDir>\fake-dlsite.json の答えにする（テスト用）
+    pub fake_dlsite: bool,
+    /// 重なった作品を消すとき、ごみ箱を使わない（テスト用）
+    pub no_recycle: bool,
+    /// ライブラリの「起動」で、起動せずに <DataDir>\fake-launch.txt に書く（テスト用）
+    pub fake_launch: bool,
+    /// -FakeLaunch のとき、ゲームの代わりにこの秒数動くものを起動する（テスト用）
+    pub fake_play_seconds: u64,
+    /// 遊んでいるゲームが動いているかを確かめる間（秒）
+    pub play_poll_seconds: u64,
+    /// 終わるとき、動いている処理が区切りまで進むのをこの秒数まで待つ
+    pub quit_wait_seconds: u64,
+}
+
+impl Default for Args {
+    fn default() -> Self {
+        Args {
+            data_dir: None,
+            port: 0,
+            no_browser: false,
+            idle_seconds: 90,
+            skip_browser_check: false,
+            fake_dlsite: false,
+            no_recycle: false,
+            fake_launch: false,
+            fake_play_seconds: 0,
+            play_poll_seconds: 5,
+            quit_wait_seconds: 1800,
+        }
+    }
+}
+
+fn number<T: std::str::FromStr>(name: &str, value: Option<String>) -> Result<T, String> {
+    let v = value.ok_or_else(|| format!("-{name} の値がありません"))?;
+    v.trim().parse::<T>().map_err(|_| format!("-{name} の値が数ではありません: {v}"))
+}
+
+/// 引数を読む（exe の名前は含めない）
+pub fn parse<I: IntoIterator<Item = String>>(items: I) -> Result<Args, String> {
+    let mut a = Args::default();
+    let mut it = items.into_iter();
+    while let Some(raw) = it.next() {
+        let Some(name) = raw.strip_prefix('-') else {
+            return Err(format!("知らない引数です: {raw}"));
+        };
+        match name.to_ascii_lowercase().as_str() {
+            "datadir" => {
+                let v = it.next().ok_or("-DataDir の値がありません")?;
+                a.data_dir = Some(PathBuf::from(v));
+            }
+            "port" => a.port = number("Port", it.next())?,
+            "nobrowser" => a.no_browser = true,
+            "idleseconds" => a.idle_seconds = number("IdleSeconds", it.next())?,
+            "skipbrowsercheck" => a.skip_browser_check = true,
+            "fakedlsite" => a.fake_dlsite = true,
+            "norecycle" => a.no_recycle = true,
+            "fakelaunch" => a.fake_launch = true,
+            "fakeplayseconds" => a.fake_play_seconds = number("FakePlaySeconds", it.next())?,
+            "playpollseconds" => a.play_poll_seconds = number("PlayPollSeconds", it.next())?,
+            "quitwaitseconds" => a.quit_wait_seconds = number("QuitWaitSeconds", it.next())?,
+            _ => return Err(format!("知らない引数です: {raw}")),
+        }
+    }
+    Ok(a)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(v: &[&str]) -> Result<Args, String> {
+        parse(v.iter().map(|s| s.to_string()))
+    }
+
+    #[test]
+    fn defaults() {
+        let a = p(&[]).unwrap();
+        assert_eq!(a.port, 0);
+        assert_eq!(a.idle_seconds, 90);
+        assert_eq!(a.play_poll_seconds, 5);
+        assert_eq!(a.quit_wait_seconds, 1800);
+        assert!(!a.no_browser);
+        assert!(a.data_dir.is_none());
+    }
+
+    #[test]
+    fn same_names_as_powershell_any_case() {
+        let a = p(&[
+            "-DataDir",
+            r"C:\架空\データ",
+            "-port",
+            "18731",
+            "-NoBrowser",
+            "-IDLESECONDS",
+            "3",
+            "-FakeDLsite",
+            "-NoRecycle",
+            "-FakeLaunch",
+            "-FakePlaySeconds",
+            "2",
+            "-PlayPollSeconds",
+            "1",
+            "-QuitWaitSeconds",
+            "60",
+            "-SkipBrowserCheck",
+        ])
+        .unwrap();
+        assert_eq!(a.data_dir.unwrap(), PathBuf::from(r"C:\架空\データ"));
+        assert_eq!(a.port, 18731);
+        assert!(a.no_browser && a.fake_dlsite && a.no_recycle && a.fake_launch && a.skip_browser_check);
+        assert_eq!(
+            (a.idle_seconds, a.fake_play_seconds, a.play_poll_seconds, a.quit_wait_seconds),
+            (3, 2, 1, 60)
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_and_bad_numbers() {
+        assert!(p(&["-Nope"]).is_err());
+        assert!(p(&["stray"]).is_err());
+        assert!(p(&["-Port", "x"]).is_err());
+        assert!(p(&["-Port"]).is_err());
+        assert!(p(&["-DataDir"]).is_err());
+    }
+}

@@ -1,0 +1,25 @@
+[package]
+name = "owned-web"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "所持チェックのサーバー（owned-web.ps1 を置き換える Rust 版）"
+publish = false
+
+[dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+getrandom = "0.4.4"
+httpdate = "1.0.3"
+md-5 = "0.11.0"
+regex = "1.13.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync", "net"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Security"] }
+
+[profile.release]
+# 配る exe を小さく・速くする（組み立ては少し遅くなる）
+lto = true
+codegen-units = 1
+strip = true

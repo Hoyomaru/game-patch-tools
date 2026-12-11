@@ -5,7 +5,7 @@
 
 . (Join-Path $PSScriptRoot 'owned-web-server.helpers.ps1')
 
-Describe 'サーバー' {
+Describe 'サーバー' -Tag 'rust' {
   $srv = Start-TestServer (Join-Path $TestDrive 'data') 18731
 
   It '合言葉つきの ping は 200' { (Invoke-Api $srv 'GET' '/api/ping').ok | Should Be $true }
@@ -29,8 +29,7 @@ Describe 'サーバー' {
   }
 
   It '2 つ目を起動しても待ち受けず、すぐ終わる' {
-    $p2 = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList @(
-      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "`"$script:ServerScript`"", '-DataDir', "`"$($srv.DataDir)`"", '-Port', 18732, '-NoBrowser')
+    $p2 = Start-ServerProcess @('-DataDir', "`"$($srv.DataDir)`"", '-Port', 18732, '-NoBrowser')
     $p2.WaitForExit(20000) | Should Be $true
     (Get-Content -LiteralPath (Join-Path $srv.DataDir 'owned-web.lock') -Raw | ConvertFrom-Json).pid | Should Be $srv.Process.Id
   }
@@ -42,12 +41,11 @@ Describe 'サーバー' {
   }
 }
 
-Describe 'サーバー：同時に 2 つ起動しても 1 つだけ動く' {
+Describe 'サーバー：同時に 2 つ起動しても 1 つだけ動く' -Tag 'rust' {
   It '同じ置き場で同時に起動すると、1 つは待ち受けずに終わり、lock は残ったほうを指す' {
     $data = Join-Path $TestDrive 'twin'
     New-Item -ItemType Directory -Force $data | Out-Null
-    $start = { param([int]$port) Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList @(
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "`"$script:ServerScript`"", '-DataDir', "`"$data`"", '-Port', $port, '-NoBrowser', '-IdleSeconds', 30) }
+    $start = { param([int]$port) Start-ServerProcess @('-DataDir', "`"$data`"", '-Port', $port, '-NoBrowser', '-IdleSeconds', 30) }
     # lock を書く前に両方が「動いているものはない」と判断すると、2 つとも待ち受けていた
     $a = & $start 18771; $b = & $start 18772
     $until = (Get-Date).AddSeconds(40)
@@ -84,7 +82,7 @@ Describe 'サーバー：設定ファイルが壊れていても止まらない'
   }
 }
 
-Describe 'サーバー：合図が途絶えたら終わる' {
+Describe 'サーバー：合図が途絶えたら終わる' -Tag 'rust' {
   It 'IdleSeconds のあいだ合図がなければ終わる（最初の合図のあと）' {
     $srv = Start-TestServer (Join-Path $TestDrive 'idle') 18733 -IdleSeconds 3
     [void](Invoke-Api $srv 'GET' '/api/ping')
@@ -410,7 +408,7 @@ Describe '照らし合わせの API' {
   Stop-TestServer $srv
 }
 
-Describe 'サーバー：起動できないとき' {
+Describe 'サーバー：起動できないとき' -Tag 'rust' {
   It 'port がふさがっていれば、ログに理由を書いて 1 で終わる' {
     $data = Join-Path $TestDrive 'busyport'
     New-Item -ItemType Directory -Force $data | Out-Null
@@ -418,9 +416,7 @@ Describe 'サーバー：起動できないとき' {
     $l.Prefixes.Add('http://127.0.0.1:18760/')
     $l.Start()
     try {
-      $p = Start-Process powershell.exe -PassThru -Wait -WindowStyle Hidden -ArgumentList @(
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "`"$script:ServerScript`"",
-        '-DataDir', "`"$data`"", '-Port', '18760', '-NoBrowser')
+      $p = Start-ServerProcess @('-DataDir', "`"$data`"", '-Port', '18760', '-NoBrowser') -Wait
     } finally { $l.Close() }
     $p.ExitCode | Should Be 1
     $log = Join-Path $data 'owned-web-error.log'

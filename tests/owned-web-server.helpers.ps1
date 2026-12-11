@@ -3,13 +3,21 @@
 
 $root = Split-Path -Parent $PSScriptRoot
 $script:ServerScript = Join-Path $root 'owned-web.ps1'
+# Rust 版のサーバー（server\）で回すときは、環境変数 OWNED_WEB_EXE に exe のパスを入れる。
+# 入れなければ今の owned-web.ps1 を Windows PowerShell で起動する（引数はどちらも同じ）
+$script:ServerExe = $env:OWNED_WEB_EXE
+
+# サーバーのプロセスを起動する。$ServerArgs は owned-web.ps1 の引数（-DataDir など）
+function Start-ServerProcess([string[]]$ServerArgs, [switch]$Wait) {
+  if ($script:ServerExe) { $file = $script:ServerExe; $list = $ServerArgs }
+  else { $file = 'powershell.exe'; $list = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "`"$script:ServerScript`"") + $ServerArgs }
+  Start-Process -FilePath $file -PassThru -Wait:$Wait -WindowStyle Hidden -ArgumentList $list
+}
 
 # サーバーを起動し、lock ができるまで待つ。戻り値: @{ Process; Port; Token; DataDir }
 function Start-TestServer([string]$DataDir, [int]$Port, [int]$IdleSeconds = 30, [string[]]$ExtraArgs = @()) {
   New-Item -ItemType Directory -Force $DataDir | Out-Null
-  $p = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList (@(
-    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "`"$script:ServerScript`"",
-    '-DataDir', "`"$DataDir`"", '-Port', $Port, '-NoBrowser', '-IdleSeconds', $IdleSeconds) + $ExtraArgs)
+  $p = Start-ServerProcess (@('-DataDir', "`"$DataDir`"", '-Port', $Port, '-NoBrowser', '-IdleSeconds', $IdleSeconds) + $ExtraArgs)
   $lock = Join-Path $DataDir 'owned-web.lock'
   $until = (Get-Date).AddSeconds(30)
   while ((Get-Date) -lt $until) {

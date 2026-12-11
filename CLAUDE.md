@@ -13,6 +13,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Filter owned-d
 node --test "tests/*.test.js"   # JS だけ
 ```
 
+Rust 版のサーバー（`server/`）を変えたら、README の「テスト」にある Rust のコマンド（fmt・clippy・test・build と、`OWNED_WEB_EXE` を入れて `-Tag rust` の Pester）も通す。
+
 ## 進め方
 
 - main へ直接 push しない（ルールセットで止まる）。ブランチを切って PR を作る。
@@ -23,6 +25,7 @@ node --test "tests/*.test.js"   # JS だけ
 
 ## 気をつけること
 
+- サーバーは Rust 版（`server/`）に段階的に入れ替えている途中。入れ替えまでは `owned-web.ps1` が本物で、Rust 版は同じ HTTP のテストで同じ動きかを確かめる。PowerShell 版の動きを変えたら、Rust 版で済んでいる所（`-Tag 'rust'` のテスト）も合わせる。
 - 動かすのは **Windows PowerShell 5.1**（pwsh ではない）。7 だけの書き方（`??`・`?.`・三項演算子・`ForEach-Object -Parallel` など）は使わない。
 - `*.ps1` は **UTF-8（BOM 付き）・CRLF**。BOM がないと 5.1 が CP932 として読んで日本語が化ける。CI が BOM と構文を確かめる。
 - テストは **Pester 3.4**（Windows に最初から入っている版）の書き方。Pester 5 の `BeforeAll`・`-ForEach`・`Should -Be` の形は使えない。
