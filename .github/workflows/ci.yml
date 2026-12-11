@@ -82,3 +82,33 @@ jobs:
           }
           Import-Module Pester -RequiredVersion 3.4.0
           Invoke-Pester -Script @($files | ForEach-Object { "tests/$_" }) -EnableExit
+
+  # Rust 版のサーバー（server\。今の owned-web.ps1 と入れ替える途中）。
+  # 書き方の確認（rustfmt・clippy）と Rust のテストのあと、組み立てた exe でサーバーのテストのうち -Tag 'rust' の付いたものを回す
+  rust:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+      - name: 書き方（rustfmt）
+        run: cargo fmt --check
+      - name: clippy
+        run: cargo clippy --release --all-targets -- -D warnings
+      - name: Rust のテスト
+        run: cargo test --release
+      - name: 組み立て
+        run: cargo build --release
+      # この段は Windows PowerShell 5.1 で動くので、中身は ASCII だけにする
+      - name: Rust 版でサーバーのテスト
+        shell: powershell
+        working-directory: .
+        run: |
+          $env:OWNED_WEB_EXE = (Resolve-Path server/target/release/owned-web.exe).Path
+          if (-not (Get-Module -ListAvailable Pester | Where-Object Version -eq '3.4.0')) {
+            Install-Module Pester -RequiredVersion 3.4.0 -Force -SkipPublisherCheck -Scope CurrentUser
+          }
+          Import-Module Pester -RequiredVersion 3.4.0
+          $files = @(Get-ChildItem tests -Filter 'owned-web-server*.Tests.ps1' | ForEach-Object { "tests/$($_.Name)" })
+          Invoke-Pester -Script $files -Tag rust -EnableExit

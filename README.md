@@ -307,6 +307,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `owned-library.ps1` | ライブラリの処理（目録・印とメモ・起動する exe の見つけ方・遊んだ時間の数え方・表紙の取得・名前を変えた・消したあとの目録と記録の直し方） |
 | `check-owned.ps1` | 所持チェックのコマンド版 |
 | `test.ps1` | テストをまとめて回す（node のテストと、Pester をファイルごとに同時に） |
+| `server/` | Rust 版のサーバー（作っている途中。`owned-web.ps1` と入れ替える。まだ使っていない）。今は土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）だけ |
 | `edge-extension/` | 同期がオンの Edge のブックマークを書き換える拡張機能（所持チェック ブックマーク係） |
 | `as-patch-finder.user.js` | AS Patch Finder |
 
@@ -342,7 +343,20 @@ JavaScript は Biome の lint でも確かめます（設定は `biome.json`。�
 npx --yes @biomejs/biome@2.6.10 lint
 ```
 
-GitHub に push すると、CI（`.github/workflows/ci.yml`）で上の 3 つと、`*.ps1` の構文・文字コード（UTF-8 BOM 付きか）のチェックが走ります。JavaScript は Ubuntu、Pester は Windows のジョブ 4 つに分けて同時に回します（時間のかかるファイルの振り分けは ci.yml の `$shards`。書いていないファイルは `rest` で回ります）。
+Rust 版のサーバー（`server/`）は、PowerShell 版と同じ引数で起動し、同じ HTTP のテストで確かめます。`tests/owned-web-server*.Tests.ps1` は、環境変数 `OWNED_WEB_EXE` に exe のパスがあればそれを、なければ `owned-web.ps1` を起動します。Rust 版がもう通すテストの `Describe` には `-Tag 'rust'` を付けます（入れ替えまでに全部に付ける）。Rust は https://rustup.rs から入れます。
+
+```
+cd server
+cargo fmt --check
+cargo clippy --release --all-targets -- -D warnings
+cargo test --release
+cargo build --release
+cd ..
+$env:OWNED_WEB_EXE = (Resolve-Path server\target\release\owned-web.exe).Path
+powershell.exe -NoProfile -Command "Invoke-Pester -Script (Get-ChildItem tests -Filter 'owned-web-server*.Tests.ps1').FullName -Tag rust -EnableExit"
+```
+
+GitHub に push すると、CI（`.github/workflows/ci.yml`）で上の 3 つと、`*.ps1` の構文・文字コード（UTF-8 BOM 付きか）のチェックが走ります。Rust 版のサーバーは別のジョブ `rust` で、上の Rust のコマンドと `-Tag 'rust'` のテストを回します。JavaScript は Ubuntu、Pester は Windows のジョブ 4 つに分けて同時に回します（時間のかかるファイルの振り分けは ci.yml の `$shards`。書いていないファイルは `rest` で回ります）。
 
 ### AS Patch Finder の更新の出し方
 
