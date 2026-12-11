@@ -44,6 +44,34 @@ fn retryable(e: &io::Error) -> bool {
     !matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::InvalidFilename)
 }
 
+/// 失敗の文言（末尾の「 (os error 5)」は外す。PowerShell 版の例外の文言に近づける）
+pub fn error_text(e: &io::Error) -> String {
+    let s = e.to_string();
+    match s.rfind(" (os error ") {
+        Some(i) if s.ends_with(')') => s[..i].trim_end().to_string(),
+        _ => s,
+    }
+}
+
+/// .NET Framework の [IO.Path]::GetFullPath（.. を解き、~ のある短い名前を長い名前に直す）。パスに使えない文字があれば None
+pub fn full_path(p: &str) -> Option<String> {
+    if p.is_empty() || p.chars().any(|c| c < ' ' || "\"<>|".contains(c)) {
+        return None;
+    }
+    let abs = std::path::absolute(p).ok()?;
+    Some(crate::winsys::long_path(&abs).to_string_lossy().into_owned())
+}
+
+/// path が dirs のどれかの中にあるか（フォルダそのものは含めない。.. を解いてから比べ、大文字小文字は区別しない）。
+/// owned-web-core.ps1 の Test-PathUnderDirs
+pub fn path_under_dirs(path: &str, dirs: &[String]) -> bool {
+    let Some(full) = full_path(path) else { return false };
+    let full = crate::values::fold_ordinal(full.trim_end_matches('\\'));
+    dirs.iter()
+        .filter(|d| !d.is_empty())
+        .any(|d| full_path(d).is_some_and(|b| full.starts_with(&crate::values::fold_ordinal(&format!("{}\\", b.trim_end_matches('\\'))))))
+}
+
 /// 日時の印（Save-BrokenCopy と同じ形 yyyyMMdd-HHmmss-fff）
 const STAMP: &str = "%Y%m%d-%H%M%S-%3f";
 

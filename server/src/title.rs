@@ -8,7 +8,7 @@
 //   - 大文字小文字を区別しない -match：.NET は文字を小文字にしてから比べる → 同じく小文字にしてから、小文字の式で探す
 // 確かめ方：下の ps_diff のテストが、同じ作品名を PowerShell と Rust の両方に通して比べる
 
-use crate::dotnet_tables::{LETTER_OR_NUMBER, LOWER, WORD};
+use crate::dotnet_tables::{LETTER_OR_NUMBER, LOWER, UPPER, WORD};
 use crate::patterns;
 use fancy_regex::{Captures, Regex};
 use std::collections::{HashMap, HashSet};
@@ -185,6 +185,27 @@ pub fn ci_capture1(re: &Regex, s: &str) -> Option<String> {
     let caps = re.captures(&v.view).ok()??;
     let g = caps.get(1)?;
     Some(s[v.orig(g.start())..v.orig(g.end())].to_string())
+}
+
+/// ci_is_match の最初に合ったところの、( ) の group 番目の場所（元の文字での位置）
+pub fn ci_group(re: &Regex, s: &str, group: usize) -> Option<(usize, usize)> {
+    let v = CiView::raw(s);
+    let caps = re.captures(&v.view).ok()??;
+    let g = caps.get(group)?;
+    Some((v.orig(g.start()), v.orig(g.end())))
+}
+
+/// .NET の \w に合う文字を、正規表現の [ ] の中に書く形にしたもの（[{NET_W}.] のように使う）
+pub static NET_W: LazyLock<String> = LazyLock::new(|| WORD.iter().map(|&(a, b)| format!(r"\x{{{a:X}}}-\x{{{b:X}}}")).collect());
+
+/// .NET Framework の ToUpperInvariant（1 文字ずつ。表にない文字はそのまま）
+pub fn upper_invariant(s: &str) -> String {
+    s.chars()
+        .map(|c| match UPPER.binary_search_by_key(&(c as u32), |&(from, _)| from) {
+            Ok(i) => char::from_u32(UPPER[i].1).unwrap_or(c),
+            Err(_) => c,
+        })
+        .collect()
 }
 
 /// 文字に合わせた正規表現の式（PowerShell の [regex]::Escape の文字を、大文字小文字を区別しない比べ方の形にしたもの）

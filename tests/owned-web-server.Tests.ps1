@@ -145,7 +145,7 @@ Describe '設定の API' -Tag 'rust' {
   Stop-TestServer $srv
 }
 
-Describe '更新の API' {
+Describe '更新の API' -Tag 'rust' {
   $data = Join-Path $TestDrive 'updates'
   $games = Join-Path $TestDrive 'ゲーム'
   New-Item -ItemType Directory -Force (Join-Path $games '架空の冒険2 v1.02 [RJ01000001]') | Out-Null
@@ -195,19 +195,6 @@ Describe '更新の API' {
     $r = Send-Http $srv 'POST' '/api/updates/preview' @{ code = 'RJ01000001'; version = '最新' }
     $r.Status | Should Be 400
     $r.Body.error | Should Match '数字と'
-  }
-  It '版を直すと、ライブラリの目録の名前と版も変わり、戻すと戻る' {
-    Set-Content -LiteralPath (Join-Path $games '架空の冒険2 v1.02 [RJ01000001]\Game.exe') 'x'   # ライブラリは exe のあるものを作品にする
-    [void](Invoke-JobWait $srv '/api/library/collect')
-    $r = Invoke-Api $srv 'POST' '/api/updates/rename' @{ code = 'RJ01000001'; version = 'v1.10' }
-    try {
-      $lib = @((Invoke-Api $srv 'GET' '/api/library').items)
-      $lib.Count | Should Be 1
-      $lib[0].name | Should Be '架空の冒険2 v1.10 [RJ01000001]'
-      $lib[0].version | Should Be '1.10'
-    } finally { $u = Invoke-Api $srv 'POST' '/api/updates/undo' @{ log = $r.log } }
-    $u.done | Should Be 1
-    (Invoke-Api $srv 'GET' '/api/library').items[0].name | Should Be '架空の冒険2 v1.02 [RJ01000001]'
   }
   It '版を直すと名前が変わり、行は直したになり、戻すと元に戻る' {
     $r = Invoke-Api $srv 'POST' '/api/updates/rename' @{ code = 'RJ01000001'; version = 'v1.10' }
@@ -267,7 +254,34 @@ Describe '更新の API' {
   }
 }
 
-Describe '更新の API：ゲームフォルダが全部見つからない' {
+# 更新の画面で版を直したときに、ライブラリの目録も直す。Rust 版は段 5 でライブラリを移してから通す
+Describe '更新の API：ライブラリの目録も直す' {
+  $data = Join-Path $TestDrive 'updates-lib'
+  $games = Join-Path $TestDrive 'ゲーム-updates-lib'
+  $work = Join-Path $games '架空の冒険2 v1.02 [RJ01000001]'
+  New-Item -ItemType Directory -Force $work | Out-Null
+  Set-Content -LiteralPath (Join-Path $work 'Game.exe') 'x'   # ライブラリは exe のあるものを作品にする
+  New-UpdatesData $data @($games)
+  $srv = Start-TestServer $data 18766
+
+  It '版を直すと、ライブラリの目録の名前と版も変わり、戻すと戻る' {
+    [void](Invoke-JobWait $srv '/api/updates/check')
+    [void](Invoke-Api $srv 'POST' '/api/as-results' @{ head = $script:Head; rows = @(Row 'RJ01000001' 'v1.10' 'v1.02' '新しい版あり'); done = $true })
+    [void](Invoke-JobWait $srv '/api/library/collect')
+    $r = Invoke-Api $srv 'POST' '/api/updates/rename' @{ code = 'RJ01000001'; version = 'v1.10' }
+    try {
+      $lib = @((Invoke-Api $srv 'GET' '/api/library').items)
+      $lib.Count | Should Be 1
+      $lib[0].name | Should Be '架空の冒険2 v1.10 [RJ01000001]'
+      $lib[0].version | Should Be '1.10'
+    } finally { $u = Invoke-Api $srv 'POST' '/api/updates/undo' @{ log = $r.log } }
+    $u.done | Should Be 1
+    (Invoke-Api $srv 'GET' '/api/library').items[0].name | Should Be '架空の冒険2 v1.02 [RJ01000001]'
+  }
+  Stop-TestServer $srv
+}
+
+Describe '更新の API：ゲームフォルダが全部見つからない' -Tag 'rust' {
   $data = Join-Path $TestDrive 'nodrive'
   New-UpdatesData $data @((Join-Path $TestDrive 'ない1'), (Join-Path $TestDrive 'ない2'))
   $srv = Start-TestServer $data 18736
@@ -279,7 +293,7 @@ Describe '更新の API：ゲームフォルダが全部見つからない' {
   Stop-TestServer $srv
 }
 
-Describe 'レビューで見つかったこと' {
+Describe 'レビューで見つかったこと' -Tag 'rust' {
   $data = Join-Path $TestDrive 'review'
   $games = Join-Path $TestDrive 'ゲーム2'
   New-Item -ItemType Directory -Force (Join-Path $games '架空の冒険2 v1.02 [RJ01000001]') | Out-Null
@@ -398,8 +412,8 @@ Describe '照らし合わせの API' -Tag 'rust' {
   Stop-TestServer $srv
 }
 
-# 更新の画面（AS の結果・名前の変更）とつながるところ。Rust 版は段 4 で更新を移してから通す
-Describe '照らし合わせの API：更新の画面と合わせる' {
+# 更新の画面（AS の結果・名前の変更）とつながるところ
+Describe '照らし合わせの API：更新の画面と合わせる' -Tag 'rust' {
   $data = Join-Path $TestDrive 'check-upd'
   $games = Join-Path $TestDrive 'ゲーム3u'
   foreach ($n in '架空の冒険2 v1.02 [RJ01000001]', '架空の旅路', '夜明けの物語') { New-Item -ItemType Directory -Force (Join-Path $games $n) | Out-Null }

@@ -58,7 +58,7 @@ impl Candidates {
 }
 
 /// .NET の Path.GetExtension（最後の . から。. が最後なら空）
-fn split_ext(name: &str) -> (&str, &str) {
+pub(crate) fn split_ext(name: &str) -> (&str, &str) {
     match name.rfind('.') {
         Some(i) if i + 1 < name.len() => (&name[..i], &name[i..]),
         _ => (name, ""),
@@ -66,7 +66,7 @@ fn split_ext(name: &str) -> (&str, &str) {
 }
 
 /// 名前の最後の部分（Split-Path -Leaf）
-fn leaf(p: &str) -> &str {
+pub(crate) fn leaf(p: &str) -> &str {
     p.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or(p)
 }
 

@@ -1,5 +1,5 @@
 // 所持チェック（Web の画面）のサーバー。今の owned-web.ps1 を Rust に置き換えていくもの（段 1：土台、段 2：作品名の整え・似かた・設定、
-// 段 3：照らし合わせ・ブックマークを消す）。
+// 段 3：照らし合わせ・ブックマークを消す、段 4：更新）。
 // この PC の中（http://127.0.0.1）だけで待ち受け、起動のたびに作る合言葉がない操作は断る。
 // 画面は Edge のアプリ窓で開く。画面からの合図が途絶えたら自分で終わる。
 // 起動の引数は owned-web.ps1 と同じ（args.rs）
@@ -17,11 +17,13 @@ mod html_entities;
 mod jobs;
 mod owned;
 mod patterns;
+mod rename;
 mod server;
 mod settings;
 #[cfg(test)]
 mod testutil;
 mod title;
+mod updates;
 mod values;
 mod web;
 mod winsys;
@@ -218,6 +220,8 @@ async fn serve(app: Arc<App>, listener: std::net::TcpListener, mutex: &mut Insta
         // 道順が動いている間は待たずに次の回にする（後始末は道順の中でも行う）
         if let Ok(_g) = app.serial.try_lock() {
             app.complete_finished_jobs();
+            // AS の途中の結果は、送られてこなくなっても 30 秒たてば書く
+            updates::save_pending_logged(&app, false);
         }
         {
             let mut life = app.life();
@@ -235,6 +239,11 @@ async fn serve(app: Arc<App>, listener: std::net::TcpListener, mutex: &mut Insta
         }
         if !app.running() {
             if stop_until.is_none() {
+                // 「終了」のときは、AS の途中の結果を書く
+                {
+                    let _g = app.serial.lock().unwrap_or_else(|e| e.into_inner());
+                    updates::save_pending_logged(&app, true);
+                }
                 stop_until = Some(now + Duration::from_secs(app.args.quit_wait_seconds));
                 app.jobs.request_stop();
                 mutex.release();
@@ -248,6 +257,11 @@ async fn serve(app: Arc<App>, listener: std::net::TcpListener, mutex: &mut Insta
     let _ = tokio::time::timeout(Duration::from_secs(3), server).await;
     if let Ok(_g) = app.serial.try_lock() {
         app.complete_finished_jobs();
+    }
+    // 途中で止まったときも、AS の途中の結果は書けるだけ書く
+    {
+        let _g = app.serial.lock().unwrap_or_else(|e| e.into_inner());
+        updates::save_pending_logged(&app, true);
     }
     failure.map_or(Ok(()), Err)
 }
