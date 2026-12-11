@@ -27,6 +27,10 @@ pub struct Paths {
     pub backups: PathBuf,
     /// Edge の拡張機能「所持チェック ブックマーク係」
     pub extension: PathBuf,
+    /// 更新の状態（AS の結果・持っている作品・版を直した記録）
+    pub state: PathBuf,
+    /// フォルダ名を変えた記録（戻すのに使う）
+    pub rename_logs: PathBuf,
 }
 
 impl Paths {
@@ -39,6 +43,8 @@ impl Paths {
             settings: data_dir.join("owned-gui-settings.json"),
             links: data_dir.join("owned-links.json"),
             backups: data_dir.join("bookmark-backups"),
+            state: data_dir.join("as-results.json"),
+            rename_logs: data_dir.join("rename-logs"),
             data_dir,
         }
     }
@@ -137,6 +143,8 @@ pub struct App {
     finish_lock: Mutex<()>,
     /// 照らし合わせの結果と手元の候補（起動し直したら照らし合わせ直す）
     pub check: Mutex<crate::check::CheckState>,
+    /// AS の途中結果（まとめて書く）
+    pub updates: Mutex<crate::updates::UpdatesState>,
     routes: Vec<Route>,
     finishers: HashMap<&'static str, Finisher>,
 }
@@ -162,17 +170,23 @@ impl App {
             serial: Mutex::new(()),
             finish_lock: Mutex::new(()),
             check: Mutex::default(),
+            updates: Mutex::default(),
             routes: Vec::new(),
             finishers: HashMap::new(),
         };
         register_core(&mut app);
         crate::settings::register(&mut app);
         crate::check::register(&mut app);
+        crate::updates::register(&mut app);
         app
     }
 
     pub fn check(&self) -> MutexGuard<'_, crate::check::CheckState> {
         guard(&self.check)
+    }
+
+    pub fn updates(&self) -> MutexGuard<'_, crate::updates::UpdatesState> {
+        guard(&self.updates)
     }
 
     /// 道順を足す。パスの {name} は Req.params で受け取れる。先に足したものが先に合う

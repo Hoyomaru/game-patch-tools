@@ -6,7 +6,7 @@ use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, STILL_ACTIVE, WAIT_ABANDONED, WAIT_OBJECT_0};
-use windows_sys::Win32::Storage::FileSystem::GetLongPathNameW;
+use windows_sys::Win32::Storage::FileSystem::{GetLongPathNameW, MoveFileExW};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -138,6 +138,17 @@ pub fn long_path(p: &Path) -> PathBuf {
         }
         buf.resize(n + 1, 0);
     }
+}
+
+/// 名前を変える（Rename-Item と同じく、先に同じ名前のものがあれば変えずに失敗する。
+/// std::fs::rename は先にあるファイルを置き換えるので使わない）
+pub fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    let (f, t) = (wide(from), wide(to));
+    // SAFETY: どちらも 0 で終わる UTF-16
+    if unsafe { MoveFileExW(f.as_ptr(), t.as_ptr(), 0) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// 動いているプロセスの名前（拡張子 .exe を外したもの。重複あり）

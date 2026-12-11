@@ -187,6 +187,8 @@ fn is_https(url: &str) -> bool {
 fn check_dto(app: &App) -> ApiResult {
     let s = settings::current(app)?;
     let can_delete = !bookmark_sources(&s).is_empty();
+    // AS の結果（更新で受け取ったものと、読み込んだ「気になる」の結果）
+    let info = crate::updates::as_info_for_check(app);
     let st = app.check();
     let rows: Vec<Value> = st
         .results
@@ -197,8 +199,7 @@ fn check_dto(app: &App) -> ApiResult {
                 "code": r.code, "title": r.title, "url": if is_https(&r.url) { r.url.as_str() } else { "" },
                 "status": r.status, "score": num(r.score), "how": r.how, "confirmed": r.confirmed,
                 "match": r.match_name, "matchPath": r.match_path, "near": r.near_name, "nearPath": r.near_path,
-                // AS の結果（更新で受け取ったものと、読み込んだ「気になる」の結果）は段 4 で入れる
-                "as": Value::Null,
+                "as": info.get(&r.code).map(crate::updates::as_dto),
                 "defaultDelete": r.status == "owned",
             })
         })

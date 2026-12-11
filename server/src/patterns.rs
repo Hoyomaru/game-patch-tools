@@ -17,3 +17,6 @@ pub const GAME_INTERNAL_DIR: &str = r#"^(?:www|data|save|saves|savedata|audio|bg
 /// ドライブの直下にある、Windows が使う隠しフォルダ（$script:SystemDirRe。開けなくてよい）
 pub const SYSTEM_DIR: &str =
     r#"^(?:System Volume Information|\$RECYCLE\.BIN|Recovery|Config\.Msi|\$WinREAgent|\$SysReset|\$Windows\.~BT|\$Windows\.~WS)$"#;
+
+/// AS Patch Finder の TSV で、題名を読む列（ConvertFrom-ASRows の $cur.Title）
+pub const AS_TITLE_COLUMN: &str = "タイトル";

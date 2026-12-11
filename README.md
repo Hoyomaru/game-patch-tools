@@ -307,7 +307,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `owned-library.ps1` | ライブラリの処理（目録・印とメモ・起動する exe の見つけ方・遊んだ時間の数え方・表紙の取得・名前を変えた・消したあとの目録と記録の直し方） |
 | `check-owned.ps1` | 所持チェックのコマンド版 |
 | `test.ps1` | テストをまとめて回す（node のテストと、Pester をファイルごとに同時に） |
-| `server/` | Rust 版のサーバー（作っている途中。`owned-web.ps1` と入れ替える。まだ使っていない）。今は土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API だけ。照らし合わせの欄の AS の結果は、段 4（更新）でつなぐ |
+| `server/` | Rust 版のサーバー（作っている途中。`owned-web.ps1` と入れ替える。まだ使っていない）。今は土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す）だけ。新しい版の取り込みは段 4 の後半で足す |
 | `edge-extension/` | 同期がオンの Edge のブックマークを書き換える拡張機能（所持チェック ブックマーク係） |
 | `as-patch-finder.user.js` | AS Patch Finder |
 
@@ -347,6 +347,7 @@ Rust 版のサーバー（`server/`）は、PowerShell 版と同じ引数で起�
 
 作品名の整え・RJ 番号の式・似かたの計算は、`cargo test` が `powershell.exe` で `owned-core.ps1` を読み込み、同じ作品名（`tests/fixtures/normalize-titles.txt` と、部品を組み合わせて作った約 2,000 件）を両方に通して、答えが同じかを比べます。PowerShell 版の正規表現は `server/src/patterns.rs` に写してあり、`owned-core.ps1` の式を変えるとテストが落ちます。.NET Framework と Rust で文字の扱いがちがう所（小文字にする表・NFKC・正規表現の文字の組）は、PowerShell 5.1 で全部の文字を試して作った表（`server/src/dotnet_tables.rs`）で合わせています。
 照らし合わせも同じように比べます。テストの中で作り物の気になるリスト（テキスト・HTML・CSV・Session Buddy のような JSON・Bookmarks・UTF-16）とゲームフォルダ（開けないフォルダも含む）を作り、`Read-Wishlist`・`Get-GameCandidates`（深さ 1〜3）・`Compare-Owned`（確かめた対応のあり・なし）の答えを比べます。作品名の `&amp;` などを戻す表（`server/src/html_entities.rs`）は、.NET Framework の表から写したものです。
+更新も同じように比べます。版の読み書き（`Get-FolderVersion`・`ConvertTo-FolderVersionText`・`New-VersionedName`・`Test-VersionReadBack`・`ConvertTo-SafeFileName`。作った名前 1,500 件）、AS Patch Finder の結果の読み込み（`ConvertFrom-ASRows`。列の並び・名前を変えたもの 60 通り）、状態ファイル `as-results.json` の読み書き（壊れたもの・型のちがう値も）、持っている作品集め（`Get-OwnedWorks`。ブックマークのバックアップ・確かめた対応も）の答えを比べます。
 
 ```
 cd server
