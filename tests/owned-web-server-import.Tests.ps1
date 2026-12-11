@@ -21,8 +21,8 @@ function New-ImportZip([string]$Path, [hashtable]$Files) {
   $Path
 }
 
-# 持っている作品 1 つ（セーブあり）・ライブラリ・AS の結果（新しい版あり）まで用意したサーバー
-function Start-ImportServer([string]$Name, [int]$Port, [string[]]$ExtraArgs = @()) {
+# 持っている作品 1 つ（セーブあり）・AS の結果（新しい版あり）まで用意したサーバー。-Library でライブラリ（印とメモ）も
+function Start-ImportServer([string]$Name, [int]$Port, [string[]]$ExtraArgs = @(), [switch]$Library) {
   $base = Join-Path $TestDrive $Name
   $data = Join-Path $base 'data'
   $games = Join-Path $base 'Games'
@@ -30,14 +30,16 @@ function Start-ImportServer([string]$Name, [int]$Port, [string[]]$ExtraArgs = @(
   New-ImportTree $old @{ 'Game.exe' = 'old'; 'www\save\file1.rpgsave' = 'old-save' }
   New-UpdatesData $data @($games)
   $srv = Start-TestServer $data $Port -ExtraArgs (@('-NoRecycle') + $ExtraArgs)
-  [void](Invoke-JobWait $srv '/api/library/collect')
-  [void](Invoke-Api $srv 'PUT' '/api/library/note' @{ key = 'RJ01000080'; mark = 'playing'; memo = '二章まで' })
+  if ($Library) {
+    [void](Invoke-JobWait $srv '/api/library/collect')
+    [void](Invoke-Api $srv 'PUT' '/api/library/note' @{ key = 'RJ01000080'; mark = 'playing'; memo = '二章まで' })
+  }
   [void](Invoke-JobWait $srv '/api/updates/check')
   [void](Invoke-Api $srv 'POST' '/api/as-results' @{ head = $script:Head; rows = @(Row 'RJ01000080' 'v1.10' 'v1.00' '新しい版あり'); done = $true })
   [pscustomobject]@{ Srv = $srv; Base = $base; Games = $games; Old = $old; New = (Join-Path $games 'RJ01000080 かくうのげーむ v1.10') }
 }
 
-Describe '新しい版を取り込む：アーカイブ・古い版をごみ箱へ' {
+Describe '新しい版を取り込む：アーカイブ・古い版をごみ箱へ' -Tag 'rust' {
   $c = Start-ImportServer 'a' 18801
   $srv = $c.Srv
   $zip = New-ImportZip (Join-Path $c.Base 'dl\RJ01000080 v1.10.zip') @{ 'かくうのげーむ\Game.exe' = 'new'; 'かくうのげーむ\www\img.png' = 'p' }
@@ -77,16 +79,6 @@ Describe '新しい版を取り込む：アーカイブ・古い版をごみ箱�
     $row.path | Should Be $c.New
     $row.fixed | Should Be $true
   }
-  It 'ライブラリの行は新しい版へ移り、印とメモが付いてきて、セーブを数え直す' {
-    $items = @((Invoke-Api $srv 'GET' '/api/library').items | Where-Object { $_.code -eq 'RJ01000080' })
-    $items.Count | Should Be 1
-    $items[0].path | Should Be $c.New
-    $items[0].exists | Should Be $true
-    $items[0].version | Should Be '1.10'
-    $items[0].mark | Should Be 'playing'
-    $items[0].memo | Should Be '二章まで'
-    $items[0].saves.count | Should Be 1
-  }
   It '取り込んだあとは新しい版が「今の版」になり、同じ版ではもう取り込めない' {
     $r = Send-Http $srv 'POST' '/api/updates/new-version/preview' @{ code = 'RJ01000080'; source = $zip; version = 'v1.10' }
     $r.Status | Should Be 400
@@ -96,7 +88,27 @@ Describe '新しい版を取り込む：アーカイブ・古い版をごみ箱�
   Stop-TestServer $srv
 }
 
-Describe '新しい版を取り込む：展開したフォルダ・古い版を残す' {
+# ライブラリ（Rust 版は段 5）を使うもの
+Describe '新しい版を取り込む：ライブラリの行も移す' {
+  $c = Start-ImportServer 'd' 18804 -Library
+  $srv = $c.Srv
+  $zip = New-ImportZip (Join-Path $c.Base 'dl\RJ01000080 v1.10.zip') @{ 'かくうのげーむ\Game.exe' = 'new' }
+
+  It 'ライブラリの行は新しい版へ移り、印とメモが付いてきて、セーブを数え直す' {
+    (Invoke-JobWait $srv '/api/updates/new-version' @{ code = 'RJ01000080'; source = $zip; version = 'v1.10'; old = 'recycle'; archive = 'keep' }).state | Should Be 'done'
+    $items = @((Invoke-Api $srv 'GET' '/api/library').items | Where-Object { $_.code -eq 'RJ01000080' })
+    $items.Count | Should Be 1
+    $items[0].path | Should Be $c.New
+    $items[0].exists | Should Be $true
+    $items[0].version | Should Be '1.10'
+    $items[0].mark | Should Be 'playing'
+    $items[0].memo | Should Be '二章まで'
+    $items[0].saves.count | Should Be 1
+  }
+  Stop-TestServer $srv
+}
+
+Describe '新しい版を取り込む：展開したフォルダ・古い版を残す' -Tag 'rust' {
   $c = Start-ImportServer 'b' 18802
   $srv = $c.Srv
   $folder = Join-Path $c.Base 'dl\展開した'
@@ -133,7 +145,7 @@ Describe '新しい版を取り込む：展開したフォルダ・古い版を�
 }
 
 Describe '新しい版を取り込む：古い版を遊んでいる途中' {
-  $c = Start-ImportServer 'c' 18803 @('-FakeLaunch', '-FakePlaySeconds', '30', '-PlayPollSeconds', '1')
+  $c = Start-ImportServer 'c' 18803 @('-FakeLaunch', '-FakePlaySeconds', '30', '-PlayPollSeconds', '1') -Library
   $srv = $c.Srv
   $zip = New-ImportZip (Join-Path $c.Base 'dl\new.zip') @{ 'a\Game.exe' = 'new' }
 

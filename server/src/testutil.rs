@@ -23,6 +23,13 @@ pub fn temp_dir(name: &str) -> PathBuf {
     d
 }
 
+/// temp_dir と同じだが、短い名前（CI の一時フォルダは RUNNER~1 のようになっている）を長い名前に直したもの
+pub fn long_temp_dir(name: &str) -> PathBuf {
+    let d = temp_dir(name);
+    let c = std::fs::canonicalize(&d).unwrap().to_string_lossy().into_owned();
+    PathBuf::from(c.strip_prefix(r"\\?\").unwrap_or(&c))
+}
+
 /// PowerShell のスクリプトを動かし、-Out に書いた JSON を返す。スクリプトは -Root（リポジトリ）・-In（input の JSON）・-Out を受け取る。
 /// スクリプトの中は ASCII だけにする（BOM なしでも 5.1 が読める）
 pub fn run_ps(script: &str, input: &Value) -> Value {

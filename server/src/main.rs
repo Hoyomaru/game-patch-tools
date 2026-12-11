@@ -1,5 +1,5 @@
 // 所持チェック（Web の画面）のサーバー。今の owned-web.ps1 を Rust に置き換えていくもの（段 1：土台、段 2：作品名の整え・似かた・設定、
-// 段 3：照らし合わせ・ブックマークを消す、段 4：更新）。
+// 段 3：照らし合わせ・ブックマークを消す、段 4：更新・新しい版の取り込み）。
 // この PC の中（http://127.0.0.1）だけで待ち受け、起動のたびに作る合言葉がない操作は断る。
 // 画面は Edge のアプリ窓で開く。画面からの合図が途絶えたら自分で終わる。
 // 起動の引数は owned-web.ps1 と同じ（args.rs）
@@ -10,10 +10,12 @@
 mod args;
 mod bookmark_file;
 mod check;
+mod dedupe;
 mod dotnet_tables;
 mod fsx;
 mod headers;
 mod html_entities;
+mod import;
 mod jobs;
 mod owned;
 mod patterns;

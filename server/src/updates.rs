@@ -3,7 +3,7 @@
 //   状態ファイル as-results.json（owned-web-core.ps1 の Read-WebState・Save-WebState）と、AS の途中結果のまとめ書き（Save-ASPending）
 //   AS Patch Finder の結果を読む（owned-core.ps1 の ConvertFrom-ASRows）・持っている作品を集める（Get-OwnedWorks）
 //   版の読み書き（owned-core.ps1 の Get-FolderVersion と owned-updates.ps1）
-// 新しい版を取り込む（/api/updates/new-version）は段 4 の後半で足す。
+// 新しい版を取り込む（/api/updates/new-version）は import.rs。
 // ライブラリ（段 5）ができたら、名前を変えたあとに目録も直し、遊んでいる途中の作品は断る（Update-LibraryAfterChanges・Assert-NotPlaying）
 
 use crate::bookmark_file::{escape_data_string, ps_compact_json};
@@ -655,7 +655,7 @@ fn body_get<'a>(req: &'a Req, name: &str) -> Option<&'a Value> {
     req.body.as_ref().and_then(Value::as_object).and_then(|b| get_ci(b, name))
 }
 
-fn body_text(req: &Req, name: &str) -> String {
+pub(crate) fn body_text(req: &Req, name: &str) -> String {
     body_get(req, name).map(ps_string).unwrap_or_default()
 }
 
@@ -830,7 +830,7 @@ fn version_plan(app: &App, code: &str, version: &str) -> Result<VersionPlan, Api
 }
 
 /// 持っている作品の 1 件の場所を変える（名前を変えた・戻したあと）
-fn set_owned_path(o: &mut OwnedWork, new_path: &str) {
+pub(crate) fn set_owned_path(o: &mut OwnedWork, new_path: &str) {
     let l = leaf(new_path).to_string();
     o.path = new_path.to_string();
     o.name = if Path::new(new_path).is_file() {
@@ -847,7 +847,7 @@ fn post_preview(app: &App, req: &Req) -> ApiResult {
     Ok(json!({ "oldName": p.old_name, "newName": p.new_name }).into())
 }
 
-const BUSY: &str = "ほかの処理が動いています。終わるのを待ってください。";
+pub(crate) const BUSY: &str = "ほかの処理が動いています。終わるのを待ってください。";
 
 fn post_rename(app: &App, req: &Req) -> ApiResult {
     if app.jobs.is_busy() {
