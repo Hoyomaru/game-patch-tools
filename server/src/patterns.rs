@@ -1,4 +1,4 @@
-// owned-core.ps1 の正規表現を、そのまま写したもの（手で書き写さない。title.rs のテストが owned-core.ps1 と同じかを確かめる）
+// owned-core.ps1（と owned-library.ps1）の正規表現を、そのまま写したもの（手で書き写さない。title.rs のテストが owned-core.ps1 と同じかを確かめる）
 // .NET と fancy-regex で書き方の違いはない（後ろを見る (?<!...) も使える）
 
 /// RJ 番号など（$script:CodeRe）。1 つ目の組が番号
@@ -20,3 +20,6 @@ pub const SYSTEM_DIR: &str =
 
 /// AS Patch Finder の TSV で、題名を読む列（ConvertFrom-ASRows の $cur.Title）
 pub const AS_TITLE_COLUMN: &str = "タイトル";
+
+/// ゲームではない exe（owned-library.ps1 の $script:NotGameExeRe。大文字小文字は区別しない）
+pub const NOT_GAME_EXE: &str = r#"^(?:unins\d*|uninstall(?:er)?|setup|install(?:er)?|unitycrashhandler(?:32|64)?|crashpad_handler|notification_helper|vc_?redist.*|dxsetup|dxwebsetup|nwjc|payload|zsync|zsyncmake)\.exe$"#;

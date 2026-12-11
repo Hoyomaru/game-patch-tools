@@ -1,0 +1,487 @@
+// DLsite 以外のお店（Steam・FANZA・BOOTH・Getchu・DiGiket）の番号と、ネットから取る部品（owned-stores.ps1 と、
+// owned-library.ps1 の Get-CoverWebText・Get-WebBytes）。
+// 段 5 では表紙を取るのに使う分（作品のページ・作品名・表紙の画像の URL）。番号の読み取り・作品名をまとめて取るのは段 6。
+// ネットに送るのは作品の番号だけ（作品名の取得と同じ所）
+
+use crate::values::{get_ci, items, ps_string, truthy};
+use crate::wishlist::html_decode;
+use regex::Regex;
+use serde_json::Value;
+use std::sync::LazyLock;
+use std::time::Duration;
+
+/// 番号のわかる DLsite 以外のお店の番号か（大文字小文字を区別する）
+pub fn is_store_code(code: &str) -> bool {
+    ["Steam ", "FANZA ", "BOOTH ", "Getchu ", "DiGiket "]
+        .iter()
+        .any(|p| code.starts_with(p))
+}
+
+static PAGE_RES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
+    [
+        (
+            r"(?i)^((?:RJ|VJ|BJ|RE)\d+)$",
+            "https://www.dlsite.com/maniax/work/=/product_id/$1.html",
+        ),
+        (r"(?i)^Steam (\d+)$", "https://store.steampowered.com/app/$1/"),
+        (r"(?i)^FANZA (d_\d+)$", "https://www.dmm.co.jp/dc/doujin/-/detail/=/cid=$1/"),
+        (r"(?i)^FANZA ([a-z0-9_]+)$", "https://dlsoft.dmm.co.jp/detail/$1/"),
+        (r"(?i)^BOOTH (\d+)$", "https://booth.pm/ja/items/$1"),
+        (r"(?i)^Getchu (\d+)$", "https://www.getchu.com/soft.phtml?id=$1"),
+        (r"(?i)^DiGiket (ITM\d+)$", "https://www.digiket.com/work/show/_data/ID=$1/"),
+    ]
+    .into_iter()
+    .map(|(p, u)| (Regex::new(p).unwrap(), u))
+    .collect()
+});
+
+/// 作品のページの URL。番号の形でなければ空
+pub fn store_page_url(code: &str) -> String {
+    for (re, url) in PAGE_RES.iter() {
+        if let Some(c) = re.captures(code) {
+            return url.replace("$1", &c[1]);
+        }
+    }
+    String::new()
+}
+
+fn first_word(code: &str) -> &str {
+    code.split(' ').next().unwrap_or("")
+}
+
+// ---------- 作品名・表紙の画像を読む ----------
+
+static OG_TITLE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)<meta\s+property="og:title"\s+content="([^"]*)""#).unwrap());
+static OG_IMAGE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)<meta\s+property="og:image"\s+content="([^"]*)""#).unwrap());
+static TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
+static SPACES_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
+
+/// タグを外し、空白をまとめ、&amp; などを戻す
+pub fn html_text(html: &str) -> String {
+    let s = TAG_RE.replace_all(html, "");
+    html_decode(&SPACES_RE.replace_all(&s, " ")).trim().to_string()
+}
+
+fn og(re: &Regex, html: &str) -> String {
+    re.captures(html).map(|c| html_decode(&c[1]).trim().to_string()).unwrap_or_default()
+}
+
+pub fn og_title(html: &str) -> String {
+    og(&OG_TITLE_RE, html)
+}
+
+pub fn og_image(html: &str) -> String {
+    og(&OG_IMAGE_RE, html)
+}
+
+/// JSON を読む（読めなければ None）
+fn parse_json(text: &str) -> Option<Value> {
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
+}
+
+fn field<'a>(v: &'a Value, name: &str) -> Option<&'a Value> {
+    v.as_object().and_then(|o| get_ci(o, name))
+}
+
+/// Steam の appdetails の返事の、その appid の data（success が偽なら None）
+fn steam_data<'a>(v: &'a Value, app_id: &str) -> Option<&'a Value> {
+    let o = field(v, app_id)?;
+    field(o, "success").filter(|s| truthy(s))?;
+    field(o, "data")
+}
+
+/// Steam の appdetails の返事から作品名。success が偽・形が違えば空
+pub fn steam_title(json: &str, app_id: &str) -> String {
+    parse_json(json)
+        .and_then(|v| {
+            steam_data(&v, app_id)
+                .and_then(|d| field(d, "name"))
+                .filter(|n| truthy(n))
+                .map(ps_string)
+        })
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
+}
+
+static H1_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<h1([^>]*)>(.*?)</h1>").unwrap());
+static PRODUCT_TITLE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)productTitle").unwrap());
+static ELLIPSIS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\.\.\.|…)\s*$").unwrap());
+
+/// FANZA の作品ページの作品名。見出し（h1）のうち、class に productTitle があるもの、または og:title（末尾の「...」を除く）と
+/// 同じ書き出しのもの。なければ og:title。どちらもなければ空（年齢確認のページなど）
+pub fn fanza_title(html: &str) -> String {
+    let og = og_title(html);
+    let stem = ELLIPSIS_RE.replace(&og, "").trim().to_string();
+    let mut by_stem = String::new();
+    for c in H1_RE.captures_iter(html) {
+        let t = html_decode(&SPACES_RE.replace_all(&TAG_RE.replace_all(&c[2], ""), " "))
+            .trim()
+            .to_string();
+        if t.is_empty() {
+            continue;
+        }
+        if PRODUCT_TITLE_RE.is_match(&c[1]) {
+            return t;
+        }
+        if by_stem.is_empty() && !stem.is_empty() && t.starts_with(&stem) {
+            by_stem = t;
+        }
+    }
+    if by_stem.is_empty() { og } else { by_stem }
+}
+
+/// BOOTH の商品の JSON の name。形が違えば空
+pub fn booth_title(json: &str) -> String {
+    parse_json(json)
+        .and_then(|v| field(&v, "name").filter(|n| truthy(n)).map(ps_string))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
+}
+
+static GETCHU_H2_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)<h2[^>]*id="soft-title"[^>]*>(.*?)</h2>"#).unwrap());
+static GETCHU_DROP_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<nobr>.*?</nobr>|<a\b.*?</a>").unwrap());
+static PIPE_TAIL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*\|[^|]*$").unwrap());
+
+/// Getchu の商品ページの作品名。見出し（id="soft-title"）の中のリンクを外したもの。なければ og:title から「 | ブランド」を外したもの
+pub fn getchu_title(html: &str) -> String {
+    if let Some(c) = GETCHU_H2_RE.captures(html) {
+        let t = html_text(&GETCHU_DROP_RE.replace_all(&c[1], ""));
+        if !t.is_empty() {
+            return t;
+        }
+    }
+    PIPE_TAIL_RE.replace(&og_title(html), "").trim().to_string()
+}
+
+static DIGIKET_H1_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?is)<h1[^>]*class="[^"]*works-page-title[^"]*"[^>]*>(.*?)</h1>"#).unwrap());
+static DIGIKET_TAIL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\s*\|\s*DiGiket\s*$").unwrap());
+static BRACKET_TAIL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*\[[^\]]*\]\s*$").unwrap());
+
+/// DiGiket の作品ページの作品名。見出し（class に works-page-title）。なければ og:title から「 [サークル] | DiGiket」を外したもの
+pub fn digiket_title(html: &str) -> String {
+    if let Some(c) = DIGIKET_H1_RE.captures(html) {
+        let t = html_text(&c[1]);
+        if !t.is_empty() {
+            return t;
+        }
+    }
+    let og = og_title(html);
+    if !DIGIKET_TAIL_RE.is_match(&og) {
+        return String::new();
+    }
+    let s = DIGIKET_TAIL_RE.replace(&og, "");
+    BRACKET_TAIL_RE.replace(&s, "").trim().to_string()
+}
+
+static STEAM_CODE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^Steam (\d+)$").unwrap());
+
+/// お店の作品情報（store_source で取ったもの）から作品名。なければ空
+pub fn store_source_title(code: &str, body: &str) -> String {
+    if body.is_empty() {
+        return String::new();
+    }
+    if let Some(c) = STEAM_CODE_RE.captures(code) {
+        return steam_title(body, &c[1]);
+    }
+    match first_word(code).to_ascii_lowercase().as_str() {
+        "fanza" => fanza_title(body),
+        "booth" => booth_title(body),
+        "getchu" => getchu_title(body),
+        "digiket" => digiket_title(body),
+        _ => String::new(),
+    }
+}
+
+/// 表紙の画像として受け取る所（https で、このホストか、その下のホスト）
+fn cover_hosts(store: &str) -> &'static [&'static str] {
+    match store.to_ascii_lowercase().as_str() {
+        "steam" => &["steamstatic.com", "akamaihd.net"],
+        "fanza" => &["dmm.co.jp", "dmm.com"],
+        "booth" => &["pximg.net", "booth.pm"],
+        "getchu" => &["getchu.com"],
+        "digiket" => &["digiket.net", "digiket.com"],
+        _ => &[],
+    }
+}
+
+/// URL の scheme・ホスト・その後ろ（ホストは小文字）。形が違えば None
+pub fn split_url(url: &str) -> Option<(String, String, String)> {
+    let (scheme, rest) = url.split_once("://")?;
+    if scheme.is_empty() || !scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c)) {
+        return None;
+    }
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..end];
+    // 利用者名・port は外す
+    let host = authority.rsplit('@').next().unwrap_or("");
+    let host = host.split(':').next().unwrap_or("");
+    if host.is_empty() {
+        return None;
+    }
+    Some((scheme.to_ascii_lowercase(), host.to_lowercase(), rest[end..].to_string()))
+}
+
+/// base（作品のページ）から見た url の絶対の URL（[Uri]::TryCreate(base, url) のうち、よく使う形だけ）
+pub fn resolve_url(base: &str, url: &str) -> Option<String> {
+    let url = url.trim();
+    if split_url(url).is_some() {
+        return Some(url.to_string());
+    }
+    let (scheme, host, path) = split_url(base)?;
+    if let Some(rest) = url.strip_prefix("//") {
+        return Some(format!("{scheme}://{rest}"));
+    }
+    if url.starts_with('/') {
+        return Some(format!("{scheme}://{host}{url}"));
+    }
+    let path = path.split(['?', '#']).next().unwrap_or("");
+    let dir = path.rfind('/').map_or("/", |i| &path[..=i]);
+    Some(format!("{scheme}://{host}{dir}{url}"))
+}
+
+/// 画像の URL を、作品ページから見た https の URL にする。お店の所でなければ空
+pub fn resolve_store_cover_url(code: &str, url: &str) -> String {
+    if url.is_empty() || !code.contains(' ') {
+        return String::new();
+    }
+    let hosts = cover_hosts(first_word(code));
+    if hosts.is_empty() {
+        return String::new();
+    }
+    let Some(abs) = resolve_url(&store_page_url(code), url) else {
+        return String::new();
+    };
+    let Some((scheme, host, rest)) = split_url(&abs) else {
+        return String::new();
+    };
+    if scheme != "https" {
+        return String::new();
+    }
+    if hosts.iter().any(|h| host == *h || host.ends_with(&format!(".{h}"))) {
+        return format!("https://{host}{}", if rest.is_empty() { "/" } else { &rest });
+    }
+    String::new()
+}
+
+/// お店の作品情報から表紙の画像の URL。Steam は header_image、BOOTH は最初の画像、ほかは作品ページの og:image。なければ空
+pub fn store_source_cover(code: &str, body: &str) -> String {
+    if body.is_empty() {
+        return String::new();
+    }
+    let img = if let Some(c) = STEAM_CODE_RE.captures(code) {
+        parse_json(body)
+            .and_then(|v| steam_data(&v, &c[1]).and_then(|d| field(d, "header_image")).map(ps_string))
+            .unwrap_or_default()
+    } else if first_word(code).eq_ignore_ascii_case("booth") {
+        parse_json(body)
+            .and_then(|v| {
+                let imgs = field(&v, "images").cloned().unwrap_or(Value::Null);
+                items(&imgs).first().and_then(|i| field(i, "original")).map(ps_string)
+            })
+            .unwrap_or_default()
+    } else {
+        og_image(body)
+    };
+    resolve_store_cover_url(code, &img)
+}
+
+// ---------- ネットから取る ----------
+
+/// 取った中身と Content-Type
+pub struct Fetched {
+    pub bytes: Vec<u8>,
+    pub content_type: String,
+}
+
+/// URL を取る（UA は Mozilla/5.0。cookie・Referer は付けるときだけ）。200 番台でなければ Err
+pub fn http_get(url: &str, timeout: Duration, cookie: Option<&str>, referer: Option<&str>) -> Result<Fetched, String> {
+    use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .user_agent("Mozilla/5.0")
+        .tls_config(
+            TlsConfig::builder()
+                .provider(TlsProvider::NativeTls)
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
+        .build()
+        .into();
+    let mut req = agent.get(url);
+    if let Some(c) = cookie {
+        req = req.header("Cookie", c);
+    }
+    if let Some(r) = referer {
+        req = req.header("Referer", r);
+    }
+    let mut res = req.call().map_err(|e| e.to_string())?;
+    let content_type = res
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let bytes = res
+        .body_mut()
+        .with_config()
+        .limit(64 * 1024 * 1024)
+        .read_to_vec()
+        .map_err(|e| e.to_string())?;
+    Ok(Fetched { bytes, content_type })
+}
+
+/// 文字を取る（UTF-8 で読む）。取れなければ Err（表紙を取る処理が理由を出す）
+pub fn http_text_utf8(url: &str, timeout: Duration) -> Result<String, String> {
+    http_get(url, timeout, None, None).map(|f| String::from_utf8_lossy(&f.bytes).into_owned())
+}
+
+/// 文字コード（Windows のコードページ番号）を決めて文字を取る。取れなければ None
+fn web_text(url: &str, cookie: Option<&str>, codepage: u32) -> Option<String> {
+    let f = http_get(url, Duration::from_secs(10), cookie, None).ok()?;
+    Some(match codepage {
+        65001 => String::from_utf8_lossy(&f.bytes).into_owned(),
+        cp => crate::winsys::decode_codepage(&f.bytes, cp),
+    })
+}
+
+/// EUC-JP（.NET の euc-jp）。Windows の 51932 は MultiByteToWideChar で読めないので 20932 で読む
+const EUC_JP: u32 = 20932;
+const SHIFT_JIS: u32 = 932;
+
+/// お店の作品情報を取る（送るのは番号だけ）。Steam は appdetails、BOOTH は商品の JSON、ほかは作品ページ（年齢確認の cookie を付ける）。
+/// 取れなければ None
+pub fn store_source(code: &str) -> Option<String> {
+    if let Some(c) = STEAM_CODE_RE.captures(code) {
+        return web_text(
+            &format!("https://store.steampowered.com/api/appdetails?appids={}&l=japanese", &c[1]),
+            None,
+            65001,
+        );
+    }
+    match first_word(code).to_ascii_lowercase().as_str() {
+        "fanza" => web_text(&store_page_url(code), Some("age_check_done=1"), 65001),
+        "booth" => {
+            let n = code.split_once(' ').map(|x| x.1).unwrap_or("");
+            if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            web_text(&format!("https://booth.pm/ja/items/{n}.json"), None, 65001)
+        }
+        "getchu" => web_text(&store_page_url(code), Some("getchu_adalt_flag=getchu.com"), EUC_JP),
+        "digiket" => web_text(&store_page_url(code), None, SHIFT_JIS),
+        _ => None,
+    }
+}
+
+/// お店の作品の表紙を取る準備
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StoreCover {
+    pub title: String,
+    /// 画像の URL（なければ空）
+    pub image: String,
+    /// 作品ページ（Getchu は付けないと画像を断る）
+    pub referer: String,
+}
+
+/// お店の作品情報から、作品名・表紙の画像・Referer。取れなければ Err（次に取り直す）
+pub fn store_cover(code: &str) -> Result<StoreCover, String> {
+    let body = store_source(code)
+        .filter(|b| !b.is_empty())
+        .ok_or_else(|| format!("{code} の作品情報を取れませんでした"))?;
+    Ok(StoreCover {
+        title: store_source_title(code, &body),
+        image: store_source_cover(code, &body),
+        referer: store_page_url(code),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codes_and_pages() {
+        assert!(is_store_code("Steam 1"));
+        assert!(!is_store_code("steam 1"));
+        assert!(!is_store_code("RJ01000001"));
+        assert_eq!(store_page_url("Steam 1234560"), "https://store.steampowered.com/app/1234560/");
+        assert_eq!(
+            store_page_url("FANZA d_123"),
+            "https://www.dmm.co.jp/dc/doujin/-/detail/=/cid=d_123/"
+        );
+        assert_eq!(store_page_url("FANZA abc_1"), "https://dlsoft.dmm.co.jp/detail/abc_1/");
+        assert_eq!(
+            store_page_url("rj01000001"),
+            "https://www.dlsite.com/maniax/work/=/product_id/rj01000001.html"
+        );
+        assert_eq!(store_page_url("Manual::x"), "");
+    }
+
+    #[test]
+    fn titles_from_pages() {
+        let steam = r#"{"1234560":{"success":true,"data":{"name":" 架空の空 ","header_image":"https://shared.akamai.steamstatic.com/x/header.jpg"}}}"#;
+        assert_eq!(steam_title(steam, "1234560"), "架空の空");
+        assert_eq!(steam_title(r#"{"1":{"success":false}}"#, "1"), "");
+        assert_eq!(
+            store_source_cover("Steam 1234560", steam),
+            "https://shared.akamai.steamstatic.com/x/header.jpg"
+        );
+        let fanza =
+            r#"<meta property="og:title" content="架空の作品 &amp; 続き..."><h1>年齢認証</h1><h1 class="x">架空の作品 &amp; 続きの話</h1>"#;
+        assert_eq!(fanza_title(fanza), "架空の作品 & 続きの話");
+        assert_eq!(fanza_title(r#"<h1 class="productTitle">本当の <b>名前</b></h1>"#), "本当の 名前");
+        let getchu = r#"<h2 id="soft-title">架空の館 <a href="x">（このタイトルの関連商品）</a></h2>"#;
+        assert_eq!(getchu_title(getchu), "架空の館");
+        assert_eq!(
+            getchu_title(r#"<meta property="og:title" content="架空の館 | 架空ブランド">"#),
+            "架空の館"
+        );
+        assert_eq!(
+            digiket_title(r#"<meta property="og:title" content="架空の島 [架空サークル] | DiGiket">"#),
+            "架空の島"
+        );
+        assert_eq!(digiket_title(r#"<meta property="og:title" content="ほかのサイト">"#), "");
+        assert_eq!(
+            booth_title(r#"{"name":"架空の本","images":[{"original":"https://booth.pximg.net/a.jpg"}]}"#),
+            "架空の本"
+        );
+        assert_eq!(
+            store_source_cover("BOOTH 1", r#"{"images":[{"original":"https://booth.pximg.net/a.jpg"}]}"#),
+            "https://booth.pximg.net/a.jpg"
+        );
+    }
+
+    #[test]
+    fn cover_urls() {
+        assert_eq!(
+            resolve_store_cover_url("FANZA d_1", "//pics.dmm.co.jp/a.jpg"),
+            "https://pics.dmm.co.jp/a.jpg"
+        );
+        assert_eq!(
+            resolve_store_cover_url("Getchu 1", "/brandnew/1/c1.jpg"),
+            "https://www.getchu.com/brandnew/1/c1.jpg"
+        );
+        assert_eq!(resolve_store_cover_url("Getchu 1", "http://www.getchu.com/a.jpg"), "");
+        assert_eq!(resolve_store_cover_url("Steam 1", "https://evil.example/a.jpg"), "");
+        assert_eq!(resolve_store_cover_url("Steam 1", "https://notsteamstatic.com/a.jpg"), "");
+        assert_eq!(resolve_store_cover_url("Manual::x", "https://booth.pm/a.jpg"), "");
+    }
+
+    /// 本物のネット（TLS・プロキシの設定）で取れるか。ふだんは回さない（cargo test real_network -- --ignored）
+    #[test]
+    #[ignore]
+    fn real_network() {
+        let body = store_source("Steam 10").expect("Steam の作品情報を取れません");
+        assert!(!steam_title(&body, "10").is_empty());
+        assert!(store_source_cover("Steam 10", &body).starts_with("https://"));
+        let f = http_get("https://store.steampowered.com/", Duration::from_secs(30), None, None).unwrap();
+        assert!(f.content_type.starts_with("text/html"));
+    }
+
+    #[test]
+    fn euc_jp_reads() {
+        // 「架空」の EUC-JP
+        assert_eq!(crate::winsys::decode_codepage(&[0xB2, 0xCD, 0xB6, 0xF5], EUC_JP), "架空");
+    }
+}

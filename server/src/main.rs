@@ -1,5 +1,5 @@
 // 所持チェック（Web の画面）のサーバー。今の owned-web.ps1 を Rust に置き換えていくもの（段 1：土台、段 2：作品名の整え・似かた・設定、
-// 段 3：照らし合わせ・ブックマークを消す、段 4：更新・新しい版の取り込み）。
+// 段 3：照らし合わせ・ブックマークを消す、段 4：更新・新しい版の取り込み、段 5：ライブラリ・表紙・遊んだ時間）。
 // この PC の中（http://127.0.0.1）だけで待ち受け、起動のたびに作る合言葉がない操作は断る。
 // 画面は Edge のアプリ窓で開く。画面からの合図が途絶えたら自分で終わる。
 // 起動の引数は owned-web.ps1 と同じ（args.rs）
@@ -10,18 +10,23 @@
 mod args;
 mod bookmark_file;
 mod check;
+mod covers;
 mod dedupe;
 mod dotnet_tables;
 mod fsx;
 mod headers;
 mod html_entities;
+mod identify;
 mod import;
 mod jobs;
+mod library;
 mod owned;
 mod patterns;
+mod playtime;
 mod rename;
 mod server;
 mod settings;
+mod stores;
 #[cfg(test)]
 mod testutil;
 mod title;
@@ -224,13 +229,23 @@ async fn serve(app: Arc<App>, listener: std::net::TcpListener, mutex: &mut Insta
             app.complete_finished_jobs();
             // AS の途中の結果は、送られてこなくなっても 30 秒たてば書く
             updates::save_pending_logged(&app, false);
+            // 遊んでいるゲームを PlayPollSeconds ごとに確かめる
+            let due = {
+                let ps = app.play();
+                !ps.sessions.is_empty() && ps.checked_at.elapsed() >= Duration::from_secs(app.args.play_poll_seconds)
+            };
+            if due {
+                app.play_tick(false);
+            }
         }
+        let playing = !app.play().sessions.is_empty();
         {
             let mut life = app.life();
             if life.running {
-                // 最初の合図までは長めに待つ（Edge が開くまで時間がかかることがある）
+                // 最初の合図までは長めに待つ（Edge が開くまで時間がかかることがある）。
+                // 遊んでいるゲームがあれば、画面を閉じても終わらない（遊び終わってから終わる）
                 let limit = if life.ping_seen { idle } else { idle.max(120) };
-                if now.duration_since(life.last_ping) > Duration::from_secs(limit) {
+                if now.duration_since(life.last_ping) > Duration::from_secs(limit) && !playing {
                     life.running = false;
                 }
             }
@@ -241,9 +256,10 @@ async fn serve(app: Arc<App>, listener: std::net::TcpListener, mutex: &mut Insta
         }
         if !app.running() {
             if stop_until.is_none() {
-                // 「終了」のときは、AS の途中の結果を書く
+                // 「終了」のときは、遊んでいる途中のものをそこまで記録し、AS の途中の結果を書く
                 {
                     let _g = app.serial.lock().unwrap_or_else(|e| e.into_inner());
+                    app.play_tick(true);
                     updates::save_pending_logged(&app, true);
                 }
                 stop_until = Some(now + Duration::from_secs(app.args.quit_wait_seconds));
@@ -260,9 +276,10 @@ async fn serve(app: Arc<App>, listener: std::net::TcpListener, mutex: &mut Insta
     if let Ok(_g) = app.serial.try_lock() {
         app.complete_finished_jobs();
     }
-    // 途中で止まったときも、AS の途中の結果は書けるだけ書く
+    // 途中で止まったときも、遊んでいる途中のものと AS の途中の結果は書けるだけ書く
     {
         let _g = app.serial.lock().unwrap_or_else(|e| e.into_inner());
+        app.play_tick(true);
         updates::save_pending_logged(&app, true);
     }
     failure.map_or(Ok(()), Err)

@@ -33,6 +33,10 @@ pub struct Paths {
     pub rename_logs: PathBuf,
     /// 古い版・重なった作品を消す前に写したセーブ
     pub save_backups: PathBuf,
+    /// ライブラリの目録
+    pub library: PathBuf,
+    /// ライブラリの印・メモ・起動する exe・遊んだ記録
+    pub library_notes: PathBuf,
 }
 
 impl Paths {
@@ -48,9 +52,18 @@ impl Paths {
             state: data_dir.join("as-results.json"),
             rename_logs: data_dir.join("rename-logs"),
             save_backups: data_dir.join("save-backups"),
+            library: data_dir.join("owned-library.json"),
+            library_notes: data_dir.join("owned-library-notes.json"),
             data_dir,
         }
     }
+}
+
+/// 遊んだ時間を数えている途中のもの
+pub struct PlayState {
+    pub sessions: crate::playtime::Sessions,
+    /// 前に確かめたとき
+    pub checked_at: Instant,
 }
 
 /// 終わるかどうかの様子
@@ -148,6 +161,8 @@ pub struct App {
     pub check: Mutex<crate::check::CheckState>,
     /// AS の途中結果（まとめて書く）
     pub updates: Mutex<crate::updates::UpdatesState>,
+    /// 遊んだ時間を数えている途中のもの
+    pub play: Mutex<PlayState>,
     routes: Vec<Route>,
     finishers: HashMap<&'static str, Finisher>,
 }
@@ -174,6 +189,10 @@ impl App {
             finish_lock: Mutex::new(()),
             check: Mutex::default(),
             updates: Mutex::default(),
+            play: Mutex::new(PlayState {
+                sessions: crate::playtime::Sessions::new(),
+                checked_at: Instant::now(),
+            }),
             routes: Vec::new(),
             finishers: HashMap::new(),
         };
@@ -182,7 +201,41 @@ impl App {
         crate::check::register(&mut app);
         crate::updates::register(&mut app);
         crate::import::register(&mut app);
+        crate::library::register(&mut app);
         app
+    }
+
+    pub fn play(&self) -> MutexGuard<'_, PlayState> {
+        guard(&self.play)
+    }
+
+    /// 遊んでいる作品のフォルダに触る操作を断る（Assert-NotPlaying）。what は「〜してください」の部分
+    pub fn assert_not_playing(&self, paths: &[String], what: &str) -> Result<(), ApiError> {
+        crate::playtime::assert_not_playing(&self.play().sessions, paths, what).map_err(ApiError::User)
+    }
+
+    /// 遊んでいるゲームを確かめ、終わったもの・1 分たまったものを記録に書く（owned-web.ps1 の Invoke-PlayTick）。
+    /// final_（終了のとき）は、そこまで数えて記録に書き、数えるのをやめる。道順と同じく serial を持ってから呼ぶ
+    pub fn play_tick(&self, final_: bool) {
+        let mut ps = self.play();
+        ps.checked_at = Instant::now();
+        if ps.sessions.is_empty() {
+            return;
+        }
+        let procs = match crate::winsys::process_snapshot() {
+            Ok(p) => p,
+            Err(e) => {
+                self.log(&format!("遊んでいるゲームを確かめられませんでした\n{e}"));
+                // その回は数えない（次に確かめ直す）
+                if !final_ {
+                    return;
+                }
+                Vec::new()
+            }
+        };
+        if let Err(e) = crate::playtime::step(&mut ps.sessions, &self.paths.library_notes, &procs, chrono::Local::now(), final_) {
+            self.log(&format!("遊んだ時間を記録に書けませんでした（次の区切りで書き直します）\n{e}"));
+        }
     }
 
     pub fn check(&self) -> MutexGuard<'_, crate::check::CheckState> {

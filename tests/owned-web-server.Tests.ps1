@@ -255,7 +255,7 @@ Describe '更新の API' -Tag 'rust' {
 }
 
 # 更新の画面で版を直したときに、ライブラリの目録も直す。Rust 版は段 5 でライブラリを移してから通す
-Describe '更新の API：ライブラリの目録も直す' {
+Describe '更新の API：ライブラリの目録も直す' -Tag 'rust' {
   $data = Join-Path $TestDrive 'updates-lib'
   $games = Join-Path $TestDrive 'ゲーム-updates-lib'
   $work = Join-Path $games '架空の冒険2 v1.02 [RJ01000001]'

@@ -5,7 +5,7 @@
 
 . (Join-Path $PSScriptRoot 'owned-web-server.helpers.ps1')
 
-Describe 'ライブラリの API' {
+Describe 'ライブラリの API' -Tag 'rust' {
   $data = Join-Path $TestDrive 'lib'
   $games = Join-Path $TestDrive 'ゲーム-lib'
   $house = Join-Path $games '[RJ01000060] 架空の館 v1.0'

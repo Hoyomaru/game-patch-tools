@@ -53,6 +53,12 @@ fn cand_key(s: &Settings) -> String {
     format!("{}|{}", s.game_dirs.join("|"), s.depth)
 }
 
+/// 照らし合わせで集めた候補（今の設定のゲームフォルダ・深さで集めたものだけ）。ライブラリを集めるときに使い回す
+pub fn cached_candidates(app: &App, s: &Settings) -> Option<Arc<Candidates>> {
+    let st = app.check();
+    st.cands.clone().filter(|_| st.cand_key == cand_key(s))
+}
+
 fn no_wish_message(folder: &str) -> String {
     let hint = if folder.is_empty() {
         "別のファイルや別の形式でエクスポートしたものを試してください。".to_string()
