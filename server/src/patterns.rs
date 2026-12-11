@@ -1,0 +1,12 @@
+// owned-core.ps1 の正規表現を、そのまま写したもの（手で書き写さない。title.rs のテストが owned-core.ps1 と同じかを確かめる）
+// .NET と fancy-regex で書き方の違いはない（後ろを見る (?<!...) も使える）
+
+/// RJ 番号など（$script:CodeRe）。1 つ目の組が番号
+pub const CODE: &str = r#"(?<![A-Za-z0-9])((?:RJ|VJ|BJ|RE)\d{6,8})(?![0-9])"#;
+
+/// 続き物を見分ける印（$script:SequelMarkRe）
+pub const SEQUEL_MARK: &str = r#"前編|中編|後編|完結編|上巻|中巻|下巻|第\s*[0-9一二三四五六七八九十]+\s*[章話部巻幕夜]|(?<![a-z])(?:part|vol|volume|episode|ep|chapter|season)\.?\s*\d+(?![0-9])"#;
+
+/// 版の種類を表す語（Normalize-Title で外す）
+pub const EDITION_WORDS: &str =
+    r#"体験版|完全版|製品版|dl版|パッケージ版|日本語版|(?<![a-z])(?:trial|demo|english|translation|patch)(?![a-z])"#;

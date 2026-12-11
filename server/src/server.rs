@@ -19,6 +19,8 @@ pub struct Paths {
     pub lock: PathBuf,
     /// 表紙の画像（DLsite などのお店から取ったもの）と index.json
     pub covers: PathBuf,
+    /// 設定（前の画面のときからの名前のまま）
+    pub settings: PathBuf,
 }
 
 impl Paths {
@@ -27,6 +29,7 @@ impl Paths {
             web_root: app_root.join("web"),
             lock: data_dir.join("owned-web.lock"),
             covers: data_dir.join("covers"),
+            settings: data_dir.join("owned-gui-settings.json"),
             data_dir,
         }
     }
@@ -150,6 +153,7 @@ impl App {
             finishers: HashMap::new(),
         };
         register_core(&mut app);
+        crate::settings::register(&mut app);
         app
     }
 
