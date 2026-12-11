@@ -1,14 +1,15 @@
 // Windows の部品：名前付き Mutex（二重起動の防止・保存の順番待ち）、プロセスが生きているか・動いているプロセスの名前、
 // 知らせの窓、画面（Edge のアプリ窓）やファイルを開く、ごみ箱・ドライブの種類・ファイルの実体の印・名前の型での検索・文字コード
 
+use chrono::{DateTime, Local};
 use std::ffi::{OsStr, OsString};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, HANDLE, INVALID_HANDLE_VALUE, STILL_ACTIVE, WAIT_ABANDONED, WAIT_OBJECT_0,
+    CloseHandle, FILETIME, GetLastError, HANDLE, INVALID_HANDLE_VALUE, STILL_ACTIVE, WAIT_ABANDONED, WAIT_OBJECT_0,
 };
-use windows_sys::Win32::Globalization::{CP_OEMCP, MultiByteToWideChar};
+use windows_sys::Win32::Globalization::{CP_OEMCP, CompareStringEx, MultiByteToWideChar, NORM_IGNORECASE};
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, CreateFileW, FILE_ATTRIBUTE_DIRECTORY, FILE_FLAG_BACKUP_SEMANTICS, FindClose, FindExInfoBasic,
     FindExSearchNameMatch, FindFirstFileExW, FindNextFileW, GetDriveTypeW, GetFileInformationByHandle, GetLongPathNameW, MoveFileExW,
@@ -18,10 +19,12 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateMutexW, GetExitCodeProcess, INFINITE, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, ReleaseMutex, WaitForSingleObject,
+    CreateMutexW, GetExitCodeProcess, GetProcessId, GetProcessTimes, INFINITE, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW, ReleaseMutex, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::Shell::{
-    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW, ShellExecuteW,
+    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_WANTNUKEWARNING, SEE_MASK_FLAG_DDEWAIT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOCLOSEPROCESS,
+    SHELLEXECUTEINFOW, SHFILEOPSTRUCTW, SHFileOperationW, ShellExecuteExW, ShellExecuteW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW, SW_SHOWNORMAL};
 
@@ -281,6 +284,27 @@ pub fn file_identity(path: &str) -> String {
 /// dir の直下に、pattern（"*.exe" など。Windows の名前の型で、短い名前にも当たる）に当たるファイル（dirs なら フォルダ）があるか。
 /// .NET Framework の Directory.EnumerateFiles / EnumerateDirectories(dir, pattern) が 1 つでも返すか、と同じ
 pub fn has_match(dir: &str, pattern: &str, dirs: bool) -> bool {
+    let mut found = false;
+    find_each(dir, pattern, dirs, |_| {
+        found = true;
+        false
+    });
+    found
+}
+
+/// dir の直下で pattern に当たるファイル（dirs なら フォルダ）の名前（見つけた順）。
+/// .NET Framework の Directory.EnumerateFiles(dir, pattern) と同じく、短い名前にも当たる（*.exe は x.exe_old にも当たる）
+pub fn find_names(dir: &str, pattern: &str, dirs: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    find_each(dir, pattern, dirs, |name| {
+        out.push(String::from_utf16_lossy(name));
+        true
+    });
+    out
+}
+
+/// 当たったものごとに f（名前）を呼ぶ。f が false を返したらやめる。. と .. は飛ばす
+fn find_each(dir: &str, pattern: &str, dirs: bool, mut f: impl FnMut(&[u16]) -> bool) {
     let w = wide(format!("{}\\{pattern}", dir.trim_end_matches('\\')));
     // SAFETY: data は FindFirstFileExW が埋める。開けたら FindClose で閉じる
     unsafe {
@@ -294,16 +318,14 @@ pub fn has_match(dir: &str, pattern: &str, dirs: bool) -> bool {
             0,
         );
         if h == INVALID_HANDLE_VALUE {
-            return false;
+            return;
         }
-        let mut found = false;
         loop {
             let is_dir = data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0;
             let len = data.cFileName.iter().position(|&c| c == 0).unwrap_or(data.cFileName.len());
             let name = &data.cFileName[..len];
             let dot = name == [u16::from(b'.')] || name == [u16::from(b'.'), u16::from(b'.')];
-            if is_dir == dirs && !dot {
-                found = true;
+            if is_dir == dirs && !dot && !f(name) {
                 break;
             }
             if FindNextFileW(h, &mut data) == 0 {
@@ -311,7 +333,150 @@ pub fn has_match(dir: &str, pattern: &str, dirs: bool) -> bool {
             }
         }
         FindClose(h);
-        found
+    }
+}
+
+/// 文字を、利用者の国の設定の並び（大文字小文字を区別しない）で比べる。
+/// PowerShell 5.1 の Sort-Object（.NET Framework の CompareInfo.Compare(IgnoreCase) は Windows の CompareStringEx を呼ぶ）と同じ並び
+pub fn compare_culture_ignore_case(a: &str, b: &str) -> std::cmp::Ordering {
+    let (wa, wb): (Vec<u16>, Vec<u16>) = (a.encode_utf16().collect(), b.encode_utf16().collect());
+    // SAFETY: 長さを渡すので 0 で終わらなくてよい。国の名前は null（利用者の既定）
+    let r = unsafe {
+        CompareStringEx(
+            std::ptr::null(),
+            NORM_IGNORECASE,
+            wa.as_ptr(),
+            wa.len() as i32,
+            wb.as_ptr(),
+            wb.len() as i32,
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+        )
+    };
+    match r {
+        1 => std::cmp::Ordering::Less,
+        3 => std::cmp::Ordering::Greater,
+        2 => std::cmp::Ordering::Equal,
+        // 比べられないとき（ふつうはない）は、そのままの並び
+        _ => a.cmp(b),
+    }
+}
+
+/// 動いているプロセスの 1 つ（Toolhelp の写しから）
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProcInfo {
+    pub id: u32,
+    pub parent_id: u32,
+    /// exe のパス（取れなければ空）
+    pub path: String,
+    /// 作られた時刻（取れなければ None＝.NET の DateTime.MinValue）
+    pub created: Option<DateTime<Local>>,
+}
+
+/// FILETIME（1601 年からの 100 ナノ秒）をローカル時刻に。0 以下は None
+fn filetime_local(ft: FILETIME) -> Option<DateTime<Local>> {
+    let t = (i64::from(ft.dwHighDateTime) << 32) | i64::from(ft.dwLowDateTime);
+    if t <= 0 {
+        return None;
+    }
+    let secs = t / 10_000_000 - 11_644_473_600;
+    let nanos = u32::try_from((t % 10_000_000) * 100).ok()?;
+    Some(DateTime::from_timestamp(secs, nanos)?.with_timezone(&Local))
+}
+
+/// 開いたプロセスの作られた時刻
+fn handle_created(h: HANDLE) -> Option<DateTime<Local>> {
+    let z = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let (mut c, mut x, mut k, mut u) = (z, z, z, z);
+    // SAFETY: h は開いたプロセスの HANDLE。4 つの FILETIME に書く
+    (unsafe { GetProcessTimes(h, &mut c, &mut x, &mut k, &mut u) } != 0)
+        .then(|| filetime_local(c))
+        .flatten()
+}
+
+/// 今のプロセスの一覧（owned-library.ps1 の Get-ProcessSnapshot。WMI より速い）。写しを取れなければ Err
+pub fn process_snapshot() -> Result<Vec<ProcInfo>, String> {
+    let mut out = Vec::new();
+    // SAFETY: 写しの HANDLE は最後に閉じる。PROCESSENTRY32W は dwSize を入れてから渡す。開いたプロセスは閉じる
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE {
+            return Err(format!("プロセスの一覧を取れません（{}）", GetLastError()));
+        }
+        let mut e: PROCESSENTRY32W = std::mem::zeroed();
+        e.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        let mut ok = Process32FirstW(snap, &mut e) != 0;
+        while ok {
+            let mut info = ProcInfo {
+                id: e.th32ProcessID,
+                parent_id: e.th32ParentProcessID,
+                path: String::new(),
+                created: None,
+            };
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, e.th32ProcessID);
+            if !h.is_null() {
+                let mut buf = vec![0u16; 1024];
+                let mut n = buf.len() as u32;
+                if QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut n) != 0 {
+                    info.path = String::from_utf16_lossy(&buf[..n as usize]);
+                }
+                info.created = handle_created(h);
+                CloseHandle(h);
+            }
+            out.push(info);
+            ok = Process32NextW(snap, &mut e) != 0;
+        }
+        CloseHandle(snap);
+    }
+    Ok(out)
+}
+
+/// プロセスの作られた時刻（.NET の Process.StartTime）。取れなければ None
+pub fn process_created(pid: u32) -> Option<DateTime<Local>> {
+    // SAFETY: 開けたら閉じる
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let c = handle_created(h);
+        CloseHandle(h);
+        c
+    }
+}
+
+/// 起動したプロセスの番号と作られた時刻
+pub type Launched = (u32, Option<DateTime<Local>>);
+
+/// ファイルを関連付けで起動する（.NET の Process.Start（UseShellExecute）と同じく ShellExecuteEx）。
+/// 作業フォルダは dir。戻り値: 起動したプロセス（分からなければ None）。起動できなければ Err（Windows の理由）
+pub fn shell_launch(file: &str, dir: &str) -> Result<Option<Launched>, String> {
+    let verb = wide("open");
+    let f = wide(file);
+    let d = wide(dir);
+    // SAFETY: 文字はどれも 0 で終わる UTF-16。hProcess が返れば閉じる
+    unsafe {
+        let mut sei: SHELLEXECUTEINFOW = std::mem::zeroed();
+        sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+        sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI | SEE_MASK_FLAG_DDEWAIT;
+        sei.lpVerb = verb.as_ptr();
+        sei.lpFile = f.as_ptr();
+        sei.lpDirectory = d.as_ptr();
+        sei.nShow = SW_SHOWNORMAL;
+        if ShellExecuteExW(&mut sei) == 0 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        if sei.hProcess.is_null() {
+            return Ok(None);
+        }
+        let pid = GetProcessId(sei.hProcess);
+        let created = handle_created(sei.hProcess);
+        CloseHandle(sei.hProcess);
+        Ok((pid != 0).then_some((pid, created)))
     }
 }
 
@@ -390,6 +555,24 @@ mod tests {
                 .join()
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn snapshot_has_me() {
+        let me = process_snapshot()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.id == std::process::id())
+            .unwrap();
+        assert!(me.path.to_lowercase().ends_with(".exe"));
+        let created = me.created.unwrap();
+        assert!(created <= Local::now());
+        assert_eq!(process_created(std::process::id()), Some(created));
+        let d = crate::testutil::temp_dir("winsys-find");
+        std::fs::write(d.join("a.exe"), "x").unwrap();
+        std::fs::write(d.join("b.txt"), "x").unwrap();
+        std::fs::create_dir_all(d.join("c.exe")).unwrap();
+        assert_eq!(find_names(&d.to_string_lossy(), "*.exe", false), vec!["a.exe"]);
     }
 
     #[test]

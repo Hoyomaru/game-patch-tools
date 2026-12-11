@@ -89,7 +89,7 @@ Describe '新しい版を取り込む：アーカイブ・古い版をごみ箱�
 }
 
 # ライブラリ（Rust 版は段 5）を使うもの
-Describe '新しい版を取り込む：ライブラリの行も移す' {
+Describe '新しい版を取り込む：ライブラリの行も移す' -Tag 'rust' {
   $c = Start-ImportServer 'd' 18804 -Library
   $srv = $c.Srv
   $zip = New-ImportZip (Join-Path $c.Base 'dl\RJ01000080 v1.10.zip') @{ 'かくうのげーむ\Game.exe' = 'new' }
@@ -144,7 +144,7 @@ Describe '新しい版を取り込む：展開したフォルダ・古い版を�
   Stop-TestServer $srv
 }
 
-Describe '新しい版を取り込む：古い版を遊んでいる途中' {
+Describe '新しい版を取り込む：古い版を遊んでいる途中' -Tag 'rust' {
   $c = Start-ImportServer 'c' 18803 @('-FakeLaunch', '-FakePlaySeconds', '30', '-PlayPollSeconds', '1') -Library
   $srv = $c.Srv
   $zip = New-ImportZip (Join-Path $c.Base 'dl\new.zip') @{ 'a\Game.exe' = 'new' }

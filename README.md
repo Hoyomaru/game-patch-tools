@@ -307,7 +307,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `owned-library.ps1` | ライブラリの処理（目録・印とメモ・起動する exe の見つけ方・遊んだ時間の数え方・表紙の取得・名前を変えた・消したあとの目録と記録の直し方） |
 | `check-owned.ps1` | 所持チェックのコマンド版 |
 | `test.ps1` | テストをまとめて回す（node のテストと、Pester をファイルごとに同時に） |
-| `server/` | Rust 版のサーバー（作っている途中。`owned-web.ps1` と入れ替える。まだ使っていない）。今は土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）だけ。取り込みのあとにライブラリの目録を直すのは段 5、「重なった作品」の画面は段 6 で足す |
+| `server/` | Rust 版のサーバー（作っている途中。`owned-web.ps1` と入れ替える。まだ使っていない）。今は土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んだ時間）だけ。フォルダ名の一括変更・「重なった作品」の画面などの道具は段 6 で足す |
 | `edge-extension/` | 同期がオンの Edge のブックマークを書き換える拡張機能（所持チェック ブックマーク係） |
 | `as-patch-finder.user.js` | AS Patch Finder |
 
@@ -349,6 +349,7 @@ Rust 版のサーバー（`server/`）は、PowerShell 版と同じ引数で起�
 照らし合わせも同じように比べます。テストの中で作り物の気になるリスト（テキスト・HTML・CSV・Session Buddy のような JSON・Bookmarks・UTF-16）とゲームフォルダ（開けないフォルダも含む）を作り、`Read-Wishlist`・`Get-GameCandidates`（深さ 1〜3）・`Compare-Owned`（確かめた対応のあり・なし）の答えを比べます。作品名の `&amp;` などを戻す表（`server/src/html_entities.rs`）は、.NET Framework の表から写したものです。
 更新も同じように比べます。版の読み書き（`Get-FolderVersion`・`ConvertTo-FolderVersionText`・`New-VersionedName`・`Test-VersionReadBack`・`ConvertTo-SafeFileName`。作った名前 1,500 件）、AS Patch Finder の結果の読み込み（`ConvertFrom-ASRows`。列の並び・名前を変えたもの 60 通り）、状態ファイル `as-results.json` の読み書き（壊れたもの・型のちがう値も）、持っている作品集め（`Get-OwnedWorks`。ブックマークのバックアップ・確かめた対応も）の答えを比べます。
 新しい版の取り込みも同じように比べます。取り込みの計画（`Get-ImportPlan`。古い版・選ぶもの・版の組み合わせ約 1,000 通り）、アーカイブの名前の確かめ（`Get-ImportArchiveProblem`）と展開のエラーの文（`ConvertTo-ImportExpandError`）、中身の場所・ゲームの印・セーブ探し（`Get-ImportContentRoot`・`Get-GameRoot`・`Test-GameFolder`・`OwnedScan`）、セーブの行き先（`Get-SaveTargetRels`）、.NET が CP932 の名前で作った zip の展開（外へ書き出す名前・使えない名前も）を比べます。7z・rar の展開（7-Zip・tar.exe）は、手元にあるものだけで確かめます。
+ライブラリも同じように比べます。名前の番号と表紙の鍵（`Get-WorkCode`・`Get-LibraryCoverKey`）、印とメモ（`Set-LibraryNote`）、名前を変えた・消したあとの目録と記録の書き換え（`Move-LibraryPaths`・`Remove-LibraryPaths`・`Merge-LibraryNote`。作った組み合わせ 200 通り）、起動できる exe とその並び（`Get-GameExes`。並びは `Sort-Object` と同じく Windows の国の設定の並び）、作品の単位と目録の行（`Get-WorkUnits`・`Get-LibraryItems`）、お店のページから作品名と表紙の URL を読む所（`Get-StoreSourceTitle`・`Get-StoreSourceCover`・`Resolve-StoreCoverUrl`）、DLsite の作品情報（`ConvertFrom-DLsiteInfo`）、見つからない作品を外す所（`Remove-LibraryGone`）を比べます。表紙を本当にネットから取る所と、ゲームを本当に起動する所は、テストでは作り物に置き換えています。
 
 ```
 cd server

@@ -817,7 +817,9 @@ fn new_version_plan(app: &App, req: &Req) -> Result<ImportPlan, ApiError> {
         ));
     };
     let s = settings::current(app)?;
-    import_plan(o, &body_text(req, "source"), &body_text(req, "version"), &s.game_dirs).map_err(ApiError::User)
+    let plan = import_plan(o, &body_text(req, "source"), &body_text(req, "version"), &s.game_dirs).map_err(ApiError::User)?;
+    app.assert_not_playing(std::slice::from_ref(&plan.old_path), "取り込んでください")?;
+    Ok(plan)
 }
 
 fn post_preview(app: &App, req: &Req) -> ApiResult {
@@ -840,6 +842,7 @@ struct ImportOutput {
     result: ImportResult,
     code: String,
     new_name: String,
+    source: String,
     old_mode: String,
 }
 
@@ -886,6 +889,7 @@ fn post_new_version(app: &App, req: &Req) -> ApiResult {
                     result,
                     code: plan.code.clone(),
                     new_name: plan.new_name.clone(),
+                    source: plan.source.clone(),
                     old_mode,
                 });
                 Ok(Value::Null)
@@ -906,6 +910,18 @@ fn finish_new_version(app: &App, _: Value, payload: Option<Payload>) -> Result<V
     }
     st.logs.retain(|(k, _)| !ci_eq(k, &out.code));
     updates::save_now(app, &st).map_err(|e| ApiError::Bug(format!("as-results.json を書けません: {e}")))?;
+    // ライブラリの行は新しい版へ移す（印・メモ・遊んだ時間はそのまま）。ごみ箱へ送ったアーカイブが目録にあれば外す
+    let removed: Vec<(String, String)> = if r.archive_removed {
+        vec![(out.source.clone(), r.new_path.clone())]
+    } else {
+        Vec::new()
+    };
+    crate::library::update_after_changes(
+        app,
+        &[(r.old_path.clone(), r.new_path.clone())],
+        &removed,
+        std::slice::from_ref(&r.new_path),
+    );
     crate::check::clear_candidates(app);
     Ok(json!({
         "newName": out.new_name, "newPath": r.new_path, "oldRemoved": r.old_removed, "oldRecycled": r.old_recycled,

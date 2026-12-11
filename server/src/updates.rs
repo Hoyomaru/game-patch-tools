@@ -4,7 +4,7 @@
 //   AS Patch Finder の結果を読む（owned-core.ps1 の ConvertFrom-ASRows）・持っている作品を集める（Get-OwnedWorks）
 //   版の読み書き（owned-core.ps1 の Get-FolderVersion と owned-updates.ps1）
 // 新しい版を取り込む（/api/updates/new-version）は import.rs。
-// ライブラリ（段 5）ができたら、名前を変えたあとに目録も直し、遊んでいる途中の作品は断る（Update-LibraryAfterChanges・Assert-NotPlaying）
+// 名前を変えた・戻したあとはライブラリの目録も直し、遊んでいる途中の作品の名前は変えない（library.rs・playtime.rs）
 
 use crate::bookmark_file::{escape_data_string, ps_compact_json};
 use crate::fsx;
@@ -855,6 +855,7 @@ fn post_rename(app: &App, req: &Req) -> ApiResult {
     }
     let mut p = version_plan(app, &body_text(req, "code"), &body_text(req, "version"))?;
     let path = p.st.owned[p.index].path.clone();
+    app.assert_not_playing(std::slice::from_ref(&path), "フォルダ名を直してください")?;
     // 1 つの作品の名前を変える。記録・owned-links.json の書き換えは invoke_folder_rename に任せる（「フォルダ名を戻す…」で戻せる）
     if path.is_empty() || !Path::new(&path).exists() {
         return Err(ApiError::User("元のフォルダが見つかりません".into()));
@@ -875,6 +876,7 @@ fn post_rename(app: &App, req: &Req) -> ApiResult {
         let why = r.failed.first().map_or("名前を変えられませんでした".to_string(), |f| f.1.clone());
         return Err(ApiError::User(why));
     }
+    crate::library::update_after_changes(app, &[(path.clone(), new_path.clone())], &[], &[]);
     let code = p.st.owned[p.index].code.clone();
     set_owned_path(&mut p.st.owned[p.index], &new_path);
     p.st.set_log(&code, r.log.clone());
@@ -898,6 +900,7 @@ pub fn undo_rename(app: &App, log: &str) -> ApiResult {
     }
     let entries = rename::read_log_entries(Path::new(log)).map_err(ApiError::Bug)?;
     let r = rename::undo_folder_rename(Path::new(log), Some(&app.paths.links)).map_err(ApiError::Bug)?;
+    crate::library::update_after_changes(app, &r.moves, &[], &[]);
     let mut st = read_now(app);
     for e in &entries {
         let f = |k: &str| e.as_object().and_then(|o| get_ci(o, k)).map(ps_string).unwrap_or_default();
@@ -936,12 +939,13 @@ fn post_open_folder(app: &App, req: &Req) -> ApiResult {
     Ok(json!({ "ok": true }).into())
 }
 
-/// メニューの数：新しい版があって、まだ直していない作品の数と、遊んでいる作品の数（遊んだ時間は段 5 で入れる）
+/// メニューの数：新しい版があって、まだ直していない作品の数と、遊んでいる作品の数
 fn get_nav(app: &App) -> ApiResult {
     let updates = update_dtos(&read_now(app))
         .map(|rows| rows.iter().filter(|r| r["fixed"] != true).count())
         .unwrap_or(0);
-    Ok(json!({ "updates": updates, "playing": 0 }).into())
+    let playing = app.play().sessions.len();
+    Ok(json!({ "updates": updates, "playing": playing }).into())
 }
 
 pub fn register(app: &mut App) {
