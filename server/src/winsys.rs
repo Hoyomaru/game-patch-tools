@@ -5,7 +5,9 @@ use std::ffi::{OsStr, OsString};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, STILL_ACTIVE, WAIT_ABANDONED, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, GetLastError, HANDLE, INVALID_HANDLE_VALUE, STILL_ACTIVE, WAIT_ABANDONED, WAIT_OBJECT_0,
+};
 use windows_sys::Win32::Globalization::{CP_OEMCP, MultiByteToWideChar};
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, CreateFileW, FILE_ATTRIBUTE_DIRECTORY, FILE_FLAG_BACKUP_SEMANTICS, FindClose, FindExInfoBasic,
@@ -127,10 +129,33 @@ pub fn with_named_mutex<T>(name: &str, f: impl FnOnce() -> T) -> T {
     f()
 }
 
-/// パスに ~ があれば、短い名前（8.3 形式）を長い名前に直す（.NET Framework の GetFullPath と同じ）。直せなければそのまま
+/// パスに ~ があれば、短い名前（8.3 形式）を長い名前に直す（.NET Framework の GetFullPath と同じ）。
+/// 最後のほうがまだないときは、ある所までを直して残りをつなぐ。直せなければそのまま
 pub fn long_path(p: &Path) -> PathBuf {
     if !p.as_os_str().encode_wide().any(|c| c == u16::from(b'~')) {
         return p.to_path_buf();
+    }
+    // .NET（PathHelper.TryExpandShortFileName）と同じく、上へたどるのは「ない」（ERROR_FILE_NOT_FOUND・ERROR_PATH_NOT_FOUND）のときだけ
+    let missing = |e: u32| e == 2 || e == 3;
+    match get_long_path(p) {
+        Ok(l) => return l,
+        Err(e) if !missing(e) => return p.to_path_buf(),
+        Err(_) => {}
+    }
+    for a in p.ancestors().skip(1) {
+        match get_long_path(a) {
+            Ok(l) => return p.strip_prefix(a).map_or_else(|_| p.to_path_buf(), |rest| l.join(rest)),
+            Err(e) if !missing(e) => break,
+            Err(_) => {}
+        }
+    }
+    p.to_path_buf()
+}
+
+/// GetLongPathNameW。失敗したら GetLastError の番号
+fn get_long_path(p: &Path) -> Result<PathBuf, u32> {
+    if p.as_os_str().is_empty() {
+        return Err(0);
     }
     let w = wide(p);
     let mut buf = vec![0u16; 1024];
@@ -138,10 +163,11 @@ pub fn long_path(p: &Path) -> PathBuf {
         // SAFETY: w は 0 で終わる UTF-16。buf の長さを渡す
         let n = unsafe { GetLongPathNameW(w.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
         if n == 0 {
-            return p.to_path_buf();
+            // SAFETY: 直前の呼び出しの失敗の番号を読むだけ
+            return Err(unsafe { GetLastError() });
         }
         if n < buf.len() {
-            return PathBuf::from(OsString::from_wide(&buf[..n]));
+            return Ok(PathBuf::from(OsString::from_wide(&buf[..n])));
         }
         buf.resize(n + 1, 0);
     }
@@ -364,6 +390,19 @@ mod tests {
                 .join()
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn long_path_like_dotnet() {
+        let d = crate::testutil::long_temp_dir("long path name for short");
+        let short = crate::testutil::short_path(&d);
+        // 短い名前が作られないドライブでは確かめられない
+        if short.contains('~') {
+            assert_eq!(long_path(Path::new(&short)), d);
+            // まだないものは、ある所までを直す
+            assert_eq!(long_path(&Path::new(&short).join("nai\\x.zip")), d.join("nai\\x.zip"));
+        }
+        assert_eq!(long_path(Path::new("C:\\nai~1\\x")), Path::new("C:\\nai~1\\x"));
     }
 
     #[test]

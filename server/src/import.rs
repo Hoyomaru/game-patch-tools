@@ -1153,7 +1153,8 @@ mod tests {
 
     /// 持っている作品 1 つ（セーブあり）とゲームフォルダ
     fn setup(name: &str) -> (PathBuf, PathBuf, OwnedWork, Vec<String>) {
-        let d = temp_dir(name);
+        // 選んだものは長い名前に直るので、古い版も長い名前にしておく（短い名前のままだと「古い版の中」と見分けられない。PowerShell 版も同じ）
+        let d = crate::testutil::long_temp_dir(name);
         let games = d.join("Games");
         let old = games.join("RJ01000080 かくうのげーむ v1.00");
         put(&old, "Game.exe", "old");
