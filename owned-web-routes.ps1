@@ -121,7 +121,7 @@ Register-Route 'POST' '/api/pick-file' {
 
 function Get-UpdateDtos($State) {
   if (-not $State.ReceivedAt -or -not @($State.Owned).Count) { return @() }
-  $info = ConvertFrom-ASRows $State.Head $State.Rows
+  $info = Get-ASInfo $State
   @(Get-UpdateRows $State.Owned $info | ForEach-Object { ConvertTo-UpdateDto $_ ([string]$State.Logs[$_.Code]) })
 }
 
@@ -198,6 +198,7 @@ function Save-ASRows($Head, $Rows, [bool]$Done) {
   # 先にメモリへ置く（すぐ書くときに失敗しても、行は残って次の機会に書かれる）
   $at = (Get-Date).ToString('s')
   Set-ASPending $head $rows $at
+  Set-ASInfoCache $info
   if ($Done) {
     $st = Read-WebStateNow $StatePath
     $st.Done = $true; $st.DoneAt = $at
@@ -484,8 +485,9 @@ Register-Route 'GET' '/api/check' { param($Req) Get-CheckDto }
 function Get-ASInfoForCheck {
   $info = @{}
   $st = Read-WebStateNow $StatePath
-  if ($st.ReceivedAt) { try { $info = ConvertFrom-ASRows $st.Head $st.Rows } catch { $info = @{} } }
-  if ($st.WishReceivedAt) { try { $w = ConvertFrom-ASRows $st.WishHead $st.WishRows; foreach ($k in $w.Keys) { $info[$k] = $w[$k] } } catch { } }
+  # Get-ASInfo の戻り値は使い回すので、写してから重ねる
+  if ($st.ReceivedAt) { try { $info = (Get-ASInfo $st).Clone() } catch { $info = @{} } }
+  if ($st.WishReceivedAt) { try { $w = Get-ASInfo $st -Wish; foreach ($k in $w.Keys) { $info[$k] = $w[$k] } } catch { } }
   return $info
 }
 
@@ -503,16 +505,6 @@ Register-Route 'POST' '/api/check/as-import' {
   @{ ok = $true; count = $info.Count }
 }
 
-# 前回の候補で照らし合わせ直す（対応を覚えたあと・消したあと）。候補がなければ止まる
-function Invoke-RecheckNow {
-  if (-not $script:Check.Cands) { throw '先に「照らし合わせる」を押してください。' }
-  $s = Get-OwnedSettings
-  $wish = @(Read-Wishlist @($s.sources) $s.bookmarkFolder)
-  $script:Check.Results = @(Compare-Owned $wish $script:Check.Cands $s.threshold (Read-OwnedLinks $LinksPath))
-  $script:Check.WishCount = $wish.Count
-  $script:Check.RanAt = (Get-Date).ToString('s')
-}
-
 Register-Route 'POST' '/api/check/link' {
   param($Req)
   $code = [string]$Req.Body.code
@@ -522,8 +514,20 @@ Register-Route 'POST' '/api/check/link' {
   if (-not $path) { throw 'この作品には手元の候補がありません。' }
   $same = ConvertTo-StrictBool $Req.Body.same 'same'
   [void](Update-OwnedLinks $LinksPath { param($l, $c, $p, $s) Set-OwnedLink $l $c $p $s } @($code, $path, $same))
-  Invoke-RecheckNow
+  Update-CheckResultFor $r
   Get-CheckDto
+}
+
+# 対応を覚えたあと、その作品の行だけ比べ直す。作品ごとの比べ方はほかの作品に左右されないので、
+# 全部を比べ直す（気になるリストを読み直し、全作品を比べる。数が多いと数秒、画面が止まる）のと同じ結果になる
+function Update-CheckResultFor($Row) {
+  if (-not $script:Check.Cands) { throw '先に「照らし合わせる」を押してください。' }
+  $s = Get-OwnedSettings
+  # Compare-Owned は作品名がないとき「(タイトル不明)」を入れるので、元に戻して渡す
+  $title = $(if ($Row.Title -eq '(タイトル不明)') { '' } else { [string]$Row.Title })
+  $wish = [pscustomobject]@{ Code = [string]$Row.Code; Url = [string]$Row.Url; Title = $title }
+  $new = @(Compare-Owned @($wish) $script:Check.Cands $s.threshold (Read-OwnedLinks $LinksPath))[0]
+  $script:Check.Results = @(foreach ($x in @($script:Check.Results)) { if ($x -and $x.Code -eq $Row.Code) { $new } else { $x } })
 }
 
 # ---------- ブックマークを消す ----------

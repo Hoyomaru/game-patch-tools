@@ -319,6 +319,7 @@ async function route({ focus = true } = {}) {
     if (a.dataset.route === key) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
   document.title = `${TITLES[key]} - 所持チェック`;
+  refreshNav();
   closeActive();
   const main = document.getElementById('page');
   main.setAttribute('aria-label', TITLES[key]);
@@ -374,8 +375,26 @@ function showBroken(list) {
   const all = (list || []).map(b => `・${b.file} → ${b.copy}`);
   banner(['読めなかったファイルがあったので、中身を横に写して、空の状態で続けました（写しはこのツールのフォルダにあります）。', ...all].join('\n'), 'warn', { key: 'broken' });
 }
+// メニューの数（更新：新しい版があって、まだ直していない作品・ライブラリ：遊んでいる作品）。ページを移るたびと 30 秒ごとに聞き直す
+function setNavCount(route, n, label) {
+  const a = document.querySelector(`#nav a[data-route="${route}"]`);
+  if (!a) return;
+  a.querySelector('.nav-count')?.remove();
+  if (n > 0) a.append(' ', el('span', { class: `tag nav-count ${route}`, title: label }, el('span', { class: 'sr-only' }, `（${label}）`), el('span', { 'aria-hidden': 'true' }, String(n))));
+}
+let navSeq = 0;
+export async function refreshNav() {
+  if (!token || quitting) return;
+  const my = ++navSeq;
+  let n;
+  try { n = await api('GET', '/api/nav'); } catch { return; }
+  if (my !== navSeq || quitting) return;
+  setNavCount('updates', n.updates, `新しい版がある作品 ${n.updates} 件`);
+  setNavCount('library', n.playing, `遊んでいる作品 ${n.playing} 件`);
+}
+
 const ping = () => api('GET', '/api/ping').then(r => showBroken(r?.broken)).catch(() => { /* lostServer が帯を出す */ });
-pingTimer = setInterval(ping, 30000);
+pingTimer = setInterval(() => { ping(); refreshNav(); }, 30000);
 ping();
 if (token) api('GET', '/api/settings').then(noteSettings).catch(() => { /* 帯は api が出す */ });
 

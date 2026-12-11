@@ -94,9 +94,11 @@ function Test-PathUnderDirs([string]$Path, [string[]]$Dirs) {
 # CheckStartedAt: 「AS で更新を調べる」で AS に渡した日時 / Done・DoneAt: AS Patch Finder が全部調べ終えたか・その日時
 # Logs: 版を直した作品の RJ番号 → 戻すための記録（rename-logs の中のファイル）
 
+# FileStamp・ASStamp はファイルには書かない（Get-ASInfo が、読んだ AS の結果を使い回してよいかを見るための印）。
+#   FileStamp: 読んだファイルの更新日時と大きさ / ASStamp: Head・Rows の出どころ（ファイルなら FileStamp、メモリの途中結果なら p:世代）
 function New-WebState {
   [pscustomobject]@{ ReceivedAt = $null; Head = @(); Rows = @(); Owned = @(); OwnedAt = $null; MissingDirs = @(); UnreadableDirs = @(); CheckStartedAt = $null; Done = $false; DoneAt = $null; Logs = @{}
-    WishHead = @(); WishRows = @(); WishReceivedAt = $null }
+    WishHead = @(); WishRows = @(); WishReceivedAt = $null; FileStamp = ''; ASStamp = '' }
 }
 
 # ないときは空の形。壊れていたら横に写して（次の保存で消えないように）空の形
@@ -104,7 +106,11 @@ function Read-WebState([string]$Path) {
   $s = New-WebState
   if (-not (Test-Path -LiteralPath $Path)) { return $s }
   try {
+    # 印は読む前に取る（読んでいる間に書き換わったら、印が古いほうになり、次に読んだときに読み直される）
+    $fi = New-Object IO.FileInfo $Path
+    $stamp = "f:$($fi.LastWriteTimeUtc.Ticks):$($fi.Length)"
     $o = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+    $s.FileStamp = $stamp; $s.ASStamp = $stamp
     foreach ($k in 'ReceivedAt', 'OwnedAt', 'CheckStartedAt', 'DoneAt', 'WishReceivedAt') { if ($o.$k) { $s.$k = [string]$o.$k } }
     if ($null -ne $o.WishHead) { $s.WishHead = @($o.WishHead | ForEach-Object { [string]$_ }) }
     # 行は [string[]] で文字にする（行ごとにパイプラインを通すと、数千行で 0.5 秒ほどかかる）
@@ -130,7 +136,8 @@ function Save-WebState([string]$Path, $State) {
     WishReceivedAt = $State.WishReceivedAt; WishHead = @($State.WishHead); WishRows = @($State.WishRows)
     Head = @($State.Head); Rows = @($State.Rows); Owned = @($State.Owned); MissingDirs = @($State.MissingDirs); UnreadableDirs = @($State.UnreadableDirs)
   }
-  Write-TextFileSafely $Path (ConvertTo-Json -InputObject $o -Depth 10)
+  # 字下げしない（PowerShell 5.1 の字下げは空白がとても多く、AS の結果が数千行あると、ファイルが何倍にもなる）
+  Write-TextFileSafely $Path (ConvertTo-Json -InputObject $o -Depth 10 -Compress)
 }
 
 # ---------- AS の途中結果のまとめ書き ----------
@@ -141,15 +148,42 @@ $script:ASPending = $null
 $script:ASSavedAt = [datetime]::MinValue
 $script:ASSaveSeconds = 30
 
+$script:ASGen = 0
+
+# Stamp: この途中結果の印（Get-ASInfo の使い回しに使う。置くたびに変わる）
 function Set-ASPending($Head, $Rows, [string]$ReceivedAt) {
-  $script:ASPending = @{ Head = @($Head); Rows = @($Rows); ReceivedAt = $ReceivedAt }
+  $script:ASGen++
+  $script:ASPending = @{ Head = @($Head); Rows = @($Rows); ReceivedAt = $ReceivedAt; Stamp = "p:$script:ASGen" }
 }
 
 # メモリの途中結果を $State に重ねて返す（無ければそのまま）
 function Merge-ASPending($State) {
   $p = $script:ASPending
-  if ($p) { $State.Head = $p.Head; $State.Rows = $p.Rows; $State.ReceivedAt = $p.ReceivedAt }
+  if ($p) { $State.Head = $p.Head; $State.Rows = $p.Rows; $State.ReceivedAt = $p.ReceivedAt; $State.ASStamp = $p.Stamp }
   return $State
+}
+
+# ---------- 読んだ AS の結果の使い回し ----------
+# ライブラリ・更新・照らし合わせの画面は、開くたびに AS の結果（数千行）を ConvertFrom-ASRows で読み直していた。
+# 同じ結果（印が同じ）なら、前に読んだものを返す。戻り値は使い回すので、書き換えないこと（重ねるときは写してから）。
+# -Wish は「気になる」の結果（WishHead・WishRows。ファイルにだけある）
+$script:ASInfoCache = @{}
+function Get-ASInfo($State, [switch]$Wish) {
+  # 印には、受け取った日時と行の数も入れる（ファイルの時刻は、続けて書くと同じになることがあるため）
+  if ($Wish) { $kind = 'wish'; $head = $State.WishHead; $rows = $State.WishRows; $stamp = [string]$State.FileStamp; $at = $State.WishReceivedAt }
+  else { $kind = 'owned'; $head = $State.Head; $rows = $State.Rows; $stamp = [string]$State.ASStamp; $at = $State.ReceivedAt }
+  $stamp = Get-ASInfoKey $stamp $at $rows
+  $c = $script:ASInfoCache[$kind]
+  if ($stamp -and $c -and $c.Stamp -eq $stamp) { return $c.Info }
+  $info = ConvertFrom-ASRows $head $rows
+  if ($stamp) { $script:ASInfoCache[$kind] = @{ Stamp = $stamp; Info = $info } }
+  return $info
+}
+function Get-ASInfoKey([string]$Stamp, $ReceivedAt, $Rows) { if ($Stamp) { "$Stamp|$ReceivedAt|$(@($Rows).Count)" } else { '' } }
+# Save-ASRows がもう読んだもの（$Info）を、今の途中結果のものとして覚えておく（次に画面が開いたとき読み直さない）
+function Set-ASInfoCache($Info) {
+  $p = $script:ASPending
+  if ($p) { $script:ASInfoCache['owned'] = @{ Stamp = (Get-ASInfoKey $p.Stamp $p.ReceivedAt $p.Rows); Info = $Info } }
 }
 
 function Read-WebStateNow([string]$Path) { Merge-ASPending (Read-WebState $Path) }

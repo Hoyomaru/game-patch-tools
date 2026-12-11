@@ -497,6 +497,10 @@ Describe 'Get-LibraryDtos（画面に渡す形）' {
   It 'セーブ（数と日時）' { $d[0].saves.count | Should Be 2; $d[0].saves.latest | Should Be '2026-11-30T09:00:00'; $d[1].saves | Should Be $null }
   It '印・メモ・覚えた exe' { $d[0].mark | Should Be 'playing'; $d[0].memo | Should Be 'めも'; $d[0].exe | Should Be 'Game.exe'; $d[1].mark | Should Be '' }
   It '表紙はローカルの /covers/' { $d[0].cover | Should Be '/covers/RJ01000001.jpg'; $d[1].cover | Should Be $null }
+  It '表紙を取った日時があれば、URL の ?v= に付ける（取り直すと URL が変わる）' {
+    $c2 = @{ RJ01000001 = @{ title = 'x'; file = 'RJ01000001.jpg'; missing = $false; at = '2026-12-01T10:00:00' } }
+    (@(Get-LibraryDtos $items $as $notes $c2))[0].cover | Should Be '/covers/RJ01000001.jpg?v=2026-12-01T10%3A00%3A00'
+  }
   It 'あるかないか' { $d[0].exists | Should Be $true; $d[1].exists | Should Be $false }
   It '遊んだ記録がなければ 0・null・遊んでいない' {
     $d[0].playSeconds | Should Be 0; $d[0].playCount | Should Be 0; $d[0].lastPlayed | Should Be $null; $d[0].playing | Should Be $false

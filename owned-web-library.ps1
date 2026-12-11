@@ -86,12 +86,21 @@ Register-Route 'GET' '/api/library' {
   }
   $st = Read-WebStateNow $StatePath
   $as = $null
-  if ($st.ReceivedAt -and @($st.Head).Count) { try { $as = ConvertFrom-ASRows $st.Head $st.Rows } catch { $as = $null } }
+  if ($st.ReceivedAt -and @($st.Head).Count) { try { $as = Get-ASInfo $st } catch { $as = $null } }
   [ordered]@{
     scannedAt = $cat.ScannedAt; missingDirs = @($cat.MissingDirs); unreadableDirs = @($cat.UnreadableDirs); asReceivedAt = $st.ReceivedAt
     marks = @($script:LibraryMarks.Keys | ForEach-Object { [ordered]@{ value = $_; label = $script:LibraryMarks[$_] } })
     items = @(Get-LibraryDtos $cat.Items $as (Read-LibraryNotes $LibraryNotesPath) (Read-CoverIndex $CoverDir) $script:PlaySessions)
   }
+}
+
+# メニューに出す数。updates: 新しい版があって、まだ直していない作品 / playing: 遊んでいる作品。
+# 画面がページを移るたびと 30 秒ごとに聞くので、軽いものだけ（AS の結果は Get-ASInfo が使い回す）
+Register-Route 'GET' '/api/nav' {
+  param($Req)
+  $updates = 0
+  try { $updates = @(Get-UpdateDtos (Read-WebStateNow $StatePath) | Where-Object { -not $_.fixed }).Count } catch { }
+  @{ updates = $updates; playing = $(if ($script:PlaySessions) { $script:PlaySessions.Count } else { 0 }) }
 }
 
 # 目録の中の作品（パスで探す。大文字小文字は問わない）。なければ $null

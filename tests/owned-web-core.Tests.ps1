@@ -206,6 +206,72 @@ Describe 'AS の途中結果のまとめ書き（Save-ASPending）' {
   }
 }
 
+Describe 'Get-ASInfo（読んだ AS の結果の使い回し）' {
+  $head = @('作品コード', '種類', '見つけ方', '最新', 'バージョン', 'URL')
+  function New-ASFile([string]$Name, $Rows, [string]$At = '2026-12-01T10:00:00') {
+    $p = Join-Path $TestDrive $Name
+    $s = New-WebState
+    $s.Head = $head; $s.Rows = $Rows; $s.ReceivedAt = $At
+    Save-WebState $p $s
+    $script:ASPending = $null
+    return $p
+  }
+  $r1 = @(, @('RJ01000001', 'スレッド', 'コード', '★', 'v1.0', 'https://example.invalid/1'))
+  $r2 = @(@('RJ01000001', 'スレッド', 'コード', '★', 'v1.0', 'https://example.invalid/1'), @('RJ01000002', 'なし', '', '', '', ''))
+
+  It '同じファイルを読み直しても、前に読んだものを返す' {
+    $p = New-ASFile 'same.json' $r1
+    $a = Get-ASInfo (Read-WebStateNow $p)
+    $b = Get-ASInfo (Read-WebStateNow $p)
+    $a['RJ01000001'].Version | Should Be 'v1.0'
+    [object]::ReferenceEquals($a, $b) | Should Be $true
+  }
+  It 'ファイルが書き換わったら読み直す' {
+    $p = New-ASFile 'changed.json' $r1
+    $a = Get-ASInfo (Read-WebStateNow $p)
+    [void](New-ASFile 'changed.json' $r2 '2026-12-01T10:05:00')
+    $b = Get-ASInfo (Read-WebStateNow $p)
+    [object]::ReferenceEquals($a, $b) | Should Be $false
+    $b['RJ01000002'].Kind | Should Be 'なし'
+  }
+  It 'メモリの途中結果があればそれを読み、置き直すたびに読み直す' {
+    $p = New-ASFile 'pending.json' $r1
+    Set-ASPending $head $r2 '2026-12-01T10:05:00'
+    $a = Get-ASInfo (Read-WebStateNow $p)
+    $a.Count | Should Be 2
+    [object]::ReferenceEquals((Get-ASInfo (Read-WebStateNow $p)), $a) | Should Be $true
+    Set-ASPending $head $r1 '2026-12-01T10:05:00'
+    (Get-ASInfo (Read-WebStateNow $p)).Count | Should Be 1
+    $script:ASPending = $null
+  }
+  It 'Set-ASInfoCache で覚えたものは、同じ途中結果なら読み直さずに返す' {
+    $p = New-ASFile 'seed.json' $r1
+    Set-ASPending $head $r2 '2026-12-01T10:06:00'
+    $seed = @{ 'RJ09999999' = 'しるし' }
+    Set-ASInfoCache $seed
+    [object]::ReferenceEquals((Get-ASInfo (Read-WebStateNow $p)), $seed) | Should Be $true
+    $script:ASPending = $null
+  }
+  It '気になるの結果（-Wish）は別に覚える' {
+    $p = Join-Path $TestDrive 'wish.json'
+    $s = New-WebState
+    $s.Head = $head; $s.Rows = $r1; $s.ReceivedAt = '2026-12-01T10:00:00'
+    $s.WishHead = $head; $s.WishRows = $r2; $s.WishReceivedAt = '2026-12-01T11:00:00'
+    Save-WebState $p $s
+    $script:ASPending = $null
+    $st = Read-WebStateNow $p
+    (Get-ASInfo $st).Count | Should Be 1
+    (Get-ASInfo $st -Wish).Count | Should Be 2
+    (Get-ASInfo $st).Count | Should Be 1
+  }
+  It 'ファイルがないときは覚えない（毎回読む）' {
+    $st = New-WebState
+    $st.Head = $head; $st.Rows = $r1
+    $a = Get-ASInfo $st
+    [object]::ReferenceEquals($a, (Get-ASInfo $st)) | Should Be $false
+  }
+}
+
 Describe 'ConvertTo-UpdateDto' {
   It '提案の版は v つきの形' { (ConvertTo-UpdateDto (New-Row -Latest '1.10')).suggested | Should Be 'v1.10' }
   It '日付の版の / は - に' { (ConvertTo-UpdateDto (New-Row -Latest '2026/11/20')).suggested | Should Be 'v2026-11-20' }
