@@ -31,6 +31,8 @@ pub struct Paths {
     pub state: PathBuf,
     /// フォルダ名を変えた記録（戻すのに使う）
     pub rename_logs: PathBuf,
+    /// 古い版・重なった作品を消す前に写したセーブ
+    pub save_backups: PathBuf,
 }
 
 impl Paths {
@@ -45,6 +47,7 @@ impl Paths {
             backups: data_dir.join("bookmark-backups"),
             state: data_dir.join("as-results.json"),
             rename_logs: data_dir.join("rename-logs"),
+            save_backups: data_dir.join("save-backups"),
             data_dir,
         }
     }
@@ -178,6 +181,7 @@ impl App {
         crate::settings::register(&mut app);
         crate::check::register(&mut app);
         crate::updates::register(&mut app);
+        crate::import::register(&mut app);
         app
     }
 
