@@ -15,7 +15,7 @@ let token = '';
   if (m) {
     token = m[1];
     store.set(TOKEN_KEY, token);
-    history.replaceState(null, '', location.pathname + '#/updates');
+    history.replaceState(null, '', location.pathname + '#/library');
   } else {
     token = store.get(TOKEN_KEY) || '';
   }
@@ -71,6 +71,16 @@ export function banner(text, kind = 'info', { key = '', closable = true } = {}) 
   return () => b.remove();
 }
 export function clearBanner(key) { document.querySelector(`#banners [data-key="${CSS.escape(key)}"]`)?.remove(); }
+
+// はじめの案内：ゲームフォルダがまだないと、ライブラリ・更新・フォルダ名・重なった作品は動かない。
+// 押してからエラーを出すのでなく、先に帯で知らせる。設定を読んだ・保存したときに呼ぶ（足したら帯を消す）
+export function noteSettings(s) {
+  if (!s || !Array.isArray(s.gameDirs)) return;
+  if (s.gameDirs.length) { clearBanner('setup'); return; }
+  if (document.querySelector('#banners [data-key="setup"]')) return;
+  banner(['まだゲームフォルダが入っていません。', el('a', { href: '#/settings' }, '設定'),
+    'の「ゲームフォルダ」に、ゲームを置いているフォルダを足してください（ライブラリ・更新・フォルダ名・重なった作品は、それから使えます）。'], 'info', { key: 'setup' });
+}
 
 // ---------- API ----------
 
@@ -367,6 +377,7 @@ function showBroken(list) {
 const ping = () => api('GET', '/api/ping').then(r => showBroken(r?.broken)).catch(() => { /* lostServer が帯を出す */ });
 pingTimer = setInterval(ping, 30000);
 ping();
+if (token) api('GET', '/api/settings').then(noteSettings).catch(() => { /* 帯は api が出す */ });
 
 if (!token) banner(`合言葉がありません。デスクトップの「所持チェック」（か、このツールのフォルダの 所持チェック.exe）から開いてください。`, 'error', { key: 'token', closable: false });
 addEventListener('hashchange', onHashChange);

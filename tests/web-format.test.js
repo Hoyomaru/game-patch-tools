@@ -124,8 +124,8 @@ test('画面の名前を URL の # から読む（知らない名前・なしは
   const f = await load();
   assert.equal(f.routeName('#/check'), 'check');
   assert.equal(f.routeName('#/dedupe?code=RJ01234567'), 'dedupe');
-  assert.equal(f.routeName(''), 'updates');
-  assert.equal(f.routeName('#/nope', ['updates', 'check']), 'updates');
+  assert.equal(f.routeName(''), 'library');
+  assert.equal(f.routeName('#/nope', ['library', 'check']), 'library');
   assert.equal(f.routeName('#/check', ['updates', 'check']), 'check');
 });
 

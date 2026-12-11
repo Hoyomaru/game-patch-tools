@@ -45,11 +45,27 @@ Describe 'フォルダ名をそろえる API' {
     $a2.state | Should Be 'ok'
     $a2.newName | Should Match '^RJ01000020 架空の作品A'
   }
-  It '番号を入れると、その作品も変えられるになる。番号でなければ 400' {
+  It '番号を入れると、作品名は裏の処理でその番号だけ取り、その作品も変えられるになる。番号でなければ 400' {
     $b2 = Get-RenRow (Invoke-Api $srv 'GET' '/api/rename') '名前だけの作品B'
     (Send-Http $srv 'POST' "/api/rename/$($b2.id)/code" @{ text = 'なにか'; gen = (Invoke-Api $srv 'GET' '/api/rename').gen }).Status | Should Be 400
     $r = Invoke-Api $srv 'POST' "/api/rename/$($b2.id)/code" @{ text = 'RJ01000021'; gen = (Invoke-Api $srv 'GET' '/api/rename').gen }
-    (Get-RenRow $r.list '名前だけの作品B').state | Should Be 'ok'
+    # 番号を入れた要求の中では作品名を取らない（取るまで画面全体が止まるため）
+    $r.fetchTitle | Should Be $true
+    $r.code | Should Be 'RJ01000021'
+    (Get-RenRow $r.list '名前だけの作品B').state | Should Be 'notitle'
+    $j = Invoke-JobWait $srv '/api/rename/titles' @{ code = 'RJ01000021' }
+    $j.result.fetched | Should Be 1
+    $j.result.failed | Should Be 0
+    (Get-RenRow (Invoke-Api $srv 'GET' '/api/rename') '名前だけの作品B').state | Should Be 'ok'
+    # もう作品名があれば、取りに行かない
+    $r2 = Invoke-Api $srv 'POST' "/api/rename/$($b2.id)/code" @{ text = 'RJ01000021'; gen = (Invoke-Api $srv 'GET' '/api/rename').gen }
+    $r2.fetchTitle | Should Be $false
+    (Get-RenRow $r2.list '名前だけの作品B').state | Should Be 'ok'
+  }
+  It '作品名を取る処理に、一覧にない番号を送っても、取りに行かない' {
+    $j = Invoke-JobWait $srv '/api/rename/titles' @{ code = 'RJ09999999' }
+    $j.result.fetched | Should Be 0
+    $j.result.failed | Should Be 0
   }
   It 'ids がない・整数でないときは 400 で、どれも変えない（0 行目を変えない）' {
     $r = Invoke-Api $srv 'GET' '/api/rename'

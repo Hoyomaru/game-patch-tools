@@ -66,11 +66,29 @@ export function mountRename(root, ctx) {
 
   // ---------- 番号を決める・作品名を入れる ----------
 
+  // 作品名は裏の処理で取る（お店が遅くても画面が止まらない。進み具合と「やめる」が出る）。取れなかったら false
+  async function fetchTitle(code) {
+    s.edit = null; render();
+    let ok = false;
+    try {
+      const t = await runJob('/api/rename/titles', { code }, { title: `${code} の作品名を取っています…（送るのは番号だけ）` });
+      ok = !t.failed;
+    } catch (e) {
+      if (ctx.alive) ctx.toast(e.status === 'cancelled' ? '作品名を取るのをやめました。' : e.message, 'warn');
+    }
+    // 取れても取れなくても一覧を読み直す（状態が「作品名を取っていない」から変わる）
+    try { if (ctx.alive) setData(await ctx.api('GET', '/api/rename')); } catch { /* 次に開いたときに読み直す */ }
+    return ok;
+  }
+
   const setCode = ctx.guard(async (row, text) => {
     try {
       const r = await ctx.api('POST', `/api/rename/${row.id}/code`, { text, gen: s.data.gen });
       setData(r.list);
-      if (r.needTitle) { s.edit = { id: row.id, mode: 'manual', store: r.store, note: `${r.store} の作品名をお店から取れませんでした。作品名を入れてください。` }; }
+      let needTitle = r.needTitle;
+      if (r.fetchTitle) needTitle = !(await fetchTitle(r.code)) && !!r.store;
+      if (!ctx.alive) return;
+      if (needTitle) { s.edit = { id: row.id, mode: 'manual', store: r.store, note: `${r.store} の作品名をお店から取れませんでした。作品名を入れてください。` }; }
       else { s.edit = null; const nr = s.data.rows.find(x => x.id === row.id); if (nr?.state === 'ok') s.chosen.add(row.id); }
       render();
     } catch (e) {

@@ -174,11 +174,11 @@ export function canMarkDelete(group, marked, id) {
 
 // ---------- 画面の土台（ページの中から出した計算） ----------
 
-// URL の #/名前 から画面の名前を読む。names にないもの・なしは 'updates'
+// URL の #/名前 から画面の名前を読む。names にないもの・なしは 'library'（メニューの先頭）
 export function routeName(hash, names = null) {
   const m = String(hash || '').match(/^#\/(\w+)/);
-  const name = m ? m[1] : 'updates';
-  return names && !names.includes(name) ? 'updates' : name;
+  const name = m ? m[1] : 'library';
+  return names && !names.includes(name) ? 'library' : name;
 }
 
 // # の後ろの ?key=値 を読む（なければ空。%xx が壊れていても空）

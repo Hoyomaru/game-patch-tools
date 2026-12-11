@@ -1,6 +1,6 @@
 // 「設定」の画面：気になるリスト・ブックマークのフォルダ・ゲームフォルダ・見る深さ・判定の厳しさ
 // 変えたらすぐ保存する（owned-gui-settings.json）
-import { el } from '../app.js';
+import { el, noteSettings } from '../app.js';
 import { serial } from '../lib/serial.js';
 import { reportError, keepFocus, failedState } from '../ui/common.js';
 
@@ -17,6 +17,7 @@ export function mountSettings(root, ctx) {
     return inOrder(async () => {
       try {
         s = await ctx.api('PUT', '/api/settings', typeof patch === 'function' ? patch(s) : patch);
+        noteSettings(s);
         ctx.toast(okText, 'ok');
         render();
         return true;
@@ -154,7 +155,7 @@ export function mountSettings(root, ctx) {
   }
 
   async function load() {
-    try { s = await ctx.api('GET', '/api/settings'); render(); }
+    try { s = await ctx.api('GET', '/api/settings'); noteSettings(s); render(); }
     catch (e) { if (ctx.alive) root.replaceChildren(failedState(e.message, load)); }
   }
   load();

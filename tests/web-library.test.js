@@ -59,6 +59,13 @@ test('種類で絞り込む', async () => {
   assert.equal(L.filterLibrary(rows, { show: 'all' }).length, rows.length);
 });
 
+test('AS の結果で絞り込む（AS になし・AS 未検索。番号のない作品はどちらにも入らない）', async () => {
+  const L = await load();
+  assert.deepEqual(names(L.filterLibrary(rows, { show: 'asnone' })), ['包みの話']);
+  assert.deepEqual(names(L.filterLibrary(rows, { show: 'asunchecked' })), ['消えた村']);
+  assert.equal(L.filterLibrary([item({ name: 'x', code: 'RJ01000009', as: { found: false, kind: 'エラー' } })], { show: 'asunchecked' }).length, 0);
+});
+
 test('遊んだ記録で絞り込む（遊んでいる最中のものは「あり」）', async () => {
   const L = await load();
   assert.deepEqual(names(L.filterLibrary(rows, { show: 'played' })), ['架空の冒険', '番号のない庭']);
@@ -77,7 +84,7 @@ test('印で絞り込む（none は印のないもの）', async () => {
 
 test('数える（絞り込みの選択肢に出す）', async () => {
   const L = await load();
-  assert.deepEqual(L.libraryCounts(rows), { all: 5, new: 1, patch: 1, nocode: 1, saves: 2, archive: 1, missing: 1, played: 2, unplayed: 3 });
+  assert.deepEqual(L.libraryCounts(rows), { all: 5, new: 1, patch: 1, asnone: 1, asunchecked: 1, nocode: 1, saves: 2, archive: 1, missing: 1, played: 2, unplayed: 3 });
 });
 
 test('遊んだ記録で並べ替える（記録のないものは後ろに作品名の順）', async () => {
