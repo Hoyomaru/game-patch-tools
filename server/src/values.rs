@@ -122,10 +122,125 @@ pub fn fold_ordinal(s: &str) -> String {
         .collect()
 }
 
+/// PowerShell 5.1 の Sort-Object と同じ並べ替え。powershell.exe は .NET 4.0 向けなので、Array.Sort は昔の
+/// 安定でないクイックソート（DepthLimitedQuickSort）になる。比べて同じもの（長さが同じ、など）の並びもこれで決まる。
+/// cmp は Sort-Object の比べ方（-Descending なら逆にしたもの）
+pub fn ps_sort<T: Clone>(keys: &mut [T], cmp: &dyn Fn(&T, &T) -> std::cmp::Ordering) {
+    if keys.len() >= 2 {
+        quick_sort(keys, 0, keys.len() as isize - 1, cmp, 32);
+    }
+}
+
+fn swap_if_greater<T>(k: &mut [T], cmp: &dyn Fn(&T, &T) -> std::cmp::Ordering, a: isize, b: isize) {
+    if a != b && cmp(&k[a as usize], &k[b as usize]).is_gt() {
+        k.swap(a as usize, b as usize);
+    }
+}
+
+fn quick_sort<T: Clone>(k: &mut [T], mut left: isize, mut right: isize, cmp: &dyn Fn(&T, &T) -> std::cmp::Ordering, mut depth: i32) {
+    loop {
+        if depth == 0 {
+            heap_sort(k, left, right, cmp);
+            return;
+        }
+        let (mut i, mut j) = (left, right);
+        let middle = i + ((j - i) >> 1);
+        swap_if_greater(k, cmp, i, middle);
+        swap_if_greater(k, cmp, i, j);
+        swap_if_greater(k, cmp, middle, j);
+        let x = k[middle as usize].clone();
+        loop {
+            while cmp(&k[i as usize], &x).is_lt() {
+                i += 1;
+            }
+            while cmp(&x, &k[j as usize]).is_lt() {
+                j -= 1;
+            }
+            if i > j {
+                break;
+            }
+            if i < j {
+                k.swap(i as usize, j as usize);
+            }
+            i += 1;
+            j -= 1;
+            if i > j {
+                break;
+            }
+        }
+        depth -= 1;
+        if j - left <= right - i {
+            if left < j {
+                quick_sort(k, left, j, cmp, depth);
+            }
+            left = i;
+        } else {
+            if i < right {
+                quick_sort(k, i, right, cmp, depth);
+            }
+            right = j;
+        }
+        if left >= right {
+            return;
+        }
+    }
+}
+
+fn heap_sort<T: Clone>(k: &mut [T], lo: isize, hi: isize, cmp: &dyn Fn(&T, &T) -> std::cmp::Ordering) {
+    let n = hi - lo + 1;
+    let mut i = n / 2;
+    while i >= 1 {
+        down_heap(k, i, n, lo, cmp);
+        i -= 1;
+    }
+    let mut i = n;
+    while i > 1 {
+        k.swap(lo as usize, (lo + i - 1) as usize);
+        down_heap(k, 1, i - 1, lo, cmp);
+        i -= 1;
+    }
+}
+
+fn down_heap<T: Clone>(k: &mut [T], mut i: isize, n: isize, lo: isize, cmp: &dyn Fn(&T, &T) -> std::cmp::Ordering) {
+    let d = k[(lo + i - 1) as usize].clone();
+    while i <= n / 2 {
+        let mut child = 2 * i;
+        if child < n && cmp(&k[(lo + child - 1) as usize], &k[(lo + child) as usize]).is_lt() {
+            child += 1;
+        }
+        if !cmp(&d, &k[(lo + child - 1) as usize]).is_lt() {
+            break;
+        }
+        k[(lo + i - 1) as usize] = k[(lo + child - 1) as usize].clone();
+        i = child;
+    }
+    k[(lo + i - 1) as usize] = d;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn sort_like_powershell_51() {
+        // powershell.exe の Sort-Object Length -Descending で、元の位置がどう並ぶか（Windows 11 の 5.1 で調べた）
+        let order = |words: &[&str]| -> String {
+            let mut v: Vec<(usize, usize)> = words.iter().enumerate().map(|(i, w)| (i, w.len())).collect();
+            ps_sort(&mut v, &|a, b| b.1.cmp(&a.1));
+            v.iter().map(|x| x.0.to_string()).collect::<Vec<_>>().join(",")
+        };
+        assert_eq!(order(&["qq", "ww", "e", "r", "tt", "yyy", "uuu"]), "5,6,4,0,1,3,2");
+        assert_eq!(
+            order(&[
+                "Manual", "a", "b", "v1", "0ad", "77https", "www", "digiket", "com", "work", "show", "data", "ID", "itm0099"
+            ]),
+            "5,7,13,0,10,9,11,6,8,4,12,3,1,2"
+        );
+        assert_eq!(order(&["aa", "bb", "cc"]), "2,1,0");
+        assert_eq!(order(&["aa", "bb", "cc", "d"]), "2,1,0,3");
+        assert_eq!(order(&["aa", "bb", "c", "dd", "ee", "f", "gg"]), "3,4,6,0,1,2,5");
+    }
 
     #[test]
     fn powershell_like() {

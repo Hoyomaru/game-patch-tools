@@ -163,6 +163,10 @@ pub struct App {
     pub updates: Mutex<crate::updates::UpdatesState>,
     /// 遊んだ時間を数えている途中のもの
     pub play: Mutex<PlayState>,
+    /// フォルダ名をそろえる一覧
+    pub rename: Mutex<crate::tools::RenameState>,
+    /// 重なった作品の一覧
+    pub dedupe: Mutex<crate::tools::DedupeState>,
     routes: Vec<Route>,
     finishers: HashMap<&'static str, Finisher>,
 }
@@ -193,6 +197,8 @@ impl App {
                 sessions: crate::playtime::Sessions::new(),
                 checked_at: Instant::now(),
             }),
+            rename: Mutex::default(),
+            dedupe: Mutex::default(),
             routes: Vec::new(),
             finishers: HashMap::new(),
         };
@@ -202,6 +208,7 @@ impl App {
         crate::updates::register(&mut app);
         crate::import::register(&mut app);
         crate::library::register(&mut app);
+        crate::tools::register(&mut app);
         app
     }
 
@@ -236,6 +243,14 @@ impl App {
         if let Err(e) = crate::playtime::step(&mut ps.sessions, &self.paths.library_notes, &procs, chrono::Local::now(), final_) {
             self.log(&format!("遊んだ時間を記録に書けませんでした（次の区切りで書き直します）\n{e}"));
         }
+    }
+
+    pub fn rename(&self) -> MutexGuard<'_, crate::tools::RenameState> {
+        guard(&self.rename)
+    }
+
+    pub fn dedupe(&self) -> MutexGuard<'_, crate::tools::DedupeState> {
+        guard(&self.dedupe)
     }
 
     pub fn check(&self) -> MutexGuard<'_, crate::check::CheckState> {

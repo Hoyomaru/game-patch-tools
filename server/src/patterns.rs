@@ -23,3 +23,31 @@ pub const AS_TITLE_COLUMN: &str = "タイトル";
 
 /// ゲームではない exe（owned-library.ps1 の $script:NotGameExeRe。大文字小文字は区別しない）
 pub const NOT_GAME_EXE: &str = r#"^(?:unins\d*|uninstall(?:er)?|setup|install(?:er)?|unitycrashhandler(?:32|64)?|crashpad_handler|notification_helper|vc_?redist.*|dxsetup|dxwebsetup|nwjc|payload|zsync|zsyncmake)\.exe$"#;
+
+/// ゲーム本体ではないもの（owned-dedupe.ps1 の $script:PatchNameRe。(?i) 付き）
+pub const PATCH_NAME: &str = r#"(?i)翻訳|パッチ|日本語化|英語化|特典|おまけ|サントラ|画集|設定資料|アップデート|差分|追加|(?<![a-z])(?:eng?|jpn?|jp|mtl|chs|cht|kor)?(?:patch(?:es)?|translations?|bonus(?:es)?|soundtracks?|updates?|ost|dlc)(?![a-z])"#;
+
+/// 分割アーカイブ（owned-dedupe.ps1 の $script:SplitArchiveRe。(?i) 付き）
+pub const SPLIT_ARCHIVE: &str = r#"(?i)\.part\d+$"#;
+
+/// 版の種類の語（owned-dedupe.ps1 の $script:EditionRe。小文字にした名前に、大文字小文字を区別して当てる）
+pub const WORK_EDITION: &str = r#"体験版|完全版|製品版|dl版|パッケージ版|日本語版|英語版|中国語版|韓国語版|簡体|繁体|简体|繁體|中文|(?<![a-z])(?:trial|demo|english|eng|chinese|korean|translated|translation)(?![a-z])"#;
+
+/// 体験版（owned-dedupe.ps1 の $script:TrialRe。小文字にした名前に当てる）
+pub const TRIAL: &str = r#"体験版|(?<![a-z])(?:trial|demo)(?![a-z])"#;
+
+/// readme らしいファイルの名前（owned-identify.ps1 の $script:ReadmeNameRe。大文字小文字は区別しない）
+pub const README_NAME: &str = r#"^(?:read[\s_-]?me|はじめに|始めに|お読みください|およみください|最初にお読み|必ずお読み|必読|説明書|取扱説明書|取り扱い説明書|マニュアル|manual|このゲームについて|ゲームについて|ゲーム説明|操作説明)"#;
+
+/// 見出しの付いた行（owned-identify.ps1 の $script:ReadmeLabelRe。大文字小文字は区別しない）
+pub const README_LABEL: &str = r#"^[\s■□◆◇●○★☆・*#\-]*[【\[［]?\s*(?:作品名|作品タイトル|タイトル|ゲーム名|ゲームタイトル|ソフト名|製品名|title|game\s*title)\s*(?:[】\]］]\s*[:：]?|[:：])\s*(.+?)\s*$"#;
+
+/// 行の頭と終わりの飾り（owned-identify.ps1 の $script:ReadmeDecoRe）
+pub const README_DECO: &str = r#"^[\s■□◆◇●○★☆※=＝\-－─━_＿*＊#~〜・]+|[\s■□◆◇●○★☆※=＝\-－─━_＿*＊#~〜・]+$"#;
+
+/// 手がかりにしない exe の名前（owned-rename.ps1 の $script:PlainExeRe。大文字小文字は区別しない）
+pub const PLAIN_EXE: &str = r#"^(?:game|rpg_rt|nw|start|launch(?:er)?|play|main|app|run|config|settings?|notification_helper)$"#;
+
+/// 検索する言葉から外す版の種類（owned-identify.ps1 の New-SearchTerm。(?i) 付き）
+pub const SEARCH_EDITION: &str =
+    r#"(?i)体験版|完全版|製品版|dl版|パッケージ版|日本語版|(?<![a-z])(?:trial|demo|english|translation|patch)(?![a-z])"#;
