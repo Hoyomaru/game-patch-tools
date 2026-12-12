@@ -206,7 +206,7 @@ Describe '裏の処理の後始末（画面が様子を聞かなくても）' -T
   }
 }
 
-Describe 'レビュー（段階 3）で見つかったこと' {
+Describe 'レビュー（段階 3）で見つかったこと' -Tag 'rust' {
   $data = Join-Path $TestDrive 'rv3'
   $games = Join-Path $TestDrive 'ゲーム10'
   $old = Join-Path $games '架空の冒険2 v1.02 [RJ01000030]'; $new = Join-Path $games '架空の冒険2 v1.10 [RJ01000030]'

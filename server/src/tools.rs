@@ -63,12 +63,12 @@ fn assert_not_busy(app: &App) -> Result<(), ApiError> {
 
 /// テスト用（-FakeDLsite）：fake-dlsite.json の search（言葉 → [{code,title}] か 'fail'）と titles（番号 → 作品名）
 #[derive(Clone)]
-struct FakeDlsite {
+pub(crate) struct FakeDlsite {
     search: serde_json::Map<String, Value>,
-    titles: serde_json::Map<String, Value>,
+    pub(crate) titles: serde_json::Map<String, Value>,
 }
 
-fn read_fake_dlsite(app: &App) -> Result<Option<FakeDlsite>, ApiError> {
+pub(crate) fn read_fake_dlsite(app: &App) -> Result<Option<FakeDlsite>, ApiError> {
     if !app.args.fake_dlsite {
         return Ok(None);
     }

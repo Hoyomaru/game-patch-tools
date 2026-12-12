@@ -532,6 +532,57 @@ pub fn open_app_window(url: &str) {
     }
 }
 
+/// プロセスの名前（Get-Process の ProcessName。終わりの .exe は外す）。いなければ None
+pub fn process_name(pid: u32) -> Option<String> {
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: 写しの HANDLE は最後に閉じる。PROCESSENTRY32W は dwSize を入れてから渡す
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let mut e: PROCESSENTRY32W = std::mem::zeroed();
+        e.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        let mut ok = Process32FirstW(snap, &mut e) != 0;
+        let mut found = None;
+        while ok {
+            if e.th32ProcessID == pid {
+                let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+                let name = String::from_utf16_lossy(&e.szExeFile[..len]);
+                let stem = match name.len().checked_sub(4) {
+                    Some(i) if name.is_char_boundary(i) && name[i..].eq_ignore_ascii_case(".exe") => name[..i].to_string(),
+                    _ => name,
+                };
+                found = Some(stem);
+                break;
+            }
+            ok = Process32NextW(snap, &mut e) != 0;
+        }
+        CloseHandle(snap);
+        found
+    }
+}
+
+/// プロセスが終わるのを最大 ms ミリ秒待ち、終わらなければ止める（WaitForExit のあと Stop-Process -Force）。待つうちに終わったら true
+pub fn wait_exit_or_kill(pid: u32, ms: u32) -> bool {
+    use windows_sys::Win32::System::Threading::{PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess};
+    // SAFETY: 開けたら必ず閉じる
+    unsafe {
+        let h = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, 0, pid);
+        if h.is_null() {
+            return true;
+        }
+        let exited = WaitForSingleObject(h, ms) == WAIT_OBJECT_0;
+        if !exited {
+            TerminateProcess(h, 1);
+        }
+        CloseHandle(h);
+        exited
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

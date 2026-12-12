@@ -111,7 +111,7 @@ Describe 'レビュー（段階 2）で見つかったこと' -Tag 'rust' {
   Stop-TestServer $srv
 }
 
-Describe 'ブックマークを書き換える 3 つの API' {
+Describe 'ブックマークを書き換える 3 つの API' -Tag 'rust' {
   $data = Join-Path $TestDrive 'bmw'
   $games = Join-Path $TestDrive 'ゲーム9'
   New-Item -ItemType Directory -Force (Join-Path $games '架空の冒険2 v1.02 [RJ01000001]') | Out-Null
@@ -163,7 +163,7 @@ Describe 'ブックマークを書き換える 3 つの API' {
   Stop-TestServer $srv
 }
 
-Describe 'バックアップから戻す：同期がオン' {
+Describe 'バックアップから戻す：同期がオン' -Tag 'rust' {
   $data = Join-Path $TestDrive 'bmw2'
   $bm = Join-Path $TestDrive 'bmw2synced\Bookmarks'
   New-TestBookmarks $bm -Synced
@@ -179,7 +179,7 @@ Describe 'バックアップから戻す：同期がオン' {
   Stop-TestServer $srv
 }
 
-Describe 'バックアップから戻す：Edge（別プロセスで待って戻す）' {
+Describe 'バックアップから戻す：Edge（別プロセスで待って戻す）' -Tag 'rust' {
   $data = Join-Path $TestDrive 'rsE'
   $edge = Join-Path $data 'Microsoft\Edge\User Data\Default\Bookmarks'
   New-TestBookmarks $edge

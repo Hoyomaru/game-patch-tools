@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 const DELETE_NOTE: &str = "自動で消せるのは、気になるリストにブラウザ（Chrome / Edge）のブックマークを足しているときだけです（Session Buddy などのエクスポートしたファイルは消せません）。";
-const SYNCED_OTHER_BROWSER: &str = "同期がオンの Edge 以外のブラウザ（Chrome など）のブックマークは書き換えられません（同期で元に戻されるため）。ブラウザで直接操作してください。";
+pub(crate) const SYNCED_OTHER_BROWSER: &str = "同期がオンの Edge 以外のブラウザ（Chrome など）のブックマークは書き換えられません（同期で元に戻されるため）。ブラウザで直接操作してください。";
 
 /// 拡張機能で書き換える操作（Edge で開く URL と、開く前の更新日時）
 pub struct BookmarkOp {
@@ -49,7 +49,7 @@ pub fn clear_candidates(app: &App) {
     st.cand_key.clear();
 }
 
-fn cand_key(s: &Settings) -> String {
+pub(crate) fn cand_key(s: &Settings) -> String {
     format!("{}|{}", s.game_dirs.join("|"), s.depth)
 }
 
@@ -71,6 +71,11 @@ pub fn matched_paths(app: &App) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// 照らし合わせの結果（まだなら None）
+pub fn results(app: &App) -> Option<Vec<CheckRow>> {
+    app.check().results.clone()
 }
 
 fn no_wish_message(folder: &str) -> String {
@@ -183,7 +188,7 @@ fn finish_check(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, 
 }
 
 /// 気になるリストのうち、ブラウザの Bookmarks ファイル（消せるもの）
-fn bookmark_sources(s: &Settings) -> Vec<String> {
+pub(crate) fn bookmark_sources(s: &Settings) -> Vec<String> {
     s.sources
         .iter()
         .filter(|p| !p.is_empty() && Path::new(p).exists() && is_bookmarks_file(Path::new(p)))
@@ -366,7 +371,7 @@ fn post_delete(app: &App, req: &Req) -> ApiResult {
 }
 
 /// 拡張機能で書き換える操作を作る（バックアップを取ってから）。戻り値は画面に返す形
-fn new_op(app: &App, file: &Path, profile: String, urls: Vec<String>, folder: &str) -> Result<Value, ApiError> {
+pub(crate) fn new_op(app: &App, file: &Path, profile: String, urls: Vec<String>, folder: &str) -> Result<Value, ApiError> {
     bookmark_file::backup_file(file, &app.paths.backups, "")
         .map_err(|e| ApiError::User(format!("ブックマークのバックアップを取れません: {e}")))?;
     let id = crate::web::hex(&crate::web::random_bytes::<6>());
