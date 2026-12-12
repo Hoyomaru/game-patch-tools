@@ -5,7 +5,7 @@
 
 . (Join-Path $PSScriptRoot 'owned-web-server.helpers.ps1')
 
-Describe 'フォルダ名をそろえる API' {
+Describe 'フォルダ名をそろえる API' -Tag 'rust' {
   $data = Join-Path $TestDrive 'ren'
   $games = Join-Path $TestDrive 'ゲーム6'
   $a = Join-Path $games '番号のない作品A'; $b = Join-Path $games '名前だけの作品B'; $c = Join-Path $games '消える作品C'
@@ -92,7 +92,7 @@ Describe 'フォルダ名をそろえる API' {
   Stop-TestServer $srv
 }
 
-Describe 'フォルダ名をそろえる API：DLsite につながらない' {
+Describe 'フォルダ名をそろえる API：DLsite につながらない' -Tag 'rust' {
   $data = Join-Path $TestDrive 'ren2'
   $games = Join-Path $TestDrive 'ゲーム7'
   foreach ($n in '作品一', '作品二', '作品三', '作品四') { $d = Join-Path $games $n; New-Item -ItemType Directory -Force $d | Out-Null; Set-Content -LiteralPath (Join-Path $d 'Game.exe') 'x' }
@@ -109,7 +109,7 @@ Describe 'フォルダ名をそろえる API：DLsite につながらない' {
   Stop-TestServer $srv
 }
 
-Describe '重なった作品の API' {
+Describe '重なった作品の API' -Tag 'rust' {
   $data = Join-Path $TestDrive 'dd'
   $games = Join-Path $TestDrive 'ゲーム8'
   $old = Join-Path $games '架空の冒険2 v1.02 [RJ01000030]'; $new = Join-Path $games '架空の冒険2 v1.10 [RJ01000030]'
@@ -148,7 +148,7 @@ Describe '重なった作品の API' {
   Stop-TestServer $srv
 }
 
-Describe '重なった作品の API（セーブを守る）' {
+Describe '重なった作品の API（セーブを守る）' -Tag 'rust' {
   $data = Join-Path $TestDrive 'dd-save'
   $games = Join-Path $TestDrive 'ゲーム-save'
   $old = Join-Path $games '架空の冒険3 v1.00 [RJ01000050]'; $new = Join-Path $games '架空の冒険3 v1.10 [RJ01000050]'
@@ -186,7 +186,7 @@ Describe '重なった作品の API（セーブを守る）' {
   Stop-TestServer $srv
 }
 
-Describe '裏の処理の後始末（画面が様子を聞かなくても）' {
+Describe '裏の処理の後始末（画面が様子を聞かなくても）' -Tag 'rust' {
   $data = Join-Path $TestDrive 'fin'
   $games = Join-Path $TestDrive 'ゲーム-fin'
   foreach ($d in (Join-Path $games '架空の冒険2 v1.02 [RJ01000040]'), (Join-Path $games '架空の冒険2 v1.10 [RJ01000040]')) { New-Item -ItemType Directory -Force $d | Out-Null; Set-Content -LiteralPath (Join-Path $d 'Game.exe') 'x' }
@@ -250,7 +250,7 @@ Describe 'レビュー（段階 3）で見つかったこと' {
   Stop-TestServer $srv
 }
 
-Describe 'フォルダ名をそろえる API：途中で失敗したとき' {
+Describe 'フォルダ名をそろえる API：途中で失敗したとき' -Tag 'rust' {
   $data = Join-Path $TestDrive 'ren-fail'
   $games = Join-Path $TestDrive 'ゲーム-ren-fail'
   $a = Join-Path $games '番号のない作品A'; $b = Join-Path $games '番号のない作品B'

@@ -1,6 +1,6 @@
 // DLsite 以外のお店（Steam・FANZA・BOOTH・Getchu・DiGiket）の番号と、ネットから取る部品（owned-stores.ps1 と、
 // owned-library.ps1 の Get-CoverWebText・Get-WebBytes）。
-// 段 5 では表紙を取るのに使う分（作品のページ・作品名・表紙の画像の URL）。番号の読み取り・作品名をまとめて取るのは段 6。
+// 番号の読み取り・作品のページ・作品名（まとめて取るものも）・表紙の画像の URL。
 // ネットに送るのは作品の番号だけ（作品名の取得と同じ所）
 
 use crate::values::{get_ci, items, ps_string, truthy};
@@ -40,6 +40,112 @@ pub fn store_page_url(code: &str) -> String {
     for (re, url) in PAGE_RES.iter() {
         if let Some(c) = re.captures(code) {
             return url.replace("$1", &c[1]);
+        }
+    }
+    String::new()
+}
+
+// ---------- 番号の読み取り ----------
+
+/// ConvertTo-StoreCode の式（PowerShell の -match。大文字小文字を区別しない）と、番号の作り方
+static STORE_CODE_RES: LazyLock<Vec<(fancy_regex::Regex, &'static str)>> = LazyLock::new(|| {
+    let w = &*crate::title::NET_W;
+    [
+        (r"store\.steampowered\.com/(?:agecheck/)?app/(\d+)".to_string(), "Steam"),
+        (r"^\s*steam\s*(\d+)\s*$".into(), "Steam"),
+        (r"dlsoft\.dmm\.co\.jp/detail/([a-z0-9_]+)".into(), "FANZA"),
+        (r"dmm\.co\.jp/.*[/?&]cid=([a-z0-9_]+)".into(), "FANZA"),
+        (r"^\s*(d_\d+)\s*$".into(), "FANZA"),
+        // 一覧の「FANZA 番号」をそのまま入れたとき
+        (r"^\s*fanza\s+([a-z0-9_]+)\s*$".into(), "FANZA"),
+        // BOOTH：booth.pm/ja/items/<番号>、<サークル>.booth.pm/items/<番号>
+        (r"booth\.pm/(?:[a-z-]+/)?items/(\d+)".into(), "BOOTH"),
+        (r"^\s*booth\s+(\d+)\s*$".into(), "BOOTH"),
+        // Getchu：soft.phtml?id=<番号>、item/<番号>/
+        (r"getchu\.com/(?:soft\.phtml\?(?:[^#\s]*&)?id=|item/)(\d+)".into(), "Getchu"),
+        (r"^\s*getchu\s+(\d+)\s*$".into(), "Getchu"),
+        // DiGiket：…/ID=ITM0123456/、ITM の番号だけ（\b は .NET の語の文字で見る）
+        (format!(r"digiket\.com/.*?(?<![{w}\x{{200c}}\x{{200d}}])id=(itm\d+)"), "DiGiket"),
+        (r"^\s*(?:digiket\s+)?(itm\d+)\s*$".into(), "DiGiket"),
+    ]
+    .into_iter()
+    .map(|(p, s)| (crate::title::ci_regex(&p), s))
+    .collect()
+});
+
+/// 貼られた URL や文字から番号を読む（ConvertTo-StoreCode）。RJ番号を最初に見る。読めなければ空
+pub fn to_store_code(text: &str) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    if let Some(c) = crate::title::find_code(text) {
+        return c;
+    }
+    for (re, store) in STORE_CODE_RES.iter() {
+        if let Some(n) = crate::title::ci_capture1(re, text) {
+            let n = match *store {
+                "FANZA" => crate::title::lower_invariant(&n),
+                "DiGiket" => crate::title::upper_invariant(&n),
+                _ => n,
+            };
+            return format!("{store} {n}");
+        }
+    }
+    String::new()
+}
+
+/// 自分で入れた作品名の番号（New-ManualCode）
+pub fn manual_code(store: &str, title: &str) -> String {
+    format!("Manual:{}:{}", store.trim(), title.trim())
+}
+
+/// 名前の頭に付けるもの。自分で入れたものはお店の名前（空もあり）（Get-CodePrefix：-match '^Manual:([^:]*):'）
+pub fn code_prefix(code: &str) -> String {
+    match manual_rest(code).and_then(|r| r.split_once(':')) {
+        Some((store, _)) => store.to_string(),
+        None => code.to_string(),
+    }
+}
+
+/// 自分で入れた作品名（Get-ManualTitle：-match '^Manual:[^:]*:(.*)$'）。自分で入れたものでなければ空
+pub fn manual_title(code: &str) -> String {
+    let Some((_, title)) = manual_rest(code).and_then(|r| r.split_once(':')) else {
+        return String::new();
+    };
+    // .NET の (.*) は改行の前で止まり、$ は終わりか最後の改行の前で合う
+    let title = title.strip_suffix('\n').unwrap_or(title);
+    if title.contains('\n') { String::new() } else { title.to_string() }
+}
+
+/// 「Manual:」の後ろ（PowerShell の -match なので大文字小文字は区別しない）
+fn manual_rest(code: &str) -> Option<&str> {
+    crate::rename::strip_prefix_ci(code, "Manual:")
+}
+
+/// 数字だけ（.NET の \d は Unicode の数字）
+static DIGITS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d+$").unwrap());
+
+/// Steam 版の印：path\steam_appid.txt か、直下のフォルダの steam_appid.txt の中身が数字だけならその数字（Find-SteamAppId）。ほかは空
+pub fn find_steam_app_id(path: &str) -> String {
+    if !std::path::Path::new(path).is_dir() {
+        return String::new();
+    }
+    let mut dirs = vec![path.to_string()];
+    if let Ok(rd) = std::fs::read_dir(path) {
+        // read_dir は EnumerateDirectories と同じく FindFirstFile の順
+        dirs.extend(
+            rd.flatten()
+                .filter(|e| e.path().is_dir())
+                .map(|e| e.path().to_string_lossy().into_owned()),
+        );
+    }
+    for d in dirs {
+        let f = std::path::Path::new(&d).join("steam_appid.txt");
+        let Ok(bytes) = std::fs::read(&f) else { continue };
+        let s = crate::identify::read_all_text(&bytes);
+        let s = s.trim();
+        if DIGITS_RE.is_match(s) {
+            return s.to_string();
         }
     }
     String::new()
@@ -372,6 +478,88 @@ pub fn store_source(code: &str) -> Option<String> {
         "digiket" => web_text(&store_page_url(code), None, SHIFT_JIS),
         _ => None,
     }
+}
+
+/// 作品名をまとめて取った結果（鍵は ci_key した番号）
+#[derive(Debug, Default)]
+pub struct Titles {
+    pub titles: std::collections::HashMap<String, String>,
+    /// 取れなかった数
+    pub failed: usize,
+    /// 最後の理由（DLsite の分だけ）
+    pub last_error: String,
+}
+
+static DLSITE_CODE_RE: LazyLock<fancy_regex::Regex> = LazyLock::new(|| crate::title::ci_regex(r"^(?:RJ|VJ|BJ|RE)\d+$"));
+
+/// Select-Object -Unique（大文字小文字を区別する。空は外す）
+fn unique(codes: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for c in codes {
+        if !c.is_empty() && !out.contains(c) {
+            out.push(c.clone());
+        }
+    }
+    out
+}
+
+/// DLsite から作品名を取る（Get-DLsiteTitles。送るのは RJ 番号だけ）。30 件ずつ、間は 800 ミリ秒
+pub fn dlsite_titles(codes: &[String]) -> Titles {
+    let mut out = Titles::default();
+    let list = unique(codes);
+    for (i, chunk) in list.chunks(30).enumerate() {
+        if i > 0 {
+            std::thread::sleep(Duration::from_millis(800));
+        }
+        let url = format!("{}{}", crate::covers::DLSITE_INFO_URL, chunk.join(","));
+        match http_text_utf8(&url, Duration::from_secs(30)).and_then(|t| crate::covers::parse_dlsite_info(&t)) {
+            Ok(info) => {
+                for (k, v) in info {
+                    if !v.title.is_empty() {
+                        out.titles.insert(crate::title::ci_key(&k), v.title);
+                    }
+                }
+            }
+            Err(e) => {
+                out.failed += chunk.len();
+                out.last_error = e;
+            }
+        }
+    }
+    out
+}
+
+/// 番号ごとの正式な作品名（Get-StoreTitles）。RJ はまとめて DLsite、ほかのお店は 1 件ずつ（間は 800 ミリ秒）、
+/// 自分で入れたものはネットに出ない
+pub fn store_titles(codes: &[String]) -> Titles {
+    let list = unique(codes);
+    let rj: Vec<String> = list
+        .iter()
+        .filter(|c| DLSITE_CODE_RE.is_match(&crate::title::ci_key(c)).unwrap_or(false))
+        .cloned()
+        .collect();
+    let mut out = if rj.is_empty() { Titles::default() } else { dlsite_titles(&rj) };
+    let mut first = true;
+    for c in &list {
+        if manual_rest(c).is_some() {
+            out.titles.insert(crate::title::ci_key(c), manual_title(c));
+            continue;
+        }
+        if !is_store_code(c) {
+            continue;
+        }
+        if !first {
+            std::thread::sleep(Duration::from_millis(800));
+        }
+        first = false;
+        let t = store_source_title(c, &store_source(c).unwrap_or_default());
+        if t.is_empty() {
+            out.failed += 1;
+        } else {
+            out.titles.insert(crate::title::ci_key(c), t);
+        }
+    }
+    out
 }
 
 /// お店の作品の表紙を取る準備

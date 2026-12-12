@@ -78,7 +78,7 @@ Describe 'ライブラリの遊んだ時間：画面を閉じても、遊び終�
   Stop-TestServer $srv   # 上で失敗したときに残さない
 }
 
-Describe '遊んでいる途中の作品は、消す・名前を変えるを断る' {
+Describe '遊んでいる途中の作品は、消す・名前を変えるを断る' -Tag 'rust' {
   $data = Join-Path $TestDrive 'play-guard'
   $games = Join-Path $TestDrive 'ゲーム-play-guard'
   $old = Join-Path $games '架空の冒険2 v1.02 [RJ01000030]'; $new = Join-Path $games '架空の冒険2 v1.10 [RJ01000030]'

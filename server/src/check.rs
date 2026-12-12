@@ -59,6 +59,20 @@ pub fn cached_candidates(app: &App, s: &Settings) -> Option<Arc<Candidates>> {
     st.cands.clone().filter(|_| st.cand_key == cand_key(s))
 }
 
+/// 照らし合わせで「持っている」「たぶん」になった候補のパス（フォルダ名をそろえる対象を集めるとき、番号のない作品から外す）
+pub fn matched_paths(app: &App) -> Vec<String> {
+    app.check()
+        .results
+        .as_ref()
+        .map(|rows| {
+            rows.iter()
+                .filter(|r| (r.status == "owned" || r.status == "maybe") && !r.match_path.is_empty())
+                .map(|r| r.match_path.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn no_wish_message(folder: &str) -> String {
     let hint = if folder.is_empty() {
         "別のファイルや別の形式でエクスポートしたものを試してください。".to_string()

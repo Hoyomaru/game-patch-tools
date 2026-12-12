@@ -458,7 +458,7 @@ fn split_tsv(text: &str) -> Result<(Vec<String>, Vec<Vec<String>>), ApiError> {
 
 /// 持っている作品を探すための作品の一覧：今の気になるリストと、ブックマークのバックアップ（消したブックマーク＝持っている作品が残っている）。
 /// 同じ RJ番号は 1 つにまとめる（作品名がわからないものは、ほかで見つかった作品名で埋める）
-fn owned_wishlist(sources: &[String], folder: &str, backup_dir: &Path) -> Result<Vec<Wish>, String> {
+pub fn owned_wishlist(sources: &[String], folder: &str, backup_dir: &Path) -> Result<Vec<Wish>, String> {
     let mut out: Vec<Wish> = Vec::new();
     let mut index: HashMap<String, usize> = HashMap::new();
     for w in read_wishlist(sources, folder)? {
@@ -651,7 +651,7 @@ pub fn as_dto(a: &AsItem) -> Value {
 
 // ---------- 道順 ----------
 
-fn body_get<'a>(req: &'a Req, name: &str) -> Option<&'a Value> {
+pub(crate) fn body_get<'a>(req: &'a Req, name: &str) -> Option<&'a Value> {
     req.body.as_ref().and_then(Value::as_object).and_then(|b| get_ci(b, name))
 }
 

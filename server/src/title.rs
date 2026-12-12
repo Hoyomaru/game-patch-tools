@@ -164,6 +164,17 @@ pub fn ci_is_match(re: &Regex, s: &str) -> bool {
     re.is_match(&CiView::raw(s).view).unwrap_or(false)
 }
 
+/// PowerShell の -match・-replace（大文字小文字を区別しない）に使う式を作る（ci_is_match・ci_replace などに渡す）。
+/// 頭の (?i) は外し、小文字にする。小文字にして意味が変わる書き方（\D・\S・\W・\P など）は使えない
+pub fn ci_regex(p: &str) -> Regex {
+    let p = p.strip_prefix("(?i)").unwrap_or(p);
+    assert!(
+        !p.as_bytes().windows(2).any(|w| w[0] == b'\\' && w[1].is_ascii_uppercase()),
+        "小文字にできない式です: {p}"
+    );
+    re(&p.to_lowercase())
+}
+
 /// ci_is_match の置き換え（PowerShell の -replace）
 pub fn ci_replace(re: &Regex, s: &str, rep: &str) -> String {
     let v = CiView::raw(s);
@@ -366,7 +377,41 @@ fn normalize_uncached(title: &str) -> String {
 
 /// 文字と数字だけ残す（.NET の [^\p{L}\p{N}] を消すのと同じ。BMP の外の文字は .NET では合わないので消える）
 fn keep_letters_and_numbers(s: &str) -> String {
-    s.chars().filter(|&c| in_ranges(&LETTER_OR_NUMBER, c)).collect()
+    s.chars().filter(|&c| is_letter_or_number(c)).collect()
+}
+
+/// .NET の [\p{L}\p{N}] に合う文字か（BMP の外の文字は .NET では 2 つの単位に分かれるので合わない）
+pub fn is_letter_or_number(c: char) -> bool {
+    in_ranges(&LETTER_OR_NUMBER, c)
+}
+
+/// -replace '[^\p{L}\p{N}]+', ' '（文字と数字でないものの続きを空白 1 つにする）
+pub fn letters_and_numbers_spaced(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut gap = false;
+    for c in s.chars() {
+        if is_letter_or_number(c) {
+            out.push(c);
+            gap = false;
+        } else if !gap {
+            out.push(' ');
+            gap = true;
+        }
+    }
+    out
+}
+
+/// 名前の中の RJ 番号などを全部（大文字・見つけた順・重なりなし）。OwnedInside.Add
+pub fn find_codes(s: &str, found: &mut Vec<String>) {
+    let lower = CiView::new(&lower_invariant(s)).view;
+    for c in CODE_RE.captures_iter(&lower).filter_map(|c| c.ok()) {
+        if let Some(g) = c.get(1) {
+            let code = g.as_str().to_ascii_uppercase();
+            if !found.contains(&code) {
+                found.push(code);
+            }
+        }
+    }
 }
 
 /// 2 文字ずつに区切った集まり（.NET の文字＝UTF-16 の単位で区切る。1 文字ならその 1 文字、空なら空）。

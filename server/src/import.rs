@@ -753,6 +753,7 @@ pub fn invoke_import(plan: &ImportPlan, o: &ImportOptions, ctx: Option<&JobCtx>)
         let group = DedupeGroup {
             key: plan.new_name.clone(),
             items: vec![keep, del],
+            ..Default::default()
         };
         let r = dedupe::dedupe_delete(&[group], o.log_dir, o.links_path, o.remover, "copy", o.save_backup_dir)
             .map_err(|e| JobError::Bug(format!("古い版を消す記録を書けません: {e}")))?;
@@ -922,6 +923,8 @@ fn finish_new_version(app: &App, _: Value, payload: Option<Payload>) -> Result<V
         &removed,
         std::slice::from_ref(&r.new_path),
     );
+    // 重なった作品の一覧から、もうないもの（入れ替えた古い版・ごみ箱へ送ったアーカイブ）を外す
+    crate::tools::prune_dedupe(app);
     crate::check::clear_candidates(app);
     Ok(json!({
         "newName": out.new_name, "newPath": r.new_path, "oldRemoved": r.old_removed, "oldRecycled": r.old_recycled,

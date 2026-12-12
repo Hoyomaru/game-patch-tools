@@ -110,7 +110,7 @@ Describe 'ライブラリの API' -Tag 'rust' {
   Stop-TestServer $srv
 }
 
-Describe 'ライブラリの目録の書き換え（名前を変えた・消したあと）' {
+Describe 'ライブラリの目録の書き換え（名前を変えた・消したあと）' -Tag 'rust' {
   $data = Join-Path $TestDrive 'lib-sync'
   $games = Join-Path $TestDrive 'ゲーム-lib-sync'
   $a = Join-Path $games '番号のない作品A'
