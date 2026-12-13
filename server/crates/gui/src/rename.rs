@@ -670,10 +670,11 @@ impl RenamePage {
         let path = r.path.clone();
         let code_text = if r.can_pick() && r.code.is_empty() {
             div()
+                .w_full()
                 .text_color(ui::faint_color())
                 .child(format!("候補 {} 件から選ぶ", r.choices.len()))
         } else {
-            div().truncate().child(r.code_text())
+            div().w_full().truncate().child(r.code_text())
         };
         let editing = self.edit.as_ref().is_some_and(|e| e.id == id);
         div()
@@ -705,6 +706,8 @@ impl RenamePage {
                     .min_w_0()
                     .flex()
                     .flex_col()
+                    // ボタンを欄の幅に伸ばさない（伸ばすと文字が真ん中に寄る）
+                    .items_start()
                     .gap_1()
                     .child(code_text)
                     .when(r.can_edit_code, |c| {
