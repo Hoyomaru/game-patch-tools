@@ -23,6 +23,7 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `edge-extension/apf-shim.js` | Tampermonkey の `GM_getValue`・`GM_setValue`・`GM_xmlhttpRequest` の代わり（保存は `chrome.storage.local`、通信は `background.js` に頼む） |
 | `edge-extension/ext-version.js` | Ludifolio が URL に付けた `&gpt-ext=<版>` を、ページが読む前に外し、拡張機能のほうが古ければ「↻ を押してください」と出す |
 | `edge-extension/icons/` | 拡張機能のアイコン（16・32・48・128） |
+| `.github/ISSUE_TEMPLATE/` | issue のフォーム（`bug_report.yml`。日本語。版は必須）と、空の issue を止めて docs へ案内する `config.yml` |
 | `docs/dev/gpui-migration-design.md` | これからの作り替えの設計（Rust の Workspace 化・Linux で回す CI・画面を GPUI にするかの試し方と段の順） |
 | `server/crates/app/` | サーバーの App の状態と操作：道順（入ってきた要求から答えを作る `server.rs` の `dispatch`。HTTP の部品は使わない）、照らし合わせ・更新・ライブラリ・設定・ツール・ブックマークの道順、裏の処理の後始末、終わり方の見張り（`watch.rs`：合図が途絶えたら終わる・終わる前に AS の途中の結果を書く・裏の処理の区切りまで待つ）、前の置き場（exe の横）から `data` へデータを移す（`relocate.rs`） |
 | `server/crates/http/` | サーバーの HTTP の受け口（axum）。受けるのは `POST /api/as-results`（拡張機能）・`POST /api/show`（2 つ目の起動）・`GET /api/ping` だけで（`owned_app::web::open_over_http`）、ほかは 404。テストで exe を HTTP から操作するときは `-TestApi` を付けて全部受ける。要求を app の `dispatch` に渡し、答えに安全のための見出しを付ける。待ち受けている間は app の `watch.rs` で終わり方を見張る |
