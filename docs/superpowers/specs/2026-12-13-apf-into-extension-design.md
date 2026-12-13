@@ -1,4 +1,4 @@
-# AS Patch Finder を拡張機能にまとめる 設計（検討中）
+# AS Patch Finder を拡張機能にまとめる 設計（済み：2026-12-13）
 
 2026-12-13
 
@@ -129,3 +129,11 @@ edge-extension/
   - ユーザースクリプト 2.1.0 も、拡張機能がないときは読む前に外す（`apf-return` の形を確かめるところで、後ろに何か付いていると送り先なしになるため）
   - ↻ していない 2.0.0 より前の拡張機能（ブックマーク係だけのもの）は `&gpt-ext=` を知らないので、`#gpt-bookmarks=` を読めずに何も出さない。今回の更新では、どのみち ↻ が要る（README に書いた）
 - README：AS Patch Finder の節を拡張機能の節にした（入れ方はブックマーク係の節と共通、引っ越しの手順、更新の出し方）。CLAUDE.md の「`@version` を上げる」を「manifest の version を上げる」にした
+
+## 段 4 でしたこと（2026-12-13）
+
+- 段 1〜3 を 1 つの PR（#49）で main に入れ、タグ `v2.1.0` と Release を作ってから、`as-patch-finder.user.js` を消した
+- 引っ越しは、まだ済んでいなくてもできる。ユーザースクリプト 2.1.0 を `https://raw.githubusercontent.com/Hoyomaru/game-patch-tools/v2.1.0/as-patch-finder.user.js` から入れ直す（README に書いた）。main の URL は無くなるので、Tampermonkey の自動更新は失敗するだけで、入っている版はそのまま動く
+- `apf-flag.js`・`apf-migrate.js` は残す（引っ越しが済むまで要る。済んだら消してよい）
+- ci.yml の構文の確かめから、リポジトリ直下の `*.js` を外した（直下に .js が無くなり、`*.js` がそのままの文字で残って落ちるため）
+- テスト：ユーザースクリプトを読み込むテストは消し、2.1.0 が返す形を受け取り側で読めるかのテストに置き換えた
