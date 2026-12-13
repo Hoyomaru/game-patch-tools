@@ -107,4 +107,5 @@ git config --global alias.gone "!git fetch --prune --quiet && git for-each-ref -
 ## 拡張機能（AS Patch Finder・ブックマーク係）の更新の出し方
 
 - `edge-extension/manifest.json` の `version` を上げます。Ludifolio はこの版を AS・DLsite を開く URL に付けるので、↻ を押し忘れた拡張機能は「古いままです」と知らせます
+- `manifest.json` の `key`（3.1.0 で入れた公開鍵）は消さない・作り直さないでください。拡張機能の ID（`kdgnakgbjhejkflgkjcnodfoloahhdjn`）はこれで決まり、変わると使っている人の保存が読めなくなります（`server/crates/core/tests/repo_files.rs` が確かめます）。秘密鍵は `.crx` に固めるときしか要らないので、持っていません
 - AS Patch Finder の本体は `edge-extension/apf.js` です（Tampermonkey 版の `as-patch-finder.user.js` は消しました）

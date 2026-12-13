@@ -158,3 +158,16 @@ fn no_guide_to_removed_files() {
         .collect();
     assert_eq!(hits.join(", "), "");
 }
+
+#[test]
+fn extension_key_is_kept() {
+    // It: 拡張機能の manifest に、ID を決める key（3.1.0 で入れた公開鍵）がそのまま入っている。
+    // key を消す・作り直すと ID が変わり、使っている人の拡張機能の保存が読めなくなる
+    let text = std::fs::read_to_string(root().join("edge-extension/manifest.json")).unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let key = manifest["key"].as_str().unwrap_or("");
+    assert!(
+        key.ends_with("yK4z2D34ss7qli6bl80PoqMJq8DTfuf1wwIDAQAB"),
+        "edge-extension/manifest.json の key が 3.1.0 のものと違う"
+    );
+}
