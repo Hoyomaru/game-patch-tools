@@ -8,7 +8,7 @@
 変えたら push の前にこれを通す（CI と同じもの）。
 
 ```
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1   # node のテスト、サーバーの exe の組み立て、Pester（8 本同時、約 40 秒）
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1   # node のテスト、サーバーの exe の組み立て、Pester（owned-start。数秒）
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Filter owned-start   # 1 ファイルだけ
 node --test "tests/*.test.js"   # JS だけ
 ```
@@ -18,7 +18,7 @@ Rust 版のサーバー（`server/`）を変えたら、README の「テスト�
 ## 進め方
 
 - main へ直接 push しない（ルールセットで止まる）。ブランチを切って PR を作る。
-- 必須のチェック `js`・`pester (bookmarks)`・`pester (folders)`・`pester (library)`・`pester (rest)` が通ると auto-merge でマージされる（`gh pr merge --auto --squash`）。テストが落ちている PR に auto-merge を付けない。
+- 必須のチェック `js`・`build`・`rust`・`pester` が通ると auto-merge でマージされる（`gh pr merge --auto --squash`）。テストが落ちている PR に auto-merge を付けない。
 - squash でマージされ、PR のタイトルと本文がそのままコミットになる。タイトルは「領域：何をするか（補足）」、本文は「## 内容」と「## 確かめたこと（手元）」。
 - Dependabot の PR は、メジャー以外は CI が通れば自動でマージされる（`.github/workflows/dependabot-auto-merge.yml`）。
 - 文章（README・コメント・PR）は日本語で、むずかしい言葉を避けて書く。ファイルを足したら README の「ファイル」の表も直す。
@@ -31,7 +31,7 @@ Rust 版のサーバー（`server/`）を変えたら、README の「テスト�
 - テストは **Pester 3.4**（Windows に最初から入っている版）の書き方。Pester 5 の `BeforeAll`・`-ForEach`・`Should -Be` の形は使えない。
 - exe を起動するテスト（`server/crates/bin/tests/`）は、テストごとに別の port を使う（同じプロセスの中で同時に動く）。新しく足すときもほかと重ならない port にする（今は 18810・18820〜18828）。
 - 「名前で待つ・終わらせる」プロセスの作り物は、Rust のテストの部品 `server/crates/bin/tests/common/mod.rs` の `FakeWait` を使う（PING.EXE を毎回ちがう名前で写す）。`ping` をそのまま名前で扱うと、同時に回るほかのテスト（遊んだ時間の作り物も ping）を止めてしまう。
-- 時間のかかるテストファイルを足したら、`ci.yml` の `$shards` に振り分ける（書かないと `rest` で回る）。
+- サーバーのテストは Rust（`server/` で `cargo test`。CI の `rust`）。Pester（CI の `pester`）に足すのは、PowerShell（`owned-start.ps1`）のテストだけ。
 - テストにドライブ文字（`E:` など）を決め打ちしない（CI で落ちる）。
 - 個人のデータ（`.gitignore` に並んでいるもの：設定・ライブラリの目録・ブックマークの写し・セーブの退避など）はコミットしない。テストのデータは作り物（架空の作品名・番号）だけを使う。
 - `bookmark-backups/` は「消したブックマーク＝持っている作品」の判定に使う。片付けや削除を勝手にしない。
