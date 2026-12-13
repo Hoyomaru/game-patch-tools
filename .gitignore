@@ -13,9 +13,8 @@ save-backups/
 owned-library.json
 owned-library-notes.json
 covers/
-# ブックマークの写し（Windows の git は大文字・小文字を区別しないので、画面の bookmarks.js は外す）
+# ブックマークの写し（Windows の git は大文字・小文字を区別しないので、bookmarks.js のような名前も当たる。ソースに付けない）
 Bookmarks*
-!web/pages/bookmarks.js
 *.log
 dlsite-search-cache.json
 

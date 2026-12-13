@@ -42,32 +42,20 @@ fn server_basics() {
     let r = srv.send_with("POST", "/api/as-results", Some(&json!({ "head": [], "rows": [] })), o);
     assert_eq!(r.status, 403);
 
-    // It: Host が localhost の要求は 403
-    let localhost = |srv: &Server| {
-        let o = Opt {
-            token: None,
-            origin: None,
-            host: Some("localhost:18820"),
-        };
-        srv.send_with("GET", "/", None, o)
-    };
-    assert_eq!(localhost(&srv).status, 403);
-
-    // It: localhost で画面を開くと、JSON でなく開き直す場所を文で返す
-    let r = localhost(&srv);
-    let text = r.body.as_str().expect("文で返す");
-    assert!(text.contains("http://127.0.0.1:18820/ で開いてください"), "{text}");
-
-    // It: API の 403 は理由を JSON で返す（画面が文言を分ける）
-    assert_eq!(no_token(&srv, "GET", "/api/ping").body["error"], "合言葉が違います");
-
-    // It: 画面の index.html を返す
-    let bare = Opt {
+    // It: Host が localhost の要求は、合言葉があっても 403（理由は JSON）
+    let o = Opt {
         token: None,
         origin: None,
-        host: None,
+        host: Some("localhost:18820"),
     };
-    assert!(srv.send_with("GET", "/", None, bare).body.as_str().unwrap().contains("<html"));
+    let r = srv.send_with("GET", "/api/ping", None, o);
+    assert_eq!((r.status, r.body["error"].as_str()), (403, Some("Host が違います")));
+
+    // It: API の 403 は理由を JSON で返す
+    assert_eq!(no_token(&srv, "GET", "/api/ping").body["error"], "合言葉が違います");
+
+    // It: 画面のファイルはもう返さない（画面は GPUI の窓）
+    assert_eq!(srv.send("GET", "/", None).status, 404);
 
     // It: 知らない API は 404
     assert_eq!(srv.send("GET", "/api/nope", None).status, 404);
@@ -363,13 +351,8 @@ fn review_findings_over_http() {
     new_updates_data(&data, &[&games]);
     let mut srv = Server::start(&data, 18827, 3, &[]);
 
-    // It: 画面のファイルに CSP（ほかのサイトに埋め込ませない）が付く
-    let bare = Opt {
-        token: None,
-        origin: None,
-        host: None,
-    };
-    let r = srv.send_with("GET", "/", None, bare);
+    // It: 答えに CSP（ほかのサイトに埋め込ませない）が付く
+    let r = srv.send("GET", "/api/ping", None);
     let csp = r.header("Content-Security-Policy");
     assert!(csp.contains("default-src 'self'"), "{csp}");
     assert!(csp.contains("frame-ancestors 'none'"), "{csp}");

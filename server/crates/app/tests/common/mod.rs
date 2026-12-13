@@ -19,7 +19,7 @@ pub use owned_core::testutil::long_temp_dir as temp_dir;
 const PORT: u16 = 18700;
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-/// リポジトリの根（画面のファイル web/ と拡張機能 edge-extension/ のある所）
+/// リポジトリの根（拡張機能 edge-extension/ のある所）
 pub fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap()
 }
@@ -28,18 +28,6 @@ pub fn repo_root() -> PathBuf {
 pub struct Res {
     pub status: u16,
     pub body: Value,
-    /// 中身そのもの（画像など）
-    pub raw: Vec<u8>,
-    pub headers: Vec<(&'static str, String)>,
-}
-
-impl Res {
-    pub fn header(&self, name: &str) -> &str {
-        self.headers
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(name))
-            .map_or("", |(_, v)| v.as_str())
-    }
 }
 
 /// 要求の細かい形（Send-Http の -NoToken・-Origin・-HostHeader・-Token）
@@ -47,7 +35,6 @@ pub struct Opt<'a> {
     pub token: Option<&'a str>,
     pub origin: Option<&'a str>,
     pub host: Option<&'a str>,
-    pub if_modified_since: &'a str,
 }
 
 impl Default for Opt<'_> {
@@ -56,18 +43,6 @@ impl Default for Opt<'_> {
             token: Some(TOKEN),
             origin: None,
             host: None,
-            if_modified_since: "",
-        }
-    }
-}
-
-impl Opt<'_> {
-    /// 合言葉も Origin も付けない（画面のファイルや表紙を、ブラウザがそのまま取るとき）
-    pub fn bare() -> Opt<'static> {
-        Opt {
-            token: None,
-            origin: Some(""),
-            ..Opt::default()
         }
     }
 }
@@ -138,7 +113,6 @@ impl Srv {
             host: o.host.unwrap_or(&me).to_string(),
             origin: o.origin.map_or_else(|| format!("http://{me}"), str::to_string),
             token: o.token.unwrap_or("").to_string(),
-            if_modified_since: o.if_modified_since.to_string(),
             body: body.map(|b| serde_json::to_vec(b).unwrap()).unwrap_or_default(),
         };
         let out = dispatch(&self.app, r);
@@ -147,12 +121,7 @@ impl Srv {
         } else {
             Value::String(String::from_utf8_lossy(&out.body).into_owned())
         };
-        Res {
-            status: out.status,
-            body,
-            raw: out.body,
-            headers: out.headers,
-        }
+        Res { status: out.status, body }
     }
 
     /// 合言葉と自分の Origin を付けた要求（Send-Http）

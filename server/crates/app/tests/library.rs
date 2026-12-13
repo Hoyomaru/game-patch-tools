@@ -145,11 +145,15 @@ fn library_api() {
     assert_eq!(sr["title"], "Steam 1234560 架空の空");
     assert!(lib_row("番号のない庭")["cover"].as_str().unwrap_or("").is_empty());
 
-    // It: 表紙の画像は合言葉なしの GET で出し、ほかの名前は 404
-    assert_eq!(srv.send_with("GET", "/covers/RJ01000060.jpg", None, Opt::bare()).status, 200);
-    assert_eq!(srv.send_with("GET", "/covers/Steam_1234560.jpg", None, Opt::bare()).status, 200);
-    assert_eq!(srv.send_with("GET", "/covers/RJ01000061.jpg", None, Opt::bare()).status, 404);
-    assert_eq!(srv.send_with("GET", "/covers/index.json", None, Opt::bare()).status, 404);
+    // It: 表紙の欄から、取った画像のファイルにたどれる（画面が描く）。ほかの名前はたどらない
+    let covers = srv.data.join("covers");
+    let file = |p: &str| owned_app::web::resolve_cover_file(&covers, p);
+    assert!(file("/covers/RJ01000060.jpg").is_some());
+    assert!(file("/covers/Steam_1234560.jpg").is_some());
+    assert!(file("/covers/RJ01000061.jpg").is_none());
+    assert!(file("/covers/index.json").is_none());
+    // HTTP では表紙を出さない
+    assert_eq!(srv.send("GET", "/covers/RJ01000060.jpg", None).status, 404);
 }
 
 #[test]
