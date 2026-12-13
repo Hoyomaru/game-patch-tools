@@ -118,5 +118,5 @@ jobs:
             Install-Module Pester -RequiredVersion 3.4.0 -Force -SkipPublisherCheck -Scope CurrentUser
           }
           Import-Module Pester -RequiredVersion 3.4.0
-          $files = @(Get-ChildItem tests -Filter 'owned-web-server*.Tests.ps1' | ForEach-Object { "tests/$($_.Name)" })
+          $files = @(Get-ChildItem tests -Filter 'owned-web-server*.Tests.ps1' | ForEach-Object { "tests/$($_.Name)" }) + @('tests/owned-restore.Tests.ps1')
           Invoke-Pester -Script $files -Tag rust -EnableExit

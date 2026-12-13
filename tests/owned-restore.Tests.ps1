@@ -1,16 +1,24 @@
-﻿# Edge のブックマークを戻す別プロセス（owned-restore.ps1）のテスト。
+﻿# Edge のブックマークを戻す別プロセスのテスト。
+# 環境変数 OWNED_WEB_EXE に Rust 版の exe のパスがあれば「exe -Restore …」を、なければ owned-restore.ps1 を動かす（引数はどちらも同じ）。
 # 実行: powershell.exe -NoProfile -Command "Invoke-Pester -Script tests/owned-restore.Tests.ps1 -EnableExit"
 # Pester 3.4（Windows に最初から入っているもの）で動きます。
 
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'fake-process.helpers.ps1')
 $script:RestoreScript = Join-Path $root 'owned-restore.ps1'
+$script:RestoreExe = $env:OWNED_WEB_EXE
+
+# 別プロセスを起動する。$RestoreArgs は owned-restore.ps1 の引数（-Source など）
+function Start-RestoreProcess([string[]]$RestoreArgs, [switch]$Wait) {
+  if ($script:RestoreExe) { $file = $script:RestoreExe; $list = @('-Restore') + $RestoreArgs }
+  else { $file = 'powershell.exe'; $list = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script:RestoreScript`"") + $RestoreArgs }
+  Start-Process $file -PassThru -Wait:$Wait -WindowStyle Hidden -ArgumentList $list
+}
 
 # 別プロセスを最後まで動かし、状態ファイルの中身を返す
 function Invoke-Restore([string]$Dir, [string]$Source, [string]$WaitProcess = '', [int]$TimeoutSeconds = 20, [string[]]$Extra = @()) {
   $status = Join-Path $Dir 'restore-status.json'
-  $p = Start-Process powershell.exe -PassThru -Wait -WindowStyle Hidden -ArgumentList (@(
-    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script:RestoreScript`"",
+  $p = Start-RestoreProcess -Wait (@(
     '-Source', "`"$Source`"", '-Target', "`"$(Join-Path $Dir 'Bookmarks')`"", '-BackupDir', "`"$(Join-Path $Dir 'bk')`"",
     '-StatusPath', "`"$status`"", '-WaitProcess', "`"$WaitProcess`"", '-TimeoutSeconds', $TimeoutSeconds, '-NoUI') + $Extra)
   if (-not (Test-Path -LiteralPath $status)) { return $null }
@@ -26,7 +34,7 @@ function New-RestoreDir([string]$Name) {
   @{ Dir = $d; Source = $src; Target = (Join-Path $d 'Bookmarks') }
 }
 
-Describe 'Edge のブックマークを戻す別プロセス' {
+Describe 'Edge のブックマークを戻す別プロセス' -Tag 'rust' {
   $fake = New-FakeWaitExe $TestDrive  # Edge の代わり
   It '待つものがなければすぐ戻し、戻す前の分も残す' {
     $t = New-RestoreDir 'r1'
@@ -83,8 +91,7 @@ Describe 'Edge のブックマークを戻す別プロセス' {
     $ping = Start-FakeWait $fake 60
     $status = Join-Path $t.Dir 'restore-status.json'
     try {
-      $p = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList @(
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script:RestoreScript`"",
+      $p = Start-RestoreProcess @(
         '-Source', "`"$($t.Source)`"", '-Target', "`"$($t.Target)`"", '-BackupDir', "`"$(Join-Path $t.Dir 'bk')`"",
         '-StatusPath', "`"$status`"", '-WaitProcess', $fake.Name, '-TimeoutSeconds', 60, '-NoUI')
       $until = (Get-Date).AddSeconds(20)

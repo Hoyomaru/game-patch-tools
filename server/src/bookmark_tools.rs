@@ -1,7 +1,7 @@
 // ブックマークを書き換える道順（owned-web-tools.ps1 の後半）：まとめて追加（/api/bulk-add/*）・AS で見つかった作品をまとめる（/api/as-move/*）・
 // バックアップから戻す（/api/backups/*）。部品は owned-core.ps1 の Add-BookmarksToFolder・Move-BookmarksToSubfolder・New-BookmarkOpUrls・
 // Read-WishlistFromText。下見はサーバーのメモリに持つ（起動し直したら下見からやり直す）。
-// Edge のブックマークを戻すときは、この画面も Edge で開いているので、別プロセス（owned-restore.ps1）が Edge の終わるのを待って戻す。
+// Edge のブックマークを戻すときは、この画面も Edge で開いているので、別プロセス（自分の exe を -Restore 付きで。restore.rs）が Edge の終わるのを待って戻す。
 // その様子は restore-status.json（「やめる」の印は restore-status.json.cancel）
 
 use crate::bookmark_file::{self, escape_data_string, folder_nodes, ps_compact_json};
@@ -819,17 +819,25 @@ fn set_field(st: &mut Value, name: &str, v: Value) {
     }
 }
 
-/// 状態ファイルの pid が、いまも動いている別プロセス（powershell）なら、その pid
+/// 別プロセスの名前（自分の exe と同じ。終わりの .exe は外す）
+fn helper_name() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+        .unwrap_or_default()
+}
+
+/// 状態ファイルの pid が、いまも動いている別プロセス（自分と同じ exe）なら、その pid
 fn helper_process(st: Option<&Value>) -> Option<u32> {
     let st = st?;
     if !ci_eq(&st_text(st, "state"), "waiting") {
         return None;
     }
     let pid = field(st, "pid").filter(|v| truthy(v)).map(ps_string)?.trim().parse::<u32>().ok()?;
-    if !crate::winsys::process_name(pid).is_some_and(|n| ci_eq(&n, "powershell")) {
+    if !crate::winsys::process_name(pid).is_some_and(|n| ci_eq(&n, &helper_name())) {
         return None;
     }
-    // 再起動のあとなどで pid が別の PowerShell に使い回されていたら、別プロセスではない。
+    // 再起動のあとなどで pid がほかのプロセスに使い回されていたら、別プロセスではない。
     // 別プロセスは起動してから waiting を書くので、起動した時刻は状態の時刻より前になる
     let at = parse_at(&st_text(st, "at"))?;
     let started = crate::winsys::process_created(pid)?.naive_local();
@@ -957,18 +965,14 @@ fn post_restore(app: &App, req: &Req) -> ApiResult {
     Ok(json!({ "kind": "done", "file": target, "before": before }).into())
 }
 
-/// owned-restore.ps1 を別の PowerShell で起動する（窓は出さない。画面を開かないテストのときは、知らせの窓も出さない）
+/// 自分の exe を「-Restore」付きで起動する（restore.rs。窓は出さない。画面を開かないテストのときは、知らせの窓も出さない）
 fn start_restore_helper(app: &App, src: &str, target: &str) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let exe = std::env::current_exe().map_err(|e| fsx::error_text(&e))?;
     let wait = if app.args.skip_browser_check { "" } else { "msedge" };
     let mut args: Vec<String> = vec![
-        "-NoProfile".into(),
-        "-ExecutionPolicy".into(),
-        "Bypass".into(),
-        "-STA".into(),
-        "-File".into(),
-        app.paths.restore_script.to_string_lossy().into_owned(),
+        "-Restore".into(),
         "-Source".into(),
         src.into(),
         "-Target".into(),
@@ -985,7 +989,7 @@ fn start_restore_helper(app: &App, src: &str, target: &str) -> Result<(), String
     if app.args.no_browser {
         args.push("-NoUI".into());
     }
-    std::process::Command::new("powershell.exe")
+    std::process::Command::new(exe)
         .args(&args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
