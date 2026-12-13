@@ -345,7 +345,7 @@ node --test "tests/*.test.js"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1
 ```
 
-1 つのファイルだけなら `-Filter owned-web-server-playtime`、exe を組み立て直さないなら `-NoBuild`。サーバーを起動するテストはファイルごとに別の port を使っているので、新しく足すときもほかのファイルと重ならない port にします。
+1 つのファイルだけなら `-Filter owned-web-server-folders`、exe を組み立て直さないなら `-NoBuild`。サーバーを起動するテストはファイルごとに別の port を使っているので、新しく足すときもほかのファイルと重ならない port にします。
 
 サーバーの HTTP の振る舞いのテストは、Pester から Rust へ移しています（`docs/gpui-migration-design.md` の段 6）。移したもの（`server/crates/app/tests/*.rs`。共通の部品は `server/crates/app/tests/common/mod.rs`）は、exe を起動せずに App を作って `dispatch` を直接呼び、`cargo test` で回ります。残りのサーバーのテスト（`tests/owned-web-server*.Tests.ps1`）は、組み立てた exe（`server\target\release\owned-web.exe`。環境変数 `OWNED_WEB_EXE` があればそのパス）を起動して、HTTP で確かめます。Edge のブックマークを戻す別プロセスのテスト（`tests/owned-restore.Tests.ps1`）は、同じ exe を `-Restore …` 付きで動かします。exe の場所は `tests/server-exe.helpers.ps1` で決め、exe がなければ組み立て方を出して止まります。Rust は https://rustup.rs から入れます。
 
