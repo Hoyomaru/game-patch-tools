@@ -84,6 +84,13 @@ fn server_basics() {
     let mut p2 = spawn(&args(&["-DataDir", &s(&data), "-Port", "18821", "-NoBrowser"]));
     assert!(wait_exit(&mut p2, 20));
     assert_eq!(read_json(&data.join("owned-web.lock"))["pid"], srv.process.id());
+    assert_eq!(srv.api("GET", "/api/ping", None)["shown"], 0);
+
+    // It: 窓を開く 2 つ目（-NoBrowser なし）は、動いているほうに窓を前に出すよう頼んで（POST /api/show）、すぐ終わる
+    let mut p3 = spawn(&args(&["-DataDir", &s(&data), "-Port", "18821"]));
+    assert!(wait_exit(&mut p3, 20));
+    assert_eq!(p3.wait().unwrap().code(), Some(0));
+    assert_eq!(srv.api("GET", "/api/ping", None)["shown"], 1);
 
     // It: quit で終わり、lock が消える
     assert_eq!(srv.api("POST", "/api/quit", None)["ok"], true);
@@ -372,16 +379,4 @@ fn busy_port_writes_log_and_exits_1() {
     assert_eq!(p.wait().unwrap().code(), Some(1));
     let log = std::fs::read_to_string(data.join("owned-web-error.log")).unwrap();
     assert!(log.contains("port"), "{log}");
-}
-
-#[test]
-fn gui_needs_gui_feature() {
-    // GPUI の画面なしで組み立てた exe（cargo test の exe）に -Gui を付けると、理由をログに書いて 1 で終わる（待ち受けない）
-    let data = temp_dir("guifeature");
-    let mut p = spawn(&args(&["-DataDir", &s(&data), "-Gui", "-NoBrowser"]));
-    assert!(wait_exit(&mut p, 30));
-    assert_eq!(p.wait().unwrap().code(), Some(1));
-    let log = std::fs::read_to_string(data.join("owned-web-error.log")).unwrap();
-    assert!(log.contains("--features gui"), "{log}");
-    assert!(!data.join("owned-web.lock").exists());
 }

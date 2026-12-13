@@ -1,8 +1,8 @@
-// 所持チェックの GPUI の画面（docs/gpui-migration-design.md の段 7）。
-// exe を -Gui を付けて起動したときだけ開く（組み立てには --features gui が要る）。Web 版（Edge のアプリ窓）もそのまま使える。
+// 所持チェックの GPUI の画面（docs/gpui-migration-design.md の段 7・8）。exe を起動すると開く（-NoBrowser のときは開かない）。
 // 画面は 1 つずつ移した：設定 → ライブラリ → 更新 → 照らし合わせ → フォルダ名 → 重なった作品 → ブックマーク。
-// 開いている間は Web 版と同じく 5 秒ごとに合図（/api/ping）を送る。窓を閉じると合図が止まり、
-// Web 版の窓を閉じたときと同じく、しばらくしてサーバーが終わる（遊んでいるゲームがあれば終わらない）
+// 開いている間は 5 秒ごとに合図（/api/ping）を送る（合図が途絶えたら終わる見張りを、窓が開いている間は止めておく）。
+// サーバーが終わったら窓も閉じる。窓を閉じたらサーバーもすぐ終わる（exe の main.rs が終わる合図を出す）。
+// 2 つ目の起動が「窓を前に出して」と頼んだら（POST /api/show）、窓を前に出す
 
 mod api;
 mod bookmark_ops;
@@ -37,7 +37,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use updates::UpdatesPage;
 
-/// 画面の一覧（名前, Web 版の道順）。web/index.html の並びと同じ
+/// 画面の一覧（名前, 道順）
 const PAGES: &[(&str, &str)] = &[
     ("ライブラリ", "library"),
     ("更新", "updates"),
@@ -48,8 +48,10 @@ const PAGES: &[(&str, &str)] = &[
     ("設定", "settings"),
 ];
 
-/// 合図を送る間（web/app.js と同じ）
+/// 合図を送る間
 const PING_EVERY: Duration = Duration::from_secs(5);
+/// 「窓を前に出して」の頼みを見に行く間
+const SHOW_EVERY: Duration = Duration::from_millis(250);
 
 /// 窓を開き、閉じられるか、サーバーが終わるまで戻らない
 pub fn run(app: Arc<App>) {
@@ -70,7 +72,6 @@ pub fn run(app: Arc<App>) {
 }
 
 struct Shell {
-    api: Api,
     /// 開いている画面（PAGES の道順）
     page: &'static str,
     library: Entity<LibraryPage>,
@@ -97,12 +98,28 @@ impl Shell {
             cx.subscribe_in(&updates, window, |this, _, ev: &Navigate, window, cx| this.go(&ev.0, window, cx)),
             cx.subscribe_in(&check, window, |this, _, ev: &Navigate, window, cx| this.go(&ev.0, window, cx)),
         ];
-        // 窓を閉じたら、この画面だけを終える（サーバーは合図が途絶えてから終わる）
+        // 窓を閉じたら画面を終える（run から戻り、exe がサーバーに終わる合図を出す）
         window.on_window_should_close(cx, |_, cx| {
             cx.quit();
             true
         });
-        // 合図を送り、サーバーが終わったら（Web 版の「終了」など）窓も閉じる
+        // 2 つ目の起動に頼まれたら、窓を前に出す（しまってあれば元に戻す）
+        let shown = api.clone();
+        cx.spawn_in(window, async move |_, cx| {
+            let mut seen = shown.app().life().show_requests;
+            loop {
+                cx.background_executor().timer(SHOW_EVERY).await;
+                let now = shown.app().life().show_requests;
+                if now != seen {
+                    seen = now;
+                    if cx.update(|window, _| window.activate_window()).is_err() {
+                        break;
+                    }
+                }
+            }
+        })
+        .detach();
+        // 合図を送り、サーバーが終わったら窓も閉じる
         let ping = api.clone();
         cx.spawn(async move |_, cx| {
             loop {
@@ -120,7 +137,6 @@ impl Shell {
         })
         .detach();
         Shell {
-            api,
             page: "library",
             library,
             updates,
@@ -133,7 +149,7 @@ impl Shell {
         }
     }
 
-    /// ほかの画面へ（route は #/ の後ろ。例：dedupe?code=RJ01000001）。知らない画面は Web 版で開く
+    /// ほかの画面へ（route は画面の道順。例：dedupe?code=RJ01000001）。知らない画面は何もしない
     fn go(&mut self, route: &str, window: &mut Window, cx: &mut Context<Self>) {
         let name = route.split('?').next().unwrap_or(route);
         match PAGES.iter().find(|p| p.1 == name) {
@@ -145,11 +161,11 @@ impl Shell {
                 cx.notify();
             }
             Some(&(_, r)) => self.show(r, window, cx),
-            None => self.open_web(Some(route)),
+            None => {}
         }
     }
 
-    /// 画面を出す。更新・照らし合わせ・フォルダ名・重なった作品・ブックマークは開くたびに読み直す（Web 版で画面を開いたときと同じ。ライブラリで集め直したあとなど）。
+    /// 画面を出す。更新・照らし合わせ・フォルダ名・重なった作品・ブックマークは開くたびに読み直す（ライブラリで集め直したあとなど）。
     /// 重なった作品はメニューから開くと全部の組を出す（いま開いていても）
     fn show(&mut self, route: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         if self.page != route || route == "dedupe" {
@@ -164,13 +180,6 @@ impl Shell {
         }
         self.page = route;
         cx.notify();
-    }
-
-    /// Web 版の画面を Edge のアプリ窓で開く。route があれば、その画面を開く（web/app.js の #token=…&go=/…）
-    fn open_web(&self, route: Option<&str>) {
-        let go = route.map(|r| format!("&go=/{r}")).unwrap_or_default();
-        let url = format!("http://127.0.0.1:{}/#token={}{go}", self.api.app().port, self.api.app().token);
-        std::thread::spawn(move || owned_app::winsys::open_app_window(&url));
     }
 
     fn nav(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -192,14 +201,6 @@ impl Shell {
                     .when(self.page != route, |b| b.ghost())
                     .on_click(cx.listener(move |this, _, window, cx| this.show(route, window, cx)))
             }))
-            .child(div().flex_1())
-            .child(
-                Button::new("open-web")
-                    .label("Web 版を開く")
-                    .w_full()
-                    .ghost()
-                    .on_click(cx.listener(|this, _, _, _| this.open_web(None))),
-            )
     }
 }
 

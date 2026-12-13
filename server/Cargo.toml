@@ -5,13 +5,11 @@
 # - crates/core：中身（判定・ファイルの読み書き・名前をそろえる処理など）。Linux でもテストする
 # - crates/net：ネットから取る（ureq）
 # - crates/platform：OS の部品（Windows の API と、ほかの OS でテストするための代わり）
-# - crates/gui：GPUI の画面（段 7 の途中）。ふだんの組み立て・テスト（default-members）には入れない。
-#   使うときは cargo build --release -p owned-web --features gui で組み立て、exe を -Gui で起動する
+# - crates/gui：GPUI の画面。Windows だけで組み立てる（exe は Windows のときだけ使う。まっさらからの組み立ては約 3 分）。
+#   Linux では窓の部品のライブラリが要るので、--exclude owned-gui か -p で選んで組み立てる
 # 組み立てた物の置き場は今までどおり server\target（server\target\release\owned-web.exe など）
 [workspace]
 members = ["crates/app", "crates/bin", "crates/core", "crates/gui", "crates/http", "crates/net", "crates/platform"]
-# GPUI は組み立てに時間がかかる（まっさらから約 3 分）ので、引数なしの cargo build・test・clippy では組み立てない
-default-members = ["crates/app", "crates/bin", "crates/core", "crates/http", "crates/net", "crates/platform"]
 resolver = "3"
 
 [workspace.package]
