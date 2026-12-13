@@ -1,0 +1,123 @@
+# 所持チェック：Rust の整理・GPUI の画面・CI の刷新（設計）
+
+2026-12-13 に決めたこと。ここに書いた順に、PR を分けて進める。
+
+## 決めたこと
+
+- 画面を GPUI（と gpui-component）に移すかは **小さな試作（スパイク）で決める**。試作は Workspace にした直後（段 2）に作る
+- 試作で合格しなければ **B 案**：画面は今の Web（Edge のアプリ窓）のまま。Workspace 化・Linux で回す CI・Pester から Rust のテストへの引っ越しだけをする
+- GPUI にしたあとの動きの変更（ブックマークを戻す処理を別プロセスでなく中で行う、Edge が終わっていれば直接書き換える など）は、移し終わってから別に決める。移す途中は、動きを今と同じにする
+- ローカルの HTTP サーバー（axum）はなくさない。最後は `POST /api/as-results` と `POST /api/show` だけにする（下の「HTTP を残すわけ」）
+- 今までのデータ（下の「変えてはいけないもの」）は、そのまま読み書きできるようにする
+
+## 今の形（2026-12-13 に調べたこと）
+
+- サーバー（`server/src/`、32 モジュール、Rust のテスト 108 件）。HTTP の道順は 56 本、裏の処理の後始末は 11 種類
+- `windows`・`windows-sys` を直接使い、`cfg(windows)` での分けは 0。Windows に頼る所：
+  - `winsys.rs`：Mutex、プロセス（Toolhelp・作られた時刻・セッション・窓のあるプロセス・止める）、8.3 の短い名前を長くする、`MoveFileExW`（置き換えない名前の変更）、`MultiByteToWideChar`（CP932・OEM）、`CompareStringEx`（国の設定の並び）、`FindFirstFileExW`（短い名前にも当たる）、ごみ箱、ドライブの種類、ファイルの実体の印、ShellExecute(Ex)、MessageBox
+  - `shell.rs`（COM）：選ぶ窓（IFileOpenDialog）、ショートカット（IShellLinkW）、デスクトップの場所、知らせの窓
+  - ほかに `std::os::windows`（MetadataExt・CommandExt）、`ureq` の `native-tls-no-default`・`win-system-proxy`、環境変数（`SystemRoot`・`ProgramFiles*`・`LOCALAPPDATA`・`SystemDrive`）、`tar.exe`・7-Zip・NanaZip・`powershell.exe`（作り物の起動）
+- テスト：Pester 約 154 件（HTTP と別プロセスの約 136 件、owned-start 11 件、owned-repo 7 件）、node 8 ファイル
+- サーバーの引数に `-NoUI` はない（画面を開かないのは `-NoBrowser`）。`-NoUI` は `-Restore` のときだけ
+
+### 拡張機能とのつながり
+
+1. 所持チェック → Edge：`msedge.exe` で URL を開く
+   - `https://www.anime-sharing.com/search/#apf-owned=…&apf-return=<port>.<合言葉>`
+   - `…#apf-auto=…`
+   - `https://www.dlsite.com/maniax/#gpt-bookmarks=<JSON>`
+   - どれも後ろに `&gpt-ext=<拡張機能の版>`
+2. 拡張機能 → 所持チェック：`POST http://127.0.0.1:<port>/api/as-results` だけ（合言葉つき。`background.js` が行き先を確かめる）
+3. ブックマークを書き換えたかは、サーバーが Bookmarks の更新日時の変化で確かめる
+4. サーバーが `<置き場>/edge-extension/manifest.json` の版を読む
+
+### HTTP を残すわけ
+
+- MV3 の拡張機能はファイルを書けない。AS の結果を受ける口が要る
+- Native Messaging にすると、レジストリへの登録・拡張機能の ID の固定・動いているアプリへの中継（名前付きパイプ）が要り、Windows に頼る所が増える。拡張機能も同時に変えることになる
+- 2 つ目の起動が、動いている窓を前に出す合図にも同じ口を使える（`owned-web.lock` の port と合言葉）
+
+## 変えてはいけないもの
+
+- ファイル：`owned-gui-settings.json`（知らない項目も残す・鍵の大文字小文字を区別しない・BOM と UTF-16 も読む）、`owned-links.json`、`as-results.json`、`owned-library.json`、`owned-library-notes.json`、`covers/`（`index.json` と jpg・png・webp）、`bookmark-backups/`（名前の頭のブラウザで戻し先を確かめる）、`rename-logs/`、`save-backups/`、`restore-status.json`・`.cancel`、`owned-web.lock`、`owned-first-run.done`、`owned-web-error.log`・`.1.log`、`*.broken-*`
+- Mutex の名前：`Local\owned-web-<小文字の絶対パスの MD5>`、`Local\owned-links-<hash>`
+- PowerShell 5.1 と同じ答え：`dotnet_tables`・`html_entities`、`ps_compact_json` の形、偶数への丸め、`CompareStringEx` の並び、`*.exe` が `x.exe_old` に当たること
+- 画面を閉じても、遊んでいるゲームがあれば終わらない。終了のときは遊んだ時間と AS の途中の結果を書き、裏の処理の区切りまで（最大 `QuitWaitSeconds`）待つ
+- AS・DLsite のページは Edge で開く（拡張機能が Edge にあるため。決まったブラウザで開くのでは足りない）
+- 配るのは `所持チェック.exe` 1 つ。窓を持たない（PE のサブシステムが GUI）。ZIP には `edge-extension/` も入れる
+
+## 移したあとの形
+
+Workspace の根は `server/` のまま（`server\target\release\owned-web.exe` の場所を変えない）。
+
+```
+server/Cargo.toml   [workspace]
+server/crates/
+  core/      判定などの中身（title patterns values dotnet_tables html_entities wishlist owned check
+             rename dedupe library playtime covers stores bookmark_file settings jobs fsx）。Linux でテストする
+  platform/  OS の部品の trait と実装（windows/ と portable/）
+  net/       ureq（Windows は native-tls と Windows のプロキシ、ほかは rustls）
+  app/       App の状態と操作（今の道順の中身）・後始末・終わり方
+  http/      axum（移る途中は全部、最後は as-results と show だけ）
+  gui/       GPUI の画面（段 2 で合格したときだけ）
+  bin/       owned-web(.exe)：-Restore / -NoBrowser / 画面
+```
+
+- `windows`・`windows-sys` は `[target.'cfg(windows)'.dependencies]` に移す
+- Linux 用の代わり（portable）はテストのためのもの。答えが Windows と変わりうるもの（並び・短い名前・文字コード・ごみ箱）は、Windows でだけ確かめるテストに分ける
+- GPUI の画面は、最初は `server::dispatch` を同じプロセスの中で呼ぶ（JSON のまま。HTTP は通さない）。あとで型のある操作に置き換える
+- 選ぶ窓・知らせの窓・ショートカットは今の COM のものを使う（rfd にしない）
+- `web/` を消すときは、`find_app_root` の目印（今は `web/index.html`）を変える
+
+## 段（PR ごと）
+
+どの段も、組み立てとテストが通り、今までどおり使える状態で終える。
+
+| 段 | すること | 終わったとき |
+|---|---|---|
+| 0 | この設計書を置く | — |
+| 1 | Workspace の形にする（今のクレートを `crates/bin` へ。動きは変えない） | 今の CI がそのまま通る |
+| 2 | 試作（`crates/spike-gpui`。ふだんの members に入れない）。下の合格ラインを確かめ、結果をこの設計書に書く | GPUI に進むか B 案かが決まる |
+| 3 | `platform` を切り出す（cfg と trait、target ごとの依存、ureq の TLS を分ける） | Windows の動きは同じ |
+| 4 | `core`・`net` を切り出し、Ubuntu のジョブ `core` を足す（最初は必須にしない） | Linux で中身のテストが通る |
+| 5 | `app` と `http` を分ける | — |
+| 6 | Pester を Rust のテストへ移す（ファイルごとに PR。各 PR に 1 対 1 の対応表）。shard を減らし、ルールセットの必須チェックを直す | Pester は owned-start と PS の構文だけ |
+| 7 | （GPUI のとき）画面を 1 つずつ：設定 → ライブラリ → 更新 → 照らし合わせ → フォルダ名 → 重なった作品 → ブックマーク。Web 版も使えるまま | 両方使える |
+| 8 | （GPUI のとき）GPUI を標準にし、HTTP を as-results と show だけにし、`web/` を消す。README・ZIP・node のテストを直す | 移し終わり |
+
+B 案のときは 3〜6 だけをして、7・8 はしない。
+
+### 試作（段 2）の合格ライン
+
+- IME（Microsoft IME と Google 日本語入力）：変換中の表示・確定・Esc で取り消し・フォーカスを移したあとに変換中の文字が残らない・候補の窓が入力欄のそばに出る
+- 日本語の字体（Yu Gothic UI・Meiryo）で、記号や難しい漢字が抜けない
+- 1,000 行の表がなめらかにスクロールする。`covers/` の表紙 500 枚（jpg・png・webp）を出せる
+- Windows で組み立てて起動でき、窓を持たない exe のまま
+- Hyper-V の VM とリモートデスクトップで動き、CPU の使い方が許せる（GPU がないと WARP になり重い）
+- exe の大きさと、CI でまっさらから組み立てる時間を計り、許せる
+
+調べた時点で分かっていた危なさ：gpui-component は Zed の gpui ではなく派生版の gpui-pre を追う（版を上げると大きく壊れることがある）。Windows の IME で、フォーカスを外したときに取り消せない・候補の窓が重なる、という報告が残っている。画面の文字を自由に選んでコピーできない。読み上げの対応が弱い。
+
+## テストの行き先
+
+| 行き先 | 中身 |
+|---|---|
+| Linux（Rust） | core の単体テスト、Pester の HTTP の振る舞いの大半（作り物の DLsite と一時フォルダで、操作を直接呼ぶ）、owned-repo |
+| Windows（Rust の結合テスト、`cfg(windows)`） | 二重起動・Mutex・port がふさがっている、`-Restore` の待つ・やめる・番号の使い回し、遊んだ時間（本物のプロセス）、CP932・OEM、並び、短い名前、ごみ箱、つなぎ（ジャンクション）、開けないフォルダ（icacls）、ショートカット、PE のサブシステム |
+| Pester（残す） | owned-start（owned-start.ps1 を使う間）、PS 5.1 の構文と BOM |
+| node（Linux） | 拡張機能のテストと Biome（そのまま）。`web/` のテストは `web/` を消すまで |
+
+## CI
+
+| ジョブ | ランナー | 中身 |
+|---|---|---|
+| `js` | ubuntu | 今と同じ |
+| `core` | ubuntu | fmt・clippy・test（gui を除く Workspace。rust-cache、`CARGO_INCREMENTAL=0`） |
+| `repo` | ubuntu | owned-repo の確かめ、`*.ps1` の BOM と CRLF |
+| `win-build` | windows | release（LTO なし）で組み立て、PE のサブシステム、clippy（Windows 用の cfg も見る）、exe を渡す |
+| `win-test` | windows | Windows の結合テスト、PS 5.1 の構文、owned-start の Pester |
+| `gui-linux` | ubuntu | （GPUI のとき・任意）週 1 回か gui が変わったときに `cargo check -p gui`。必須にしない |
+
+- 配る exe は今と同じく `release.yml` で `profile.dist`（LTO・`codegen-units = 1`、キャッシュなし）
+- CI では `debug = "line-tables-only"` でキャッシュを小さくする
+- 必須チェックの名前が変わる段では、同じ PR でルールセットも直す
