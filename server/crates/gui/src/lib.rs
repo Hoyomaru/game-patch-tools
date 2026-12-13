@@ -6,10 +6,13 @@
 // Web 版の窓を閉じたときと同じく、しばらくしてサーバーが終わる（遊んでいるゲームがあれば終わらない）
 
 mod api;
+mod job;
 mod library;
 mod library_model;
 mod settings;
 mod ui;
+mod updates;
+mod updates_model;
 
 pub use api::Api;
 use gpui_kit::component::button::*;
@@ -20,11 +23,12 @@ use owned_app::server::App;
 use settings::SettingsPage;
 use std::sync::Arc;
 use std::time::Duration;
+use updates::UpdatesPage;
 
 /// 画面の一覧（名前, Web 版の道順, GPUI に移したか）。web/index.html の並びと同じ
 const PAGES: &[(&str, &str, bool)] = &[
     ("ライブラリ", "library", true),
-    ("更新", "updates", false),
+    ("更新", "updates", true),
     ("照らし合わせ", "check", false),
     ("フォルダ名", "rename", false),
     ("重なった作品", "dedupe", false),
@@ -58,6 +62,7 @@ struct Shell {
     /// 開いている画面（PAGES の道順）
     page: &'static str,
     library: Entity<LibraryPage>,
+    updates: Entity<UpdatesPage>,
     settings: Entity<SettingsPage>,
     _subs: Vec<Subscription>,
 }
@@ -65,8 +70,12 @@ struct Shell {
 impl Shell {
     fn new(api: Api, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let library = cx.new(|cx| LibraryPage::new(api.clone(), window, cx));
+        let updates = cx.new(|cx| UpdatesPage::new(api.clone(), window, cx));
         let settings = cx.new(|cx| SettingsPage::new(api.clone(), window, cx));
-        let subs = vec![cx.subscribe(&library, |this, _, ev: &Navigate, cx| this.go(&ev.0, cx))];
+        let subs = vec![
+            cx.subscribe_in(&library, window, |this, _, ev: &Navigate, window, cx| this.go(&ev.0, window, cx)),
+            cx.subscribe_in(&updates, window, |this, _, ev: &Navigate, window, cx| this.go(&ev.0, window, cx)),
+        ];
         // 窓を閉じたら、この画面だけを終える（サーバーは合図が途絶えてから終わる）
         window.on_window_should_close(cx, |_, cx| {
             cx.quit();
@@ -93,21 +102,28 @@ impl Shell {
             api,
             page: "library",
             library,
+            updates,
             settings,
             _subs: subs,
         }
     }
 
     /// ほかの画面へ（route は #/ の後ろ。例：dedupe?code=RJ01000001）。まだ移していない画面は Web 版で開く
-    fn go(&mut self, route: &str, cx: &mut Context<Self>) {
+    fn go(&mut self, route: &str, window: &mut Window, cx: &mut Context<Self>) {
         let name = route.split('?').next().unwrap_or(route);
         match PAGES.iter().find(|p| p.1 == name) {
-            Some(&(_, r, true)) => {
-                self.page = r;
-                cx.notify();
-            }
+            Some(&(_, r, true)) => self.show(r, window, cx),
             _ => self.open_web(Some(route)),
         }
+    }
+
+    /// GPUI の画面を出す。更新は開くたびに読み直す（Web 版で画面を開いたときと同じ。ライブラリで集め直したあとなど）
+    fn show(&mut self, route: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        if route == "updates" && self.page != route {
+            self.updates.update(cx, |p, cx| p.load(window, cx));
+        }
+        self.page = route;
+        cx.notify();
     }
 
     /// Web 版の画面を Edge のアプリ窓で開く。route があれば、その画面を開く（web/app.js の #token=…&go=/…）
@@ -134,10 +150,7 @@ impl Shell {
                     .w_full()
                     .when(self.page == route, |b| b.primary())
                     .when(self.page != route, |b| b.ghost())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.page = route;
-                        cx.notify();
-                    }))
+                    .on_click(cx.listener(move |this, _, window, cx| this.show(route, window, cx)))
             }))
             .child(div().flex_1())
             .child(
@@ -184,6 +197,7 @@ impl Render for Shell {
             .map(|d| match (route, native) {
                 // ライブラリは一覧が自分でスクロールする（見えている所だけを描く）
                 ("library", true) => d.child(content.flex().flex_col().child(self.library.clone())),
+                ("updates", true) => d.child(content.id("content").overflow_y_scroll().child(self.updates.clone())),
                 (_, true) => d.child(content.id("content").overflow_y_scroll().child(self.settings.clone())),
                 _ => d.child(content.child(self.not_yet(label, route, cx))),
             })
