@@ -109,7 +109,7 @@ jobs:
           $shards = @{
             bookmarks = @('owned-web-server-bookmarks.Tests.ps1', 'owned-restore.Tests.ps1')
             folders   = @('owned-web-server-folders.Tests.ps1', 'owned-web-server-import.Tests.ps1')
-            library   = @('owned-web-server-library.Tests.ps1', 'owned-web-server-playtime.Tests.ps1')
+            library   = @('owned-web-server-playtime.Tests.ps1')
           }
           $named = @($shards.Values | ForEach-Object { $_ })
           foreach ($n in $named) { if (-not (Test-Path -LiteralPath "tests/$n")) { Write-Host "::error::tests/$n is listed in a shard but does not exist"; exit 1 } }
@@ -122,7 +122,7 @@ jobs:
           Import-Module Pester -RequiredVersion 3.4.0
           Invoke-Pester -Script @($files | ForEach-Object { "tests/$_" }) -EnableExit
 
-  # Rust 版のサーバー（server\）の書き方の確認（rustfmt・clippy）と Rust のテスト。サーバーの HTTP のテストは pester のジョブで回す
+  # Rust 版のサーバー（server\）の書き方の確認（rustfmt・clippy）と Rust のテスト。サーバーの HTTP のテストは、Rust に移したもの（crates/app/tests）はここで、残りは pester のジョブで回す
   # 速さのため debug で回す（数のあふれも調べるので、テストはむしろ厳しい）。release の exe そのものは pester で試す
   rust:
     runs-on: windows-latest
@@ -164,3 +164,6 @@ jobs:
       # 中身のテスト。Windows の答えに頼るもの（パスの区切り・ごみ箱・並び）は Linux では ignore になる
       - name: core と net のテスト
         run: cargo test -p owned-core -p net
+      # HTTP の振る舞い（Pester から移したもの。exe を起動せず dispatch を直接呼ぶ）
+      - name: app の HTTP のテスト
+        run: cargo test -p owned-app --test '*'
