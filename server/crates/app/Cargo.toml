@@ -1,0 +1,21 @@
+[package]
+name = "owned-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "所持チェックの App の状態と操作（道順・裏の処理の後始末・終わり方）。HTTP の部品は持たない"
+publish.workspace = true
+
+[lib]
+name = "owned_app"
+
+[dependencies]
+chrono.workspace = true
+fancy-regex.workspace = true
+httpdate.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+zip.workspace = true
+# 中身（判定など）と OS の部品（Windows の API と、ほかの OS でテストするための代わり）
+owned-core = { path = "../core" }
+platform = { path = "../platform" }

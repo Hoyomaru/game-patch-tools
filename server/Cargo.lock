@@ -724,6 +724,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "owned-app"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "fancy-regex",
+ "httpdate",
+ "owned-core",
+ "platform",
+ "regex",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
 name = "owned-core"
 version = "0.1.0"
 dependencies = [
@@ -740,24 +754,24 @@ dependencies = [
 ]
 
 [[package]]
-name = "owned-web"
+name = "owned-http"
 version = "0.1.0"
 dependencies = [
  "axum",
- "chrono",
- "fancy-regex",
- "getrandom 0.4.4",
- "httpdate",
- "md-5",
- "net",
- "owned-core",
- "platform",
- "regex",
- "serde",
- "serde_json",
+ "owned-app",
  "tokio",
- "unicode-normalization",
- "zip",
+]
+
+[[package]]
+name = "owned-web"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "md-5",
+ "owned-app",
+ "owned-core",
+ "owned-http",
+ "serde_json",
 ]
 
 [[package]]

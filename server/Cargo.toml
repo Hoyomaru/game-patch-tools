@@ -1,11 +1,13 @@
 # 所持チェックのサーバー（Rust）の Workspace。分け方と順番は docs/gpui-migration-design.md
-# - crates/bin：今のサーバー（exe の owned-web）。道順・App の状態・起動。これから app・http などに分けていく
+# - crates/bin：exe の owned-web。起動（引数・置き場・二重起動の防止・port）と -Restore
+# - crates/app：App の状態と道順・裏の処理の後始末・終わり方の見張り（HTTP の部品は持たない）
+# - crates/http：HTTP の受け口（axum）。要求を app の dispatch に渡す
 # - crates/core：中身（判定・ファイルの読み書き・名前をそろえる処理など）。Linux でもテストする
 # - crates/net：ネットから取る（ureq）
 # - crates/platform：OS の部品（Windows の API と、ほかの OS でテストするための代わり）
 # 組み立てた物の置き場は今までどおり server\target（server\target\release\owned-web.exe など）
 [workspace]
-members = ["crates/bin", "crates/core", "crates/net", "crates/platform"]
+members = ["crates/app", "crates/bin", "crates/core", "crates/http", "crates/net", "crates/platform"]
 resolver = "3"
 
 [workspace.package]
