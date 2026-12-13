@@ -1,0 +1,110 @@
+# 開発メモ
+
+Ludifolio を直す人のための手引きです。使い方は [README](README.md) と [docs/](docs/README.md) にあります。
+
+変えたら、push の前に下の「[テスト](#テスト)」のコマンドを通します（CI と同じもの）。main へ直接は push できないので、ブランチを切って PR を作ります。PR のタイトルは「領域：何をするか（補足）」、本文は「## 内容」と「## 確かめたこと（手元）」にします（squash でマージされ、そのままコミットになります）。
+
+## ファイル
+
+| ファイル | 内容 |
+|---|---|
+| `README.md` | 入口（何のツールか・ダウンロード・はじめての 5 分・リンク） |
+| `CONTRIBUTING.md` | この手引き（ファイルの役割・文字コード・テスト・片付け） |
+| `docs/` | 使い方のページ（作業ごと。目次は `docs/README.md`） |
+| `docs/dev/` | 開発の設計の記録（今は `gpui-migration-design.md`） |
+| `Ludifolio.exe` | Ludifolio の本体（`server/` を組み立てた物。GPUI の窓を開き、ターミナルの窓は出さない）。Release の ZIP に入っている。git には入らない |
+| `Ludifolio.bat` | git で入れたときの起動用（`owned-start.ps1` を呼ぶ。日本語の名前は .bat に書かない） |
+| `owned-start.ps1` | Rust があれば `server/` を組み立てて `Ludifolio.exe` に置き、起動する。前の名前の `所持チェック.exe` が残っていれば消す（`Ludifolio.exe` がそろっているときだけ）。exe がないときは、起動せずに Release から exe を取るよう知らせる |
+| `test.ps1` | テストをまとめて回す（node のテスト、サーバーの exe の組み立て、Pester をファイルごとに同時に） |
+| `tools/clean.ps1` | 手元の作業フォルダを片付ける（下の「片付け」）。リポジトリの中身と個人のデータには触らない |
+| `server/` | 画面のサーバー（Rust。前の PowerShell 版を書き直したもの。組み立てた物を `Ludifolio.exe` の名前で置く）。Cargo の Workspace で、根の `server/Cargo.toml` に依存の版と組み立ての設定をまとめ、中身は今は `server/crates/bin`（exe：起動と `-Restore`）、`server/crates/app`（App の状態と道順・後始末・終わり方）、`server/crates/http`（HTTP の受け口）、`server/crates/core`（判定などの中身）、`server/crates/net`（ネットから取る）、`server/crates/platform`（OS の部品）の 6 つと、GPUI の画面 `server/crates/gui`（`docs/dev/gpui-migration-design.md`）。土台（待ち受け・合言葉・二重起動の防止・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んでいる作品の見張り）・フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す（Edge のときは、自分の exe を `-Restore` 付きの別プロセスで起動し、Edge が終わるのを待って戻す。`server/crates/bin/src/restore.rs`）・フォルダやファイルを選ぶ窓（エクスプローラーと同じ形）・初めてのときにデスクトップへ置くショートカット（置き場の `owned-first-run.done` で 1 回だけにする） |
+| `edge-extension/` | Edge の拡張機能「Ludifolio」。ブックマーク係（同期がオンの Edge のブックマークを書き換える。`ops.js`・`content.js`）と AS Patch Finder（`apf.js`）。`background.js` は両方の service worker |
+| `edge-extension/apf.js` | AS Patch Finder の本体（前の Tampermonkey 版 `as-patch-finder.user.js` から移したもの。「解析」と「表示」の印の間を tests/ が読み込む） |
+| `edge-extension/apf-shim.js` | Tampermonkey の `GM_getValue`・`GM_setValue`・`GM_xmlhttpRequest` の代わり（保存は `chrome.storage.local`、通信は `background.js` に頼む） |
+| `edge-extension/ext-version.js` | Ludifolio が URL に付けた `&gpt-ext=<版>` を、ページが読む前に外し、拡張機能のほうが古ければ「↻ を押してください」と出す |
+| `edge-extension/icons/` | 拡張機能のアイコン（16・32・48・128） |
+| `docs/dev/gpui-migration-design.md` | これからの作り替えの設計（Rust の Workspace 化・Linux で回す CI・画面を GPUI にするかの試し方と段の順） |
+| `server/crates/app/` | サーバーの App の状態と操作：道順（入ってきた要求から答えを作る `server.rs` の `dispatch`。HTTP の部品は使わない）、照らし合わせ・更新・ライブラリ・設定・ツール・ブックマークの道順、裏の処理の後始末、終わり方の見張り（`watch.rs`：合図が途絶えたら終わる・終わる前に AS の途中の結果を書く・裏の処理の区切りまで待つ）、前の置き場（exe の横）から `data` へデータを移す（`relocate.rs`） |
+| `server/crates/http/` | サーバーの HTTP の受け口（axum）。受けるのは `POST /api/as-results`（拡張機能）・`POST /api/show`（2 つ目の起動）・`GET /api/ping` だけで（`owned_app::web::open_over_http`）、ほかは 404。テストで exe を HTTP から操作するときは `-TestApi` を付けて全部受ける。要求を app の `dispatch` に渡し、答えに安全のための見出しを付ける。待ち受けている間は app の `watch.rs` で終わり方を見張る |
+| `server/crates/core/tests/repo_files.rs` | リポジトリの形のテスト（前は Pester の `tests/owned-repo.Tests.ps1`）。拡張機能と画面（GPUI）のファイルが .gitignore に当たらない・`Ludifolio.bat` は ASCII だけ・もうないファイルを案内していない、など。Linux でも回る |
+| `server/crates/bin/tests/` | exe そのものを起動して確かめるテスト（前は Pester の `tests/owned-restore.Tests.ps1` など）。起動・二重起動・終了・合図が途絶えたら終わる・port がふさがっている・起動し直し・本物の HTTP の頭（`server.rs`）と、`-Restore` の別プロセス（待つ・時間切れ・やめる・番号の使い回し）とサーバーからそれを使う「バックアップから戻す：Edge」（`restore.rs`）。合言葉つきの HTTP は std の TcpStream で送る。Windows だけで回す |
+| `server/crates/app/tests/` | サーバーの HTTP の振る舞いのテスト（前は Pester の `tests/owned-web-server*.Tests.ps1`）。exe を起動せず、App を作って `dispatch` に合言葉つきの要求を直接渡す。共通の部品は `common/mod.rs`。Linux では、Windows の答えに頼るもの（ごみ箱・遊んでいる作り物の見張りなど）は ignore |
+| `server/crates/core/` | サーバーの中身（作品名の整え・似かたの計算・気になるリストやブックマークの読み書き・手元の候補集め・ライブラリの目録・表紙・遊んでいる作品の見張り・フォルダ名をそろえる・重なった作品・設定の読み込み・裏の処理の仕組みなど）。画面・HTTP・App の状態は持たない。Linux でもテストする（Windows の答えに頼るテストは Linux では ignore）。settings・library・updates は、App を使う所（道順）だけが `crates/app` の同じ名前のファイルにある |
+| `server/crates/net/` | ネットから取る部品（表紙・作品名。ureq）。Windows は TLS も証明書もプロキシも Windows のもの、ほかの OS は rustls |
+| `server/crates/platform/` | サーバーの OS の部品。`sys`（名前付き Mutex・プロセス・短い名前・文字コード・国の設定の並び・ごみ箱・ファイルを開く）と `ui`（選ぶ窓・ショートカット・知らせの窓）。Windows では Windows の API（`src/windows/`）、ほかの OS ではテストのための代わり（`src/portable/`）を使い、関数の名前と形は同じ。サーバーの `winsys.rs` は、ここを今までの名前で呼ぶためのもの |
+| `server/crates/gui/` | GPUI の画面（「ライブラリ」（`library.rs`。絞り込み・並べ替えは `library_model.rs`）・「更新」（`updates.rs`。描かない計算は `updates_model.rs`）・「照らし合わせ」（`check.rs`。描かない計算は `check_model.rs`）・「フォルダ名」（`rename.rs`。描かない計算は `rename_model.rs`）・「重なった作品」（`dedupe.rs`。描かない計算は `dedupe_model.rs`）・「ブックマーク」（`bookmark_page.rs`。描かない計算は `bookmark_page_model.rs`。名前を bookmarks にすると .gitignore の `Bookmarks*` に当たる）・「設定」（`settings.rs`）で、前の Web 版（ブラウザの画面。段 8 で消した）の画面を全部移した。表紙は目録の欄から `owned_app::web::resolve_cover_file` で置き場のファイルにたどって描く。裏の処理の進み具合と「やめる」は `job.rs`、ブックマークを書き換える流れ（拡張機能の入れ方・Edge の手順）は `bookmark_ops.rs`）。exe を起動するとこの窓が開き（`-NoBrowser` のときは開かない）、閉じると exe も終わる。2 つ目の起動は `POST /api/show` で、開いている窓を前に出す。Windows だけで組み立てる（Linux では `--exclude owned-gui`）。画面からの操作は道順（`/api/…`）を、HTTP を通さずに同じプロセスの中で呼ぶ（`api.rs`）。拡張機能のための待ち受けはそのまま動く |
+
+## 文字コード
+
+PowerShell 5.1 は BOM のない ps1 を日本語の文字コード（CP932）として読むので、`*.ps1` は **UTF-8（BOM付き）** で保存します。`.editorconfig` と `.gitattributes` で、文字コードと改行（CRLF）をそろえています。
+
+## ファイルの保存
+
+ファイルは `write_text_safely`（`server/crates/core/src/fsx.rs`）で書きます。横の `.tmp` に書いてから差し替えるので、途中で止まっても元のファイルは壊れません。ウイルス対策ソフトや検索インデックスが一瞬ファイルを開いていると差し替えに失敗するので、そのとき（IOException）だけ、少しずつ長く待って最大 5 回やり直します（合計約 2.5 秒）。フォルダが無いなど、待っても直らないものはすぐ失敗にします。
+
+AS Patch Finder は 1 作品調べるたびに全部の結果を送ってくるので、`as-results.json` には毎回書かず、途中の結果はメモリに置いて 30 秒ごとにまとめて書きます（`save_pending`）。調べ終えたとき・TSV を読み込んだとき・Ludifolio を終えるときは、すぐ書きます。状態を読む・書く所は、メモリの途中結果を重ねる `read_now`・`save_now`（`server/crates/app/src/updates.rs`。`read_web_state` は `server/crates/core/src/updates.rs`）を使います（`read_web_state` をそのまま使うと、古い結果が見えたり、途中の結果を古いファイルで上書きしたりします）。
+
+## テスト
+
+AS Patch Finder のバージョンの読み取りや最新の判定、拡張機能のブックマーク係（`edge-extension/ops.js`）を変えたら、次のコマンドで確かめます（Node.js 22 以上。追加のインストールは不要。22・24 はフォルダを渡すと読めないので、ファイルを glob で渡します）。
+
+```
+node --test "tests/*.test.js"
+```
+
+起動（`owned-start.ps1`）を変えたら、Pester のテストで確かめます（Windows に最初から入っている Pester 3.4 で動きます）。`test.ps1` は上の node のテストのあと、サーバーの exe を組み立て（`cargo build --release`。`owned-start.ps1` が使う物を新しくする。Rust がないときは組み立て済みの物を使う）、Pester をファイルごとに同時に回します（数秒）。サーバー（`server/`）を変えたら、下の Rust のテスト（`cargo test`）で確かめます。
+
+```
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1
+```
+
+1 つのファイルだけなら `-Filter owned-start`、exe を組み立て直さないなら `-NoBuild`。
+
+サーバーの HTTP の振る舞いのテストは、Pester から Rust へ移しています（`docs/dev/gpui-migration-design.md` の段 6）。移したもの（`server/crates/app/tests/*.rs`。共通の部品は `server/crates/app/tests/common/mod.rs`）は、exe を起動せずに App を作って `dispatch` を直接呼び、`cargo test` で回ります。exe そのものを動かすテスト（起動・二重起動・終了・合図が途絶えたら終わる・port がふさがっている・起動し直し、Edge のブックマークを `-Restore …` 付きの別プロセスで戻す、など）は `server/crates/bin/tests/*.rs` で、cargo が組み立てた exe を起動します（Windows だけ。Edge の代わりには PING.EXE を毎回ちがう名前で写したものを使う。部品は `server/crates/bin/tests/common/mod.rs` の `FakeWait`）。exe を起動するテストは同じプロセスの中で同時に動くので、テストごとに別の port を使います。Rust は https://rustup.rs から入れます。
+
+JavaScript は Biome の lint でも確かめます（設定は `biome.json`。書式は見ません）。package.json は作らず、版を固定して npx で動かします。指摘が誤りのときは、その行に `biome-ignore` と理由を書きます。
+
+```
+npx --yes @biomejs/biome@2.6.10 lint
+```
+
+Rust 版のサーバーは、書き方（rustfmt・clippy）と Rust のテスト（`cargo test`）でも確かめます。Rust 版は前の PowerShell 版と同じ答えになるように書き直し、段 8 までは同じ入力（作品名・気になるリスト・フォルダ・AS の結果・取り込みの計画・ライブラリ・ブックマークなど）を両方に通して比べていました。前の版を消したので、その比べるテストも消しました。.NET Framework と Rust で文字の扱いがちがう所（小文字にする表・NFKC・正規表現の文字の組）は、PowerShell 5.1 で全部の文字を試して作った表（`server/crates/core/src/dotnet_tables.rs`）で合わせています。作品名の `&amp;` などを戻す表（`server/crates/core/src/html_entities.rs`）は、.NET Framework の表から写したものです。PowerShell 5.1 の `Sort-Object` と同じ並べ替え（同じ値のものの並びも）は `server/crates/core/src/values.rs` の `ps_sort` です。
+
+フォルダ・ファイルを選ぶ窓は、テストでは出せないので、`cargo test -- --ignored` で確かめます（画面のある PC で、窓を出して「キャンセル」「フォルダーの選択」を押したことにします）。CI では回しません。
+
+```
+cd server
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cd ..
+```
+
+組み立ての設定は 2 つあります（`server/Cargo.toml`）。ふだんの `--release`（`test.ps1`・`owned-start.ps1`・CI の Pester が使う）は LTO をかけず、ソースを変えたあとの組み立てが速い（約 10 秒）。配る exe は `--profile dist`（LTO あり。`server\target\dist\owned-web.exe`）で、Release のときだけ組み立てます（一から 1〜2 分かかり、exe は 1 割ほど小さい）。Rust のテストと clippy は debug で回します（数秒で終わり、数のあふれも調べる）。debug のデバッグ情報は行番号だけ（依存のクレートは持たない）にして、`server\target` を小さくしています（テストの組み立ては一から約 6.7 GB → 約 3.0 GB）。デバッガで変数を見たいときは、`server/Cargo.toml` の `[profile.dev]` の `debug` を外します。
+
+GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の node のテスト・lint・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめます。Rust の書き方とテスト（サーバーのテストは全部ここ）はジョブ `rust`、Linux で組み立てて Linux で回せるテストを回すのはジョブ `linux`（必須ではない）です。Pester はジョブ `pester` で、`*.ps1` の構文・文字コード（UTF-8 BOM 付きか）も確かめます。必須のチェックは `js`・`build`・`rust`・`pester` です。`build` と `rust` は、依存のクレートの組み立てをキャッシュします（`Swatinem/rust-cache`。保存は main のときだけ）。
+Release を作ると（`gh release create vX.Y.Z`）、`.github/workflows/release.yml` が配る exe（`--profile dist`）を組み立てて `Ludifolio.exe` にし、そのタグの中身と合わせた `ludifolio-vX.Y.Z.zip` を Release に付けます。
+
+## 片付け
+
+作業に区切りがついたら、`tools/clean.ps1` で手元を片付けます（`-DryRun` を付けると、消さずに消す物を出すだけ）。
+
+```
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\clean.ps1 -DryRun
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\clean.ps1
+```
+
+1. 手元だけに残ったブランチを消す。GitHub はマージしたブランチを消すが、手元のブランチは残ってたまる（squash でマージするので、`git branch -d` では消えない）
+2. `server\target` の大きさを出す。cargo は古い版の組み立て結果を自分では消さないので、たまっていく。15 GB（`-MaxGB` で変えられる）を超えたら、`-Full` を付けて回すと全部消せる（`cargo clean`。次の組み立てはゼロから）。古い物だけを消す cargo-sweep は、今の cargo の `target` の並べ方を読めず、何も消せなかったので使わない
+3. `.gitignore` で隠れている物のうち、個人のデータと組み立て結果を除いた物（ほかのツールが作った作業用のフォルダなど）を一覧に出す。消さないので、要らなければ手で消す
+
+1 だけなら、git の短いコマンド（エイリアス）にしておくと手軽です（PowerShell で 1 回だけ登録。どのリポジトリでも `git gone` で使える）。
+
+```
+git config --global alias.gone "!git fetch --prune --quiet && git for-each-ref --format='%(refname:short)%(upstream:track)' refs/heads | sed -n 's/\[gone\]$//p' | xargs -r git branch -D"
+```
+
+## 拡張機能（AS Patch Finder・ブックマーク係）の更新の出し方
+
+- `edge-extension/manifest.json` の `version` を上げます。Ludifolio はこの版を AS・DLsite を開く URL に付けるので、↻ を押し忘れた拡張機能は「古いままです」と知らせます
+- AS Patch Finder の本体は `edge-extension/apf.js` です（Tampermonkey 版の `as-patch-finder.user.js` は消しました）

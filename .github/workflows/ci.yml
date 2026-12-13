@@ -60,7 +60,7 @@ jobs:
           if ($sub -ne 2) { Write-Host "::error::owned-web.exe is not a GUI subsystem exe (subsystem $sub)"; exit 1 }
 
   # PowerShell（owned-start.ps1・test.ps1・テスト）の構文と文字コード、起動（owned-start.ps1）の Pester。
-  # サーバーのテストは Rust に移した（docs/gpui-migration-design.md の段 6）。owned-start のテストは本物の exe を使わないので、build を待たない
+  # サーバーのテストは Rust に移した（docs/dev/gpui-migration-design.md の段 6）。owned-start のテストは本物の exe を使わないので、build を待たない
   pester:
     runs-on: windows-latest
     steps:

@@ -123,7 +123,7 @@ fn winforms_and_trial_launcher_are_gone() {
 
 #[test]
 fn no_guide_to_removed_files() {
-    // It: もうないファイルを案内しているところがない（docs の記録は除く）
+    // It: もうないファイルを案内しているところがない（docs/dev の設計の記録は除く。docs の使い方のページは見る）
     let gone = regex::Regex::new(concat!(
         r"owned-gui\.ps1|新しい画面）\.bat|WinForms|owned-launcher\.(cs|ps1)|check-owned\.ps1|owned-restore\.ps1|",
         r"owned-(web|web-core|web-routes|web-tools|web-library|jobs|core|identify|rename|stores|dedupe|updates|import|library)\.ps1"
@@ -133,7 +133,7 @@ fn no_guide_to_removed_files() {
     let skip = |n: &str| {
         [
             ".git",
-            "docs",
+            "dev",
             ".claude",
             ".superpowers",
             ".impeccable",

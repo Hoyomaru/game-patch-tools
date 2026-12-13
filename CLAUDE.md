@@ -1,7 +1,7 @@
 # CLAUDE.md — ludifolio
 
 Ludifolio（Rust の `Ludifolio.exe`（`server/`）。画面は GPUI の窓で、HTTP は拡張機能などのための 3 本だけ受ける。PowerShell 5.1 は git で入れた人の起動 `owned-start.ps1` とテストだけ）と、Edge の拡張機能「Ludifolio」（`edge-extension/`。AS Patch Finder とブックマーク係。AS Patch Finder は前は Tampermonkey のユーザースクリプト）。
-使い方は README.md、ファイルの役割・文字コード・テストは README の「開発メモ」にある。触る前にそこを読む。
+使い方は README.md と docs/、ファイルの役割・文字コード・テストは CONTRIBUTING.md にある。触る前にそこを読む。
 
 ## 確かめるコマンド
 
@@ -13,7 +13,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Filter owned-s
 node --test "tests/*.test.js"   # JS だけ
 ```
 
-Rust 版のサーバー（`server/`）を変えたら、README の「テスト」にある Rust のコマンド（fmt・clippy・test）も通す。サーバーのテストは全部 Rust で、`cargo test` で回る。HTTP の振る舞いは `server/crates/app/tests/`（exe を起動せず dispatch を直接呼ぶ）、exe そのものの動き（起動・二重起動・終了・`-Restore`）は `server/crates/bin/tests/`（cargo が組み立てた exe を起動する）。
+Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「テスト」にある Rust のコマンド（fmt・clippy・test）も通す。サーバーのテストは全部 Rust で、`cargo test` で回る。HTTP の振る舞いは `server/crates/app/tests/`（exe を起動せず dispatch を直接呼ぶ）、exe そのものの動き（起動・二重起動・終了・`-Restore`）は `server/crates/bin/tests/`（cargo が組み立てた exe を起動する）。
 
 ## 進め方
 
@@ -21,7 +21,7 @@ Rust 版のサーバー（`server/`）を変えたら、README の「テスト�
 - 必須のチェック `js`・`build`・`rust`・`pester` が通ると auto-merge でマージされる（`gh pr merge --auto --squash`）。テストが落ちている PR に auto-merge を付けない。
 - squash でマージされ、PR のタイトルと本文がそのままコミットになる。タイトルは「領域：何をするか（補足）」、本文は「## 内容」と「## 確かめたこと（手元）」。
 - Dependabot の PR は、メジャー以外は CI が通れば自動でマージされる（`.github/workflows/dependabot-auto-merge.yml`）。
-- 文章（README・コメント・PR）は日本語で、むずかしい言葉を避けて書く。ファイルを足したら README の「ファイル」の表も直す。
+- 文章（README・docs・コメント・PR）は日本語で、むずかしい言葉を避けて書く。ファイルを足したら CONTRIBUTING.md の「ファイル」の表も直す。
 
 ## 気をつけること
 
