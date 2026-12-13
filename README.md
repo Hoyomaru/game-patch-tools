@@ -214,7 +214,7 @@ Edge が動いている間は、ブックマークのファイルを書き換え
 
 設定（`owned-gui-settings.json`）、確かめた対応（`owned-links.json`）、ブックマークのバックアップ（`bookmark-backups`）、フォルダ名を変えた記録（`rename-logs`）、重なった作品を消す前に退避したセーブ（`save-backups`）、DLsite の検索結果（`dlsite-search-cache.json`）、前回の AS の結果と集めた持っている作品（`as-results.json`）、ライブラリの目録（`owned-library.json`）と印・メモ・起動する exe・遊んだ時間（`owned-library-notes.json`）と表紙（`covers`）、Edge のブックマークを戻す処理の状態（`restore-status.json`）、起動できなかったときの理由（`owned-web-error.log`）、デスクトップにショートカットを置いたかの印（`owned-first-run.done`）は、このフォルダに保存されます。これらは `.gitignore` でリポジトリの対象から外しています。
 
-- 画面はこの PC の中（`http://127.0.0.1`）だけで開き、起動のたびに作る合言葉がない操作は断ります。ほかのサイトのページから操作されることはありません
+- 拡張機能から結果を受け取るため、この PC の中（`http://127.0.0.1`）だけで待ち受けます。受けるのは AS の結果を受け取る・窓を前に出す・動いているかの 3 つだけで、起動のたびに作る合言葉がないものは断ります。ほかのサイトのページから操作されることはありません
 - フォルダを開けるのは、設定したゲームフォルダの中だけです
 - ライブラリの「起動」で動かせるのは、ゲームフォルダの中の作品で、所持チェックが見つけた exe だけです。画面から好きなファイルを起動させることはできません
 - 新しい版の取り込みで新しいフォルダを置くのは、設定したゲームフォルダの中の、古い版と同じフォルダだけです。zip は展開する前に全部の名前を確かめ、`..` やドライブ名で外へ書き出す名前が 1 つでもあれば何も展開しません（7-Zip・`tar.exe` もそういう名前は外へ書き出しません）
@@ -313,7 +313,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `edge-extension/icons/` | 拡張機能のアイコン（16・32・48・128） |
 | `docs/gpui-migration-design.md` | これからの作り替えの設計（Rust の Workspace 化・Linux で回す CI・画面を GPUI にするかの試し方と段の順） |
 | `server/crates/app/` | サーバーの App の状態と操作：道順（入ってきた要求から答えを作る `server.rs` の `dispatch`。HTTP の部品は使わない）、照らし合わせ・更新・ライブラリ・設定・ツール・ブックマークの道順、裏の処理の後始末、終わり方の見張り（`watch.rs`：合図が途絶えたら終わる・終わる前に遊んだ時間と AS の途中の結果を書く・裏の処理の区切りまで待つ） |
-| `server/crates/http/` | サーバーの HTTP の受け口（axum）。要求を app の `dispatch` に渡し、答えに安全のための見出しを付ける。待ち受けている間は app の `watch.rs` で終わり方を見張る |
+| `server/crates/http/` | サーバーの HTTP の受け口（axum）。受けるのは `POST /api/as-results`（拡張機能）・`POST /api/show`（2 つ目の起動）・`GET /api/ping` だけで（`owned_app::web::open_over_http`）、ほかは 404。テストで exe を HTTP から操作するときは `-TestApi` を付けて全部受ける。要求を app の `dispatch` に渡し、答えに安全のための見出しを付ける。待ち受けている間は app の `watch.rs` で終わり方を見張る |
 | `server/crates/core/tests/repo_files.rs` | リポジトリの形のテスト（前は Pester の `tests/owned-repo.Tests.ps1`）。画面のファイルが .gitignore に当たらない・`所持チェック.bat` は ASCII だけ・もうないファイルを案内していない、など。Linux でも回る |
 | `server/crates/bin/tests/` | exe そのものを起動して確かめるテスト（前は Pester の `tests/owned-restore.Tests.ps1` など）。起動・二重起動・終了・合図が途絶えたら終わる・port がふさがっている・起動し直し・本物の HTTP の頭（`server.rs`）と、`-Restore` の別プロセス（待つ・時間切れ・やめる・番号の使い回し）とサーバーからそれを使う「バックアップから戻す：Edge」（`restore.rs`）。合言葉つきの HTTP は std の TcpStream で送る。Windows だけで回す |
 | `server/crates/app/tests/` | サーバーの HTTP の振る舞いのテスト（前は Pester の `tests/owned-web-server*.Tests.ps1`）。exe を起動せず、App を作って `dispatch` に合言葉つきの要求を直接渡す。共通の部品は `common/mod.rs`。Linux では、Windows の答えに頼るもの（ごみ箱・遊んでいる作り物の見張りなど）は ignore |

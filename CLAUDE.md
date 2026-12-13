@@ -29,7 +29,7 @@ Rust 版のサーバー（`server/`）を変えたら、README の「テスト�
 - PowerShell（`owned-start.ps1`・`test.ps1`・テスト）を動かすのは **Windows PowerShell 5.1**（pwsh ではない）。7 だけの書き方（`??`・`?.`・三項演算子・`ForEach-Object -Parallel` など）は使わない。
 - `*.ps1` は **UTF-8（BOM 付き）・CRLF**。BOM がないと 5.1 が CP932 として読んで日本語が化ける。CI が BOM と構文を確かめる。
 - テストは **Pester 3.4**（Windows に最初から入っている版）の書き方。Pester 5 の `BeforeAll`・`-ForEach`・`Should -Be` の形は使えない。
-- exe を起動するテスト（`server/crates/bin/tests/`）は、テストごとに別の port を使う（同じプロセスの中で同時に動く）。新しく足すときもほかと重ならない port にする（今は 18810・18820〜18828）。
+- exe を起動するテスト（`server/crates/bin/tests/`）は、テストごとに別の port を使う（同じプロセスの中で同時に動く）。新しく足すときもほかと重ならない port にする（今は 18810・18820〜18829）。
 - 「名前で待つ・終わらせる」プロセスの作り物は、Rust のテストの部品 `server/crates/bin/tests/common/mod.rs` の `FakeWait` を使う（PING.EXE を毎回ちがう名前で写す）。`ping` をそのまま名前で扱うと、同時に回るほかのテスト（遊んだ時間の作り物も ping）を止めてしまう。
 - サーバーのテストは Rust（`server/` で `cargo test`。CI の `rust`）。Pester（CI の `pester`）に足すのは、PowerShell（`owned-start.ps1`）のテストだけ。
 - テストにドライブ文字（`E:` など）を決め打ちしない（CI で落ちる）。

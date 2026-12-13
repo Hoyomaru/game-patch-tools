@@ -107,10 +107,17 @@ pub struct Server {
 }
 
 impl Server {
-    /// exe を起動し、lock ができるまで待つ（Start-TestServer）
+    /// exe を起動し、lock ができるまで待つ（Start-TestServer）。-TestApi を付けて、HTTP で全部の道順を受けさせる
+    pub fn start(data: &Path, port: u16, idle_seconds: u64, extra: &[&str]) -> Server {
+        let mut e = vec!["-TestApi"];
+        e.extend_from_slice(extra);
+        Server::start_plain(data, port, idle_seconds, &e)
+    }
+
+    /// -TestApi なしで起動する（ふだんと同じく、HTTP は拡張機能と 2 つ目の起動の道順だけ）
     // 起動したプロセスは Server に渡し、Drop（stop）で終わらせて待つ
     #[allow(clippy::zombie_processes)]
-    pub fn start(data: &Path, port: u16, idle_seconds: u64, extra: &[&str]) -> Server {
+    pub fn start_plain(data: &Path, port: u16, idle_seconds: u64, extra: &[&str]) -> Server {
         std::fs::create_dir_all(data).unwrap();
         let mut a = args(&[
             "-DataDir",

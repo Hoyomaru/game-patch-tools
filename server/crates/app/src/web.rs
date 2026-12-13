@@ -56,6 +56,17 @@ pub fn check_request(host: &str, origin: &str, token: &str, path: &str, method: 
     Ok(())
 }
 
+/// HTTP で受ける道順（ほかは 404）。画面（GPUI）は同じプロセスの中で dispatch を呼ぶので、ここは通らない。
+///   POST /api/as-results：拡張機能（AS Patch Finder）が結果を送る
+///   POST /api/show：2 つ目の起動が「窓を前に出して」と頼む
+///   GET /api/ping：-NoBrowser（テスト）のとき、動いているか確かめ、合図にする
+/// テストで exe を HTTP から操作するときは -TestApi を付ける（全部受ける）
+const OPEN_OVER_HTTP: &[(&str, &str)] = &[("POST", "/api/as-results"), ("POST", "/api/show"), ("GET", "/api/ping")];
+
+pub fn open_over_http(method: &str, path: &str) -> bool {
+    OPEN_OVER_HTTP.iter().any(|&(m, p)| m == method && p == path)
+}
+
 /// %XX をほどく（Uri.UnescapeDataString）。UTF-8 にならないところは � にする
 pub fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
@@ -180,6 +191,18 @@ mod tests {
         assert_eq!(ok("127.0.0.1:18731", "", "", "/", "POST").unwrap_err().status, 405);
         // 合言葉がまだない（空）ときは、空の合言葉でも通さない
         assert!(check_request("127.0.0.1:1", "", "", "/api/ping", "GET", 1, "").is_err());
+    }
+
+    #[test]
+    fn only_three_paths_over_http() {
+        assert!(open_over_http("POST", "/api/as-results"));
+        assert!(open_over_http("POST", "/api/show"));
+        assert!(open_over_http("GET", "/api/ping"));
+        assert!(!open_over_http("GET", "/api/as-results"));
+        assert!(!open_over_http("GET", "/api/settings"));
+        assert!(!open_over_http("POST", "/api/quit"));
+        assert!(!open_over_http("GET", "/"));
+        assert!(!open_over_http("GET", "/api/ping/"));
     }
 
     #[test]
