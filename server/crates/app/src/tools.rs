@@ -964,8 +964,9 @@ mod tests {
             (rows[5].code.as_str(), rows[5].clue.as_str(), rows[5].state.as_str()),
             ("RJ01000010", "search-exact", "pending")
         );
-        // 前からある候補（大文字小文字を区別しない）は足さず、検索結果の中の重なりはそのまま足す
-        assert_eq!(rows[5].choices.len(), 3);
+        // 前からある候補（大文字小文字を区別しない）は足さず、検索結果の中の重なりも 1 つにする
+        let codes: Vec<&str> = rows[5].choices.iter().map(|(c, _)| c.as_str()).collect();
+        assert_eq!(codes, ["RJ01000009", "RJ01000010"]);
     }
 
     #[test]

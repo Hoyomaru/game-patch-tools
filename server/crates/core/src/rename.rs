@@ -584,10 +584,11 @@ pub fn set_search_results(rows: &mut [RenameRow], cache: &crate::identify::Searc
             continue;
         }
         let Some(e) = cache.get(&t.term) else { continue };
-        // $have -notcontains（大文字小文字を区別しない）。have は足す前の候補（同じ検索結果の中の重なりはそのまま足す）
-        let have: Vec<String> = t.choices.iter().map(|(c, _)| c.clone()).collect();
-        for h in e.hits.iter().filter(|h| !have.iter().any(|c| ci_eq(c, &h.code))) {
-            t.choices.push((h.code.clone(), h.title.clone()));
+        // もうある番号は足さない（大文字小文字を区別しない）。2 つの売り場が同じ作品を返すこともあるので、検索結果の中の重なりも 1 つにする
+        for h in &e.hits {
+            if !t.choices.iter().any(|(c, _)| ci_eq(c, &h.code)) {
+                t.choices.push((h.code.clone(), h.title.clone()));
+            }
         }
         // 片方の売り場の検索が失敗していたら「両方合わせて 1 つだけ」を確かめられないので、候補だけにする
         let auto = if e.ok {
