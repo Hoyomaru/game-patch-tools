@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Ludifolio",
-  "version": "3.0.0",
+  "version": "3.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2dCVyKhldjzdq4Wa6T2fZS9llNyK8ZvqGzTwWVZ01+9JFcRqyGUhhYU1vhku4vslosVc776lgGx/ha/aXuKdVQgv5xShDS6S1ccCT6nbI3JaF54XKu5ZKPo+RVOghzlcyTyiQdp0zyTrsSzwBQkt3nIF7H9pRCKX+HHMh3jYiVw4olAHFSzwRa29gaqqdTiDm1L2fTUz91Tmrgydnu42ElQL0Xr5TmA0RMbYzoUWp+foWwu9nadnWrsdM3ZfifdPfIETrPvZs/8oNnrck32uiOIyu84MSk+0w/yE2Mt12JrWjwVEl4kqyK4z2D34ss7qli6bl80PoqMJq8DTfuf1wwIDAQAB",
   "description": "AS Patch Finder（AS の検索結果の整理・自動検索・印）と、Ludifolio から頼まれたお気に入りの書き換え（ブックマーク係）。通信は DLsite の更新情報と、この PC の Ludifolio だけです。",
   "icons": {
     "16": "icons/icon16.png",

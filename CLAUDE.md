@@ -36,6 +36,7 @@ Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「�
 - 個人のデータ（`.gitignore` に並んでいるもの：設定・ライブラリの目録・ブックマークの写し・セーブの退避など）はコミットしない。テストのデータは作り物（架空の作品名・番号）だけを使う。
 - `bookmark-backups/` は「消したブックマーク＝持っている作品」の判定に使う。片付けや削除を勝手にしない。
 - 拡張機能（AS Patch Finder の本体 `edge-extension/apf.js` を含む）を変えたら `edge-extension/manifest.json` の `version` を上げる（Ludifolio がこの版を URL に付け、↻ し忘れた拡張機能が「古い」と知らせる）。Tampermonkey 版の `as-patch-finder.user.js` と、そこから保存を移す仕組み（`apf-flag.js`・`apf-migrate.js`）は消した（引っ越し用の最後の版 2.1.0 はタグ `v2.1.0` にある）。
+- `edge-extension/manifest.json` の `key` は消さない・作り直さない（拡張機能の ID が変わり、保存が読めなくなる。`repo_files.rs` が確かめる）。
 - AS Patch Finder の保存（`auto`）を変えるときは、必ず `mutateAuto(a => …)` を通す（読み直してから書く）。`auto` を直接書き換えて保存すると、AS のタブを 2 つ開いたときに、もう片方の結果や設定を消す。
 - PowerShell で `$x = if (...) { @(...) } else { ... }` のように、if の式で配列を代入しない。1 件だけのとき `@(古い, 新しい)` のような組がほどけて 2 件に見える。if の中で別々に代入する。
 - 「開けないフォルダ」のテストを作るときは、`icacls` で自分に読めない（deny）を付けて作り、`finally` で外す。外さないと一時フォルダ（TestDrive など）を消せない。

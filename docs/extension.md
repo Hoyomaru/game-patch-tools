@@ -15,7 +15,9 @@ Edge の拡張機能「Ludifolio」（`edge-extension/`）には、2 つの係�
 
 Ludifolio を更新したら、`edge://extensions` で「Ludifolio」の再読み込み（↻）を押します（拡張機能は自動では新しくなりません）。押し忘れていると、Ludifolio から AS や DLsite を開いたときに、ページの上に「拡張機能が古いままです」と出ます（Ludifolio が開く URL の `#` の後ろに、Ludifolio の中にある拡張機能の版を付けて渡し、拡張機能が自分の版と比べます。拡張機能 2.1.0 から）。
 
-- AS Patch Finder の保存（自動検索の結果・リスト・印・手元の版・DLsite の更新情報）は、拡張機能の保存領域（`chrome.storage.local`）に置きます
+- AS Patch Finder の保存（自動検索の結果・リスト・印・手元の版・DLsite の更新情報）は、拡張機能の保存領域（`chrome.storage.local`）に置きます。保存は拡張機能の ID ごとに分かれます
+- 拡張機能の ID は、3.1.0 から `kdgnakgbjhejkflgkjcnodfoloahhdjn` に決まっています（`manifest.json` の `key` で決まり、置いたフォルダでは変わりません）。前は置いたフォルダで ID が決まっていました
+- **3.0.0 以前から 3.1.0 に更新するときだけ**は、↻ ではなく、`edge://extensions` で「Ludifolio」を「削除」してから、上の 3 で `edge-extension` フォルダを読み込み直します。ID が変わるので、AS Patch Finder の保存は空から始まります（「確認済み」「見送り」の印・手元の版・自動検索の結果は引き継ぎません）。2 つのリストは、Ludifolio の「照らし合わせ」の「持っていない作品を AS で検索」と、「更新」の「AS で更新を調べる」から開き直すと戻ります
 - Tampermonkey 版から保存を移す仕組み（`apf-flag.js`・`apf-migrate.js`）は、拡張機能 2.2.0 で消しました。まだ Tampermonkey 版の保存を移していないときは、タグ `v2.1.0` の README の「Tampermonkey 版からの引っ越し」の手順で、その版の拡張機能を使って移してから更新します
 
 ## AS Patch Finder
