@@ -15,13 +15,20 @@ Describe 'リポジトリに入れるファイル' {
 }
 
 Describe '起動ファイル' {
-  It '所持チェック.bat は起動用の exe を作る owned-launcher.ps1 を呼び、exe の元は Web の画面（owned-web.ps1）を起動する' {
-    Get-Content -LiteralPath (Join-Path $root '所持チェック.bat') -Raw | Should Match 'owned-launcher\.ps1'
-    Get-Content -LiteralPath (Join-Path $root 'owned-launcher.cs') -Raw -Encoding UTF8 | Should Match '"owned-web\.ps1"'
+  It '所持チェック.bat は owned-start.ps1 を呼ぶ（日本語の名前は .bat に書かない。日本語でない Windows で化ける）' {
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $root '所持チェック.bat'))
+    @($bytes | Where-Object { $_ -gt 0x7f }).Count | Should Be 0
+    [Text.Encoding]::ASCII.GetString($bytes) | Should Match 'owned-start\.ps1'
   }
-  It 'この PC で組み立てる 所持チェック.exe は git に入れない' {
-    git -C $root check-ignore -q -- '所持チェック.exe'
-    $LASTEXITCODE | Should Be 0
+  It '所持チェック.exe（Rust 版を組み立てた物か Release の物）と、初回の印は git に入れない' {
+    foreach ($f in @('所持チェック.exe', 'owned-first-run.done')) {
+      git -C $root check-ignore -q -- $f
+      $LASTEXITCODE | Should Be 0
+    }
+  }
+  It 'C# の起動役（owned-launcher.cs・owned-launcher.ps1）はもうない' {
+    Test-Path -LiteralPath (Join-Path $root 'owned-launcher.cs') | Should Be $false
+    Test-Path -LiteralPath (Join-Path $root 'owned-launcher.ps1') | Should Be $false
   }
   It 'WinForms 版（owned-gui.ps1）と、試し用の起動ファイルはもうない' {
     Test-Path -LiteralPath (Join-Path $root 'owned-gui.ps1') | Should Be $false
@@ -30,8 +37,8 @@ Describe '起動ファイル' {
   It 'もうないファイルを案内しているところがない（docs の記録は除く）' {
     $self = Join-Path $root 'tests\owned-repo.Tests.ps1'
     $hits = @(Get-ChildItem -LiteralPath $root -Recurse -File -Include *.ps1, *.bat, *.js, *.md, *.html, *.css, *.json |
-      Where-Object { $_.FullName -notmatch '\\(docs|\.superpowers|\.impeccable|node_modules|bookmark-backups|rename-logs)\\' -and $_.FullName -ne $self } |
-      Where-Object { (Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8) -match 'owned-gui\.ps1|新しい画面）\.bat|WinForms' } |
+      Where-Object { $_.FullName -notmatch '\\(docs|\.claude|\.superpowers|\.impeccable|node_modules|bookmark-backups|rename-logs)\\' -and $_.FullName -ne $self } |
+      Where-Object { (Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8) -match 'owned-gui\.ps1|新しい画面）\.bat|WinForms|owned-launcher\.(cs|ps1)' } |
       ForEach-Object { $_.FullName.Substring($root.Length + 1) })
     $hits -join ', ' | Should Be ''
   }

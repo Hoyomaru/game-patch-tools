@@ -70,7 +70,8 @@ fn seven_zip_path() -> Option<String> {
 pub enum SevenZip {
     /// 探す
     Auto,
-    /// この場所のもの（None なら使わない）
+    /// この場所のもの（None なら使わない。テスト用）
+    #[cfg(test)]
     Use(Option<String>),
 }
 
@@ -78,6 +79,7 @@ impl SevenZip {
     fn resolve(&self) -> Option<String> {
         match self {
             SevenZip::Auto => seven_zip_path(),
+            #[cfg(test)]
             SevenZip::Use(p) => p.clone().filter(|s| !s.is_empty()),
         }
     }
@@ -557,6 +559,8 @@ pub struct ImportPlan {
     pub source: String,
     pub source_is_archive: bool,
     pub source_can_recycle: bool,
+    /// 取り込みには new_name を使う。PowerShell 版の計画と同じ項目なので、テストで比べるために持つ
+    #[cfg_attr(not(test), allow(dead_code))]
     pub version: String,
     pub new_name: String,
     pub new_path: String,

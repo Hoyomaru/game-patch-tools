@@ -129,9 +129,6 @@ impl AsInfo {
     pub fn len(&self) -> usize {
         self.items.len()
     }
-    pub fn is_empty(&self) -> bool {
-        self.items.is_empty()
-    }
     fn get_or_insert(&mut self, code: &str, make: impl FnOnce() -> AsItem) -> &mut AsItem {
         let i = match self.index.get(&ci_key(code)) {
             Some(&i) => i,

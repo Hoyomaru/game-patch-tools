@@ -314,9 +314,7 @@ impl Notes {
     pub fn remove(&mut self, key: &str) -> Option<Note> {
         self.items.remove(&ci_key(key)).map(|x| x.1)
     }
-    pub fn len(&self) -> usize {
-        self.items.len()
-    }
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }

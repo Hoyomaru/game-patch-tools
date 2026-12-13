@@ -83,7 +83,7 @@ jobs:
           Import-Module Pester -RequiredVersion 3.4.0
           Invoke-Pester -Script @($files | ForEach-Object { "tests/$_" }) -EnableExit
 
-  # Rust 版のサーバー（server\。今の owned-web.ps1 と入れ替える途中）。
+  # Rust 版のサーバー（server\。組み立てた物を「所持チェック.exe」の名前で置く）。
   # 書き方の確認（rustfmt・clippy）と Rust のテストのあと、組み立てた exe でサーバーのテストのうち -Tag 'rust' の付いたものを回す
   rust:
     runs-on: windows-latest
@@ -100,6 +100,14 @@ jobs:
         run: cargo test --release
       - name: 組み立て
         run: cargo build --release
+      # 開くたびにターミナルの窓が出ないよう、窓を持たない exe（PE のサブシステムが Windows GUI = 2）か確かめる。
+      # この段は Windows PowerShell 5.1 で動くので、中身は ASCII だけにする
+      - name: 窓を持たない exe か
+        shell: powershell
+        run: |
+          $b = [IO.File]::ReadAllBytes((Resolve-Path target/release/owned-web.exe).Path)
+          $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
+          if ($sub -ne 2) { Write-Host "::error::owned-web.exe is not a GUI subsystem exe (subsystem $sub)"; exit 1 }
       # この段は Windows PowerShell 5.1 で動くので、中身は ASCII だけにする
       - name: Rust 版でサーバーのテスト
         shell: powershell

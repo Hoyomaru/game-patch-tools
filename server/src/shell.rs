@@ -1,5 +1,5 @@
 // Windows の窓とショートカット：フォルダ・ファイルを選ぶ窓（owned-web-routes.ps1 の /api/pick-folder・/api/pick-file）と、
-// デスクトップのショートカット・知らせの窓（owned-launcher.ps1 の New-LauncherShortcut・Show-LauncherNotice）。
+// 初めて使うときに置くデスクトップのショートカットと、その知らせの窓（前の C# の起動役がしていたこと）。
 // 選ぶ窓はエクスプローラーと同じ形（IFileOpenDialog）。PowerShell 版の FolderBrowserDialog（古い木の形）には合わせない。
 // COM は、そのたびに作る STA のスレッドで使う（呼んだ側のスレッドの COM の状態に左右されないように）
 
@@ -15,13 +15,13 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{COLORREF, HWND};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-    CoUninitialize, IPersistFile, STGM_READ,
+    CoUninitialize, IPersistFile,
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     FOLDERID_Desktop, FOLDERID_Profile, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS,
     FileOpenDialog, IFileOpenDialog, IShellItem, IShellLinkW, KF_FLAG_DEFAULT, SHCreateItemFromParsingName, SHGetKnownFolderPath,
-    SIGDN_FILESYSPATH, SLGP_RAWPATH, ShellLink,
+    SIGDN_FILESYSPATH, ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, GetSystemMetrics, LWA_ALPHA, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW,
@@ -289,8 +289,11 @@ pub fn create_shortcut(lnk: &Path, target: &Path, work_dir: &Path, description: 
     )
 }
 
-/// ショートカットの行き先（そのままの形。環境変数を広げない）
+/// ショートカットの行き先（そのままの形。環境変数を広げない。テストで確かめる用）
+#[cfg(test)]
 pub fn shortcut_target(lnk: &Path) -> Result<String, String> {
+    use windows::Win32::System::Com::STGM_READ;
+    use windows::Win32::UI::Shell::SLGP_RAWPATH;
     let lnk = lnk.to_path_buf();
     on_sta(
         move || {
@@ -313,8 +316,8 @@ pub fn shortcut_target(lnk: &Path) -> Result<String, String> {
 }
 
 /// デスクトップに「所持チェック」のショートカットを置く（もうあれば置かない）。
-/// 返すのは知らせの文言（置かなかったときは None。置けなかったときは、exe から開くように知らせる）
-pub fn place_desktop_shortcut(exe: &Path, desktop: &Path) -> Option<String> {
+/// 返すのは知らせの文言（置かなかったときは None。置けなかったときは、理由を log に渡し、exe から開くように知らせる）
+pub fn place_desktop_shortcut(exe: &Path, desktop: &Path, log: impl FnOnce(&str)) -> Option<String> {
     let lnk = desktop.join(format!("{LAUNCHER_NAME}.lnk"));
     if lnk.exists() {
         return None;
@@ -325,12 +328,35 @@ pub fn place_desktop_shortcut(exe: &Path, desktop: &Path) -> Option<String> {
             "デスクトップに「{LAUNCHER_NAME}」を置きました。\n\n次からはそこ（またはこのフォルダの {LAUNCHER_NAME}.exe）から開くと、ターミナルの窓が出ません。"
         )),
         Err(e) => {
-            eprintln!("デスクトップにショートカットを作れませんでした（{e}）");
+            log(&format!("デスクトップにショートカットを作れませんでした（{e}）"));
             Some(format!(
                 "次からはこのフォルダの {LAUNCHER_NAME}.exe から開くと、ターミナルの窓が出ません。"
             ))
         }
     }
+}
+
+/// 初めて使ったことの印（置き場に置く。あれば、ショートカットを置かない・知らせない）
+pub const FIRST_RUN_MARK: &str = "owned-first-run.done";
+
+/// 初めて使うときだけ、デスクトップに「所持チェック」のショートカットを置き、知らせの文言を返す。
+/// exe の名前が「所持チェック.exe」のときだけ（テストや組み立てたままの owned-web.exe では置かない）。
+/// 一度通ったら印を書くので、あとでショートカットを消しても置き直さない。
+/// 前から使っている人は、PowerShell 版のときのショートカット（同じパスを指す）があるので、印を書くだけ
+pub fn first_run_notice(exe: &Path, data_dir: &Path, desktop: Option<&Path>, log: impl Fn(&str)) -> Option<String> {
+    if exe.file_stem().and_then(|s| s.to_str()) != Some(LAUNCHER_NAME) {
+        return None;
+    }
+    let mark = data_dir.join(FIRST_RUN_MARK);
+    if mark.exists() {
+        return None;
+    }
+    let notice = desktop.and_then(|d| place_desktop_shortcut(exe, d, &log));
+    let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    if let Err(e) = crate::fsx::write_text_safely(&mark, &stamp) {
+        log(&format!("{FIRST_RUN_MARK} を書けませんでした（{}）", crate::fsx::error_text(&e)));
+    }
+    notice
 }
 
 /// 知らせの窓（いちばん前に出す。ほかの窓の後ろに隠れると気づかれない）
@@ -375,15 +401,58 @@ mod tests {
         std::fs::create_dir_all(&desktop).unwrap();
         let exe = d.join(format!("{LAUNCHER_NAME}.exe"));
         std::fs::write(&exe, b"").unwrap();
-        let first = place_desktop_shortcut(&exe, &desktop).unwrap();
+        let no_log = |e: &str| panic!("{e}");
+        let first = place_desktop_shortcut(&exe, &desktop, no_log).unwrap();
         assert!(first.starts_with("デスクトップに「所持チェック」を置きました。"), "{first}");
         let lnk = desktop.join(format!("{LAUNCHER_NAME}.lnk"));
         assert_eq!(shortcut_target(&lnk).unwrap(), exe.to_string_lossy());
         // もうあれば置かない（知らせもしない）
-        assert_eq!(place_desktop_shortcut(&exe, &desktop), None);
-        // 置けないとき（置き場がない）は、exe から開くように知らせる
-        let none = place_desktop_shortcut(&exe, &d.join("ない"));
+        assert_eq!(place_desktop_shortcut(&exe, &desktop, no_log), None);
+        // 置けないとき（置き場がない）は、理由を記録に回し、exe から開くように知らせる
+        let logged = std::cell::RefCell::new(String::new());
+        let none = place_desktop_shortcut(&exe, &d.join("ない"), |e| logged.borrow_mut().push_str(e));
         assert!(none.unwrap().starts_with("次からはこのフォルダの 所持チェック.exe"));
+        assert!(
+            logged.borrow().starts_with("デスクトップにショートカットを作れませんでした"),
+            "{}",
+            logged.borrow()
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn first_run_only_once_and_only_as_launcher() {
+        let d = temp("first");
+        let (desktop, data) = (d.join("Desktop"), d.join("data"));
+        std::fs::create_dir_all(&desktop).unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        let no_log = |e: &str| panic!("{e}");
+        let lnk = desktop.join(format!("{LAUNCHER_NAME}.lnk"));
+        // 組み立てたままの名前（owned-web.exe）では何もしない（印も書かない）
+        let dev = d.join("owned-web.exe");
+        assert_eq!(first_run_notice(&dev, &data, Some(&desktop), no_log), None);
+        assert!(!data.join(FIRST_RUN_MARK).exists() && !lnk.exists());
+        // 所持チェック.exe の初回：置いて知らせ、印を書く
+        let exe = d.join(format!("{LAUNCHER_NAME}.exe"));
+        let first = first_run_notice(&exe, &data, Some(&desktop), no_log).unwrap();
+        assert!(first.starts_with("デスクトップに「所持チェック」を置きました。"), "{first}");
+        assert_eq!(shortcut_target(&lnk).unwrap(), exe.to_string_lossy());
+        assert!(data.join(FIRST_RUN_MARK).is_file());
+        // 2 回目：ショートカットを消していても置き直さない
+        std::fs::remove_file(&lnk).unwrap();
+        assert_eq!(first_run_notice(&exe, &data, Some(&desktop), no_log), None);
+        assert!(!lnk.exists());
+        // 前から使っている人（印はないが、ショートカットはある）：知らせず、印だけ書く
+        let data2 = d.join("data2");
+        std::fs::create_dir_all(&data2).unwrap();
+        create_shortcut(&lnk, &exe, &d, "前の").unwrap();
+        assert_eq!(first_run_notice(&exe, &data2, Some(&desktop), no_log), None);
+        assert!(data2.join(FIRST_RUN_MARK).is_file());
+        // デスクトップの場所が分からないときも、印は書く（知らせない）
+        let data3 = d.join("data3");
+        std::fs::create_dir_all(&data3).unwrap();
+        assert_eq!(first_run_notice(&exe, &data3, None, no_log), None);
+        assert!(data3.join(FIRST_RUN_MARK).is_file());
         let _ = std::fs::remove_dir_all(&d);
     }
 

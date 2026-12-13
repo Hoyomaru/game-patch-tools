@@ -79,8 +79,6 @@ pub struct Life {
 
 /// 道順に渡すもの
 pub struct Req {
-    pub method: String,
-    pub path: String,
     /// パスの {name}
     pub params: HashMap<String, String>,
     pub query: HashMap<String, String>,
@@ -435,8 +433,6 @@ pub fn dispatch(app: &App, r: Incoming) -> Outgoing {
             }
         }
         let req = Req {
-            method: r.method.clone(),
-            path: r.path.clone(),
             params,
             query: r.query,
             body,
