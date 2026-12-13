@@ -311,6 +311,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `edge-extension/ext-version.js` | 所持チェックが URL に付けた `&gpt-ext=<版>` を、ページが読む前に外し、拡張機能のほうが古ければ「↻ を押してください」と出す |
 | `edge-extension/apf-migrate.js` | Tampermonkey の AS Patch Finder 2.1.0 から保存を受け取って移す（件数を見せ、「移す」を押したときだけ） |
 | `edge-extension/icons/` | 拡張機能のアイコン（16・32・48・128） |
+| `docs/gpui-migration-design.md` | これからの作り替えの設計（Rust の Workspace 化・Linux で回す CI・画面を GPUI にするかの試し方と段の順） |
 
 ### 文字コード
 
