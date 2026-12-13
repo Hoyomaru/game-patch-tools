@@ -1,5 +1,5 @@
 // 起動の引数。前の版（owned-web.ps1）の param と同じ名前・同じ既定値（PowerShell と同じく、名前の大文字小文字は区別しない）。
-// サーバーのテストは、この引数で exe を起動する（tests/owned-web-server.helpers.ps1 の Start-ServerProcess）
+// exe を起動するテストは、この引数で exe を起動する（server/crates/bin/tests/common/mod.rs の Server::start）
 
 use std::path::PathBuf;
 

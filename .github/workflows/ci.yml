@@ -166,6 +166,6 @@ jobs:
       # 中身のテスト。Windows の答えに頼るもの（パスの区切り・ごみ箱・並び）は Linux では ignore になる
       - name: core と net のテスト
         run: cargo test -p owned-core -p net
-      # HTTP の振る舞い（Pester から移したもの。exe を起動せず dispatch を直接呼ぶ）
-      - name: app の HTTP のテスト
-        run: cargo test -p owned-app --test '*'
+      # HTTP の振る舞い（Pester から移したもの。exe を起動せず dispatch を直接呼ぶ）と、exe を起動するテスト
+      - name: app の HTTP のテストと、exe を起動するテスト
+        run: cargo test -p owned-app --test '*' -p owned-web --test '*'

@@ -81,6 +81,22 @@ pub fn read_json(path: &Path) -> Value {
 pub struct Res {
     pub status: u16,
     pub body: Value,
+    /// 答えの頭（名前は小文字）
+    pub headers: Vec<(String, String)>,
+}
+
+impl Res {
+    pub fn header(&self, name: &str) -> &str {
+        let name = name.to_ascii_lowercase();
+        self.headers.iter().find(|(k, _)| *k == name).map_or("", |(_, v)| v.as_str())
+    }
+}
+
+/// 要求の細かい形（Send-Http の -NoToken・-Token・-Origin・-HostHeader）。None は付けない
+pub struct Opt<'a> {
+    pub token: Option<&'a str>,
+    pub origin: Option<&'a str>,
+    pub host: Option<&'a str>,
 }
 
 pub struct Server {
@@ -132,7 +148,26 @@ impl Server {
     /// 合言葉と自分の Origin を付けた要求（Send-Http）
     pub fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Res {
         let origin = format!("http://127.0.0.1:{}", self.port);
-        let mut headers = vec![("Origin", origin), ("X-Owned-Token", self.token.clone())];
+        let o = Opt {
+            token: Some(&self.token),
+            origin: Some(&origin),
+            host: None,
+        };
+        self.send_with(method, path, body, o)
+    }
+
+    /// 合言葉・Origin・Host を変えた要求
+    pub fn send_with(&self, method: &str, path: &str, body: Option<&Value>, o: Opt) -> Res {
+        let mut headers = Vec::new();
+        if let Some(x) = o.origin {
+            headers.push(("Origin", x.to_string()));
+        }
+        if let Some(x) = o.token {
+            headers.push(("X-Owned-Token", x.to_string()));
+        }
+        if let Some(x) = o.host {
+            headers.push(("Host", x.to_string()));
+        }
         if body.is_some() {
             headers.push(("Content-Type", "application/json; charset=utf-8".into()));
         }
@@ -144,6 +179,20 @@ impl Server {
         let r = self.send(method, path, body);
         assert_eq!(r.status, 200, "{method} {path} → {} {}", r.status, r.body);
         r.body
+    }
+
+    /// 裏の処理を始めて、終わるまで待つ（Invoke-JobWait）
+    pub fn job_wait(&self, path: &str, body: &Value) -> Value {
+        let id = self.api("POST", path, Some(body))["id"].as_str().unwrap().to_string();
+        let until = Instant::now() + Duration::from_secs(60);
+        while Instant::now() < until {
+            let j = self.api("GET", &format!("/api/jobs/{id}"), None);
+            if j["state"] != "running" {
+                return j;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        panic!("job が 60 秒で終わりませんでした");
     }
 
     /// 「終了」を送って終わるのを待ち、終わらなければ止める（Stop-TestServer）
@@ -169,9 +218,13 @@ pub fn http(port: u16, method: &str, path: &str, body: Option<&str>, headers: &[
     st.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
     let body = body.unwrap_or("");
     let mut req = format!(
-        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nContent-Length: {}\r\n",
+        "{method} {path} HTTP/1.1\r\nConnection: close\r\nContent-Length: {}\r\n",
         body.len()
     );
+    // Host は渡されたものがあればそれ（localhost で開いたときなど）
+    if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("Host")) {
+        req.push_str(&format!("Host: 127.0.0.1:{port}\r\n"));
+    }
     for (k, v) in headers {
         req.push_str(&format!("{k}: {v}\r\n"));
     }
@@ -195,7 +248,13 @@ pub fn http(port: u16, method: &str, path: &str, body: Option<&str>, headers: &[
     } else {
         Value::String(String::from_utf8_lossy(content).into_owned())
     };
-    Res { status, body }
+    let headers = head
+        .lines()
+        .skip(1)
+        .filter_map(|l| l.split_once(':'))
+        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
+        .collect();
+    Res { status, body, headers }
 }
 
 /// 架空の Bookmarks（フォルダ「ブックマーク バー / 架空の棚」に DLsite の作品 4 つ。New-TestBookmarks）
@@ -217,6 +276,48 @@ pub fn new_test_bookmarks(path: &Path, synced: bool) {
         o["sync_metadata"] = json!("abc");
     }
     write(path, &serde_json::to_string_pretty(&o).unwrap());
+}
+
+/// 更新・ライブラリ用の設定（New-UpdatesData）
+pub fn new_updates_data(dir: &Path, game_dirs: &[&Path]) {
+    let dirs: Vec<String> = game_dirs.iter().map(|p| s(p)).collect();
+    write(
+        &dir.join("owned-gui-settings.json"),
+        &json!({ "Sources": [], "GameDirs": dirs, "Depth": 2, "Threshold": 0.6, "BookmarkFolder": "", "ExtensionReady": false })
+            .to_string(),
+    );
+}
+
+/// AS の結果の見出し（$script:Head）
+pub fn head() -> Value {
+    json!(
+        "作品コード\t種類\t見つけ方\t最新\tバージョン\tパッチ/翻訳\t新着/更新\tURL\tタイトル\t印\tリスト\t手元の版\t手元と比べて"
+            .split('\t')
+            .collect::<Vec<_>>()
+    )
+}
+
+/// AS の結果の 1 行（Row）
+pub fn row(code: &str, ver: &str, local: &str, cmp: &str) -> Value {
+    let line =
+        format!("{code}\tスレッド\tコード\t★\t{ver}\t\t\thttps://example.invalid/{code}\tタイトル {code}\t\t持っている\t{local}\t{cmp}");
+    json!(line.split('\t').collect::<Vec<_>>())
+}
+
+/// 見出しと行を TSV にする（AS の結果のファイルと同じ形）
+pub fn tsv(rows: &[Value]) -> String {
+    let line = |v: &Value| {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_str().unwrap())
+            .collect::<Vec<_>>()
+            .join("\t")
+    };
+    std::iter::once(line(&head()))
+        .chain(rows.iter().map(line))
+        .collect::<Vec<_>>()
+        .join("\r\n")
 }
 
 /// 照らし合わせ用の設定（New-CheckData）

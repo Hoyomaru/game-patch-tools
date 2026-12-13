@@ -2,10 +2,8 @@
   test.ps1  —  テストをまとめて回す（手元用）
 
   node --test のあと、サーバーの exe（Rust。server\）を組み立ててから、Pester のテストをファイルごとに別の Windows PowerShell で同時に回します。
-  サーバーのテストは server\target\release\owned-web.exe を起動します（tests/server-exe.helpers.ps1。cargo がないときは、組み立て済みの物を使う）。
+  サーバーのテストは Rust に移しました（server\ で cargo test）。exe は owned-start.ps1 が使う物を新しくするために組み立てます。
   1 本ずつだと約 3 分かかるところが、8 本同時で約 40 秒になります。
-  サーバーを起動するテストは、ファイルごとに別の port を使っているので、同時に回しても取り合いません
-  （新しいテストでサーバーを起動するときも、ほかのファイルと重ならない port にしてください）。
 
   使い方:
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1
@@ -45,7 +43,7 @@ if (-not $NoBuild -and $cargo) {
   $ErrorActionPreference = 'Stop'
   if ($built -ne 0) { Write-Host 'サーバーの exe を組み立てられません' -ForegroundColor Red; exit 1 }
 } elseif (-not (Test-Path -LiteralPath 'server\target\release\owned-web.exe')) {
-  Write-Host 'サーバーの exe（server\target\release\owned-web.exe）がありません。サーバーのテストは落ちます（Rust を入れると組み立てます）' -ForegroundColor Yellow
+  Write-Host 'サーバーの exe（server\target\release\owned-web.exe）がありません（Rust を入れると組み立てます）' -ForegroundColor Yellow
 }
 
 $pattern = if ($Filter) { "$Filter.Tests.ps1" } else { '*.Tests.ps1' }

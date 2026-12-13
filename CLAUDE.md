@@ -9,11 +9,11 @@
 
 ```
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1   # node のテスト、サーバーの exe の組み立て、Pester（8 本同時、約 40 秒）
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Filter owned-web-server   # 1 ファイルだけ
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Filter owned-start   # 1 ファイルだけ
 node --test "tests/*.test.js"   # JS だけ
 ```
 
-Rust 版のサーバー（`server/`）を変えたら、README の「テスト」にある Rust のコマンド（fmt・clippy・test）も通す。サーバーの HTTP のテストは、Rust に移したもの（`server/crates/app/tests/`。exe を起動せず dispatch を直接呼ぶ）は `cargo test` で、残りは `test.ps1` の Pester で回る（組み立てた `server\target\release\owned-web.exe` を使う）。
+Rust 版のサーバー（`server/`）を変えたら、README の「テスト」にある Rust のコマンド（fmt・clippy・test）も通す。サーバーのテストは全部 Rust で、`cargo test` で回る。HTTP の振る舞いは `server/crates/app/tests/`（exe を起動せず dispatch を直接呼ぶ）、exe そのものの動き（起動・二重起動・終了・`-Restore`）は `server/crates/bin/tests/`（cargo が組み立てた exe を起動する）。
 
 ## 進め方
 
@@ -29,7 +29,7 @@ Rust 版のサーバー（`server/`）を変えたら、README の「テスト�
 - PowerShell（`owned-start.ps1`・`test.ps1`・テスト）を動かすのは **Windows PowerShell 5.1**（pwsh ではない）。7 だけの書き方（`??`・`?.`・三項演算子・`ForEach-Object -Parallel` など）は使わない。
 - `*.ps1` は **UTF-8（BOM 付き）・CRLF**。BOM がないと 5.1 が CP932 として読んで日本語が化ける。CI が BOM と構文を確かめる。
 - テストは **Pester 3.4**（Windows に最初から入っている版）の書き方。Pester 5 の `BeforeAll`・`-ForEach`・`Should -Be` の形は使えない。
-- サーバーを起動するテストは、ファイルごとに別の port を使う。新しく足すときもほかと重ならない port にする。
+- exe を起動するテスト（`server/crates/bin/tests/`）は、テストごとに別の port を使う（同じプロセスの中で同時に動く）。新しく足すときもほかと重ならない port にする（今は 18810・18820〜18828）。
 - 「名前で待つ・終わらせる」プロセスの作り物は、Rust のテストの部品 `server/crates/bin/tests/common/mod.rs` の `FakeWait` を使う（PING.EXE を毎回ちがう名前で写す）。`ping` をそのまま名前で扱うと、同時に回るほかのテスト（遊んだ時間の作り物も ping）を止めてしまう。
 - 時間のかかるテストファイルを足したら、`ci.yml` の `$shards` に振り分ける（書かないと `rest` で回る）。
 - テストにドライブ文字（`E:` など）を決め打ちしない（CI で落ちる）。

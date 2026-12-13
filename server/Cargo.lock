@@ -771,6 +771,7 @@ dependencies = [
  "owned-app",
  "owned-core",
  "owned-http",
+ "regex",
  "serde_json",
 ]
 
