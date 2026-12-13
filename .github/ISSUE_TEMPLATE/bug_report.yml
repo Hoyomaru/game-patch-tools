@@ -1,0 +1,71 @@
+name: 不具合・困っていること
+description: うまく動かない、思ったのとちがう、使い方がわからない、など
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        知らせてくださってありがとうございます。不具合かどうかわからない「困っていること」でもかまいません。
+        わからない欄は空のままでよいので、そのまま出してください。
+
+        出す前に：作品名・フォルダの名前・ブックマークなど、人に見せたくないものは消すか「作品A」のように書きかえてください。
+  - type: input
+    id: version
+    attributes:
+      label: Ludifolio の版
+      description: Release の ZIP の名前か、Edge の `edge://extensions` の「Ludifolio」の版（例：3.1.0）
+      placeholder: 3.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: どこで起きたか
+      options:
+        - Ludifolio（Windows のアプリ）
+        - AS Patch Finder（拡張機能）
+        - ブックマーク係（拡張機能）
+        - 入れ方・更新
+        - わからない
+    validations:
+      required: false
+  - type: textarea
+    id: what
+    attributes:
+      label: 何をしたら、何が起きたか
+      description: 押したボタンや開いた画面の順に書いてください。どうなってほしかったかもあると助かります
+      placeholder: |
+        1. 「ライブラリ」で「集め直す」を押した
+        2. 「〇〇できません」と出た
+        → 作品が一覧に出てほしかった
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: owned-web-error.log（あれば）
+      description: Ludifolio のフォルダの `data\owned-web-error.log` の、そのときの所。作品名などは消してから貼ってください
+      render: text
+    validations:
+      required: false
+  - type: input
+    id: windows
+    attributes:
+      label: Windows の版
+      description: 「設定」→「システム」→「バージョン情報」の「エディション」と「バージョン」（例：Windows 11 Pro 24H2）
+    validations:
+      required: false
+  - type: input
+    id: edge
+    attributes:
+      label: Edge の版
+      description: Edge の `edge://settings/help` に出る版
+    validations:
+      required: false
+  - type: textarea
+    id: images
+    attributes:
+      label: 画面の画像
+      description: あれば、ここに貼り付けてください（作品名などが写っていたら隠してください）
+    validations:
+      required: false

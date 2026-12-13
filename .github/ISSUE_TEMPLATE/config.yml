@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使い方（docs）
+    url: https://github.com/Hoyomaru/ludifolio/blob/main/docs/README.md
+    about: 作業ごとの使い方のページです。出す前に、ここに答えがないか見てください
+  - name: 入れ方・更新・初めて開くときの警告
+    url: https://github.com/Hoyomaru/ludifolio/blob/main/docs/install.md
+    about: 入れ方、更新のしかた、SmartScreen の警告が出たとき

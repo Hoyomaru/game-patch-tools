@@ -50,7 +50,7 @@ Ludifolio は、あなたの PC のファイルとブックマークを書き換
 
 ## 不具合の知らせ方
 
-[Issues](https://github.com/Hoyomaru/ludifolio/issues) に書いてください。Ludifolio の版（拡張機能の版も）・Windows の版・何をしたら何が起きたかがあると助かります。`owned-web-error.log` があれば、作品名などを消してから貼ってください。
+[Issues の「不具合・困っていること」のフォーム](https://github.com/Hoyomaru/ludifolio/issues/new/choose)から知らせてください。不具合かどうかわからないことでもかまいません。わからない欄は空のままで出せます。`owned-web-error.log` があれば、作品名などを消してから貼ってください。
 
 ## 開発する人へ
 
