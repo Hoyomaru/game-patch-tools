@@ -64,7 +64,7 @@ pub struct Item {
     pub playing: bool,
 }
 
-fn text(v: &Value) -> String {
+pub fn text(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         Value::Null => String::new(),
@@ -72,7 +72,7 @@ fn text(v: &Value) -> String {
     }
 }
 
-fn date(v: &Value) -> Option<NaiveDateTime> {
+pub fn date(v: &Value) -> Option<NaiveDateTime> {
     v.as_str().and_then(|s| NaiveDateTime::parse_from_str(s, DATE_FORMAT).ok())
 }
 

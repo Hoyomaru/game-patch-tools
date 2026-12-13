@@ -286,9 +286,10 @@ export function mountUpdates(root, ctx) {
       radio('recycle', 'ごみ箱へ送る（セーブは退避してから、新しい版へ写す）'),
       radio('keep', '残す（新しい版へセーブを写すだけ）'));
 
-    // shown：今の選び方で下見が済んでいるか。選び方を変えたらすぐ消し、下見が済むまで「取り込む」を押せなくする
+    // shown：今の選び方で下見が済んでいるか。選び方を変えたらすぐ消し、下見が済むまで「取り込む」を押せなくする。
+    // 「元に戻せないことを確かめました」（imp.hard）は下見し直さないので、key に入れない（入れると、付けても押せないままになる）
     let seq = 0, shown = null, timer = null;
-    const key = () => JSON.stringify([imp.source, version.value, imp.old, imp.archive, imp.hard]);
+    const key = () => JSON.stringify([imp.source, version.value, imp.old, imp.archive]);
     const refreshOk = () => { ok.disabled = !(shown && shown.key === key() && (!shown.needHard || imp.hard)); };
     async function showPreview() {
       seq++; shown = null; refreshOk();

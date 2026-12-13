@@ -7,26 +7,23 @@
 // - ほかの画面へのリンク（更新・重なり）は、まだ移していない画面なら Web 版で開く
 
 use crate::api::Api;
+use crate::job::{self, Job, JobPage};
 use crate::library_model::{self as m, Data, Item};
 use crate::ui;
 use chrono::{Local, NaiveDateTime};
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::select::*;
-use gpui_kit::component::{Disableable, IndexPath, Sizable};
+use gpui_kit::component::{IndexPath, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::ops::Range;
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// 遊んでいる作品があるとき、遊んだ時間を読み直す間
 const PLAY_REFRESH: Duration = Duration::from_secs(30);
-/// 裏の処理の様子を見に行く間（web/lib/job.js と同じ）
-const JOB_POLL: Duration = Duration::from_millis(500);
 /// 表の 1 行の高さ
 const ROW_H: f32 = 96.;
 /// カードの幅（これより狭くはしない）と、1 段の高さ
@@ -42,14 +39,6 @@ pub struct Navigate(pub String);
 enum View {
     Table,
     Cards,
-}
-
-/// 動いている裏の処理（集める・表紙を取る）
-struct Job {
-    message: String,
-    done: i64,
-    total: i64,
-    cancel: Arc<AtomicBool>,
 }
 
 type Choice = Entity<SelectState<Vec<String>>>;
@@ -78,6 +67,7 @@ pub struct LibraryPage {
     sort_select: Choice,
     mark_select: Option<Choice>,
     edit_mark: Option<Choice>,
+    /// 動いている裏の処理（集める・表紙を取る）
     job: Option<Job>,
     /// 一覧の上に出す知らせ（文, うまくいったか）
     status: Option<(String, bool)>,
@@ -87,6 +77,15 @@ pub struct LibraryPage {
 }
 
 impl EventEmitter<Navigate> for LibraryPage {}
+
+impl JobPage for LibraryPage {
+    fn api(&self) -> &Api {
+        &self.api
+    }
+    fn job(&mut self) -> &mut Option<Job> {
+        &mut self.job
+    }
+}
 
 fn labels(list: &[(&str, &str)]) -> Vec<String> {
     list.iter().map(|(_, l)| l.to_string()).collect()
@@ -285,98 +284,12 @@ impl LibraryPage {
 
     // ---------- 裏の処理 ----------
 
-    /// 裏の処理を始め、終わるまで進み具合と「やめる」を出す。終わったら done を呼ぶ
-    fn run_job(
-        &mut self,
-        path: &'static str,
-        title: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        done: impl FnOnce(&mut Self, Result<Value, String>, &mut Window, &mut Context<Self>) + 'static,
-    ) {
-        if self.job.is_some() {
-            self.status = Some(("ほかの処理が動いています。終わるのを待ってください。".into(), false));
-            cx.notify();
-            return;
-        }
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.job = Some(Job {
-            message: title.to_string(),
-            done: 0,
-            total: 0,
-            cancel: cancel.clone(),
-        });
-        self.status = None;
-        cx.notify();
-        let api = self.api.clone();
-        cx.spawn_in(window, async move |this, cx| {
-            let r = Self::follow_job(api, path, cancel, &this, cx).await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.job = None;
-                done(this, r, window, cx);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    async fn follow_job(
-        api: Api,
-        path: &'static str,
-        cancel: Arc<AtomicBool>,
-        this: &WeakEntity<Self>,
-        cx: &mut AsyncWindowContext,
-    ) -> Result<Value, String> {
-        let a = api.clone();
-        let started = cx
-            .background_executor()
-            .spawn(async move { a.call("POST", path, Some(&json!({}))) })
-            .await?;
-        let id = started["id"]
-            .as_str()
-            .ok_or_else(|| "処理を始められませんでした。".to_string())?
-            .to_string();
-        let mut cancel_sent = false;
-        loop {
-            cx.background_executor().timer(JOB_POLL).await;
-            if cancel.load(Ordering::Relaxed) && !cancel_sent {
-                cancel_sent = true;
-                let (a, p) = (api.clone(), format!("/api/jobs/{id}/cancel"));
-                // 終わっていれば何もしない
-                let _ = cx.background_executor().spawn(async move { a.call("POST", &p, None) }).await;
-            }
-            let (a, p) = (api.clone(), format!("/api/jobs/{id}"));
-            let j = cx.background_executor().spawn(async move { a.get(&p) }).await?;
-            let _ = this.update(cx, |this, cx| {
-                if let Some(job) = &mut this.job {
-                    if let Some(msg) = j["message"].as_str().filter(|s| !s.is_empty() && !cancel_sent) {
-                        job.message = msg.to_string();
-                    }
-                    job.done = j["done"].as_i64().unwrap_or(0);
-                    job.total = j["total"].as_i64().unwrap_or(0);
-                }
-                cx.notify();
-            });
-            match j["state"].as_str() {
-                Some("done") => return Ok(j["result"].clone()),
-                Some("cancelled") => return Err("やめました。".into()),
-                Some("failed") => return Err(j["error"].as_str().unwrap_or("うまくいきませんでした。").to_string()),
-                _ => {}
-            }
-        }
-    }
-
-    fn cancel_job(&mut self, cx: &mut Context<Self>) {
-        if let Some(job) = &mut self.job {
-            job.cancel.store(true, Ordering::Relaxed);
-            job.message = "やめています…".into();
-            cx.notify();
-        }
-    }
-
     fn collect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.run_job(
+        self.status = None;
+        job::start(
+            self,
             "/api/library/collect",
+            json!({}),
             "作品を集めています…",
             window,
             cx,
@@ -391,8 +304,11 @@ impl LibraryPage {
     }
 
     fn get_covers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.run_job(
+        self.status = None;
+        job::start(
+            self,
             "/api/library/covers",
+            json!({}),
             "お店から表紙を取っています…",
             window,
             cx,
@@ -913,44 +829,6 @@ impl LibraryPage {
         )
     }
 
-    fn job_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let job = self.job.as_ref()?;
-        let pct = if job.total > 0 { job.done as f32 / job.total as f32 } else { 0. };
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .p_2()
-                .rounded_md()
-                .border_1()
-                .border_color(ui::accent())
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .child(div().flex_1().child(job.message.clone()))
-                        .when(job.total > 0, |d| d.child(format!("{} / {}", job.done, job.total)))
-                        .child(
-                            Button::new("job-cancel")
-                                .label("やめる")
-                                .small()
-                                .disabled(job.cancel.load(Ordering::Relaxed))
-                                .on_click(cx.listener(|this, _, _, cx| this.cancel_job(cx))),
-                        ),
-                )
-                .child(
-                    div()
-                        .h(px(6.))
-                        .w_full()
-                        .rounded_full()
-                        .bg(ui::line())
-                        .child(div().h_full().rounded_full().bg(ui::accent()).w(relative(pct))),
-                ),
-        )
-    }
-
     fn head(&self, d: &Data, cx: &mut Context<Self>) -> Div {
         let meta = d
             .scanned_at
@@ -1112,7 +990,7 @@ impl Render for LibraryPage {
         };
         let root = root
             .child(self.head(d, cx))
-            .children(self.job_bar(cx))
+            .children(self.job.as_ref().map(|j| job::bar(j, cx)))
             .when_some(self.status.clone(), |r, (t, ok)| r.child(ui::status_line(t, ok)));
         if d.scanned_at.is_none() {
             return root

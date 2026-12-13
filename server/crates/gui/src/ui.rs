@@ -112,6 +112,28 @@ pub fn status_line(text: String, ok: bool) -> Div {
         .child(text)
 }
 
+/// 画面の上の帯（web の banner。info は青、warn は黄）
+pub fn notice(body: impl Into<SharedString>, warn_kind: bool) -> Div {
+    div()
+        .px_3()
+        .py_2()
+        .rounded_md()
+        .border_1()
+        .border_color(if warn_kind { rgb(0xf0d9b0) } else { rgb(0xc7d8fb) })
+        .bg(if warn_kind { warn_soft() } else { accent_soft() })
+        .text_color(if warn_kind { warn() } else { text() })
+        .child(body.into())
+}
+
+/// 欄の小さな見出し（web の .label）
+pub fn label(text: impl Into<SharedString>) -> Div {
+    div()
+        .text_size(px(12.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(muted())
+        .child(text.into())
+}
+
 /// 丸い札（web の .tag）。bg が None なら背景なし、edge が Some なら枠を付ける
 pub fn tag(text: impl Into<SharedString>, bg: Option<Rgba>, fg: Rgba, edge: Option<Rgba>, bold: bool) -> Div {
     div()
