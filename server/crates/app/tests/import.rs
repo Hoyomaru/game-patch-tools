@@ -89,7 +89,7 @@ fn err(r: &Res) -> &str {
 }
 
 #[test]
-#[cfg_attr(not(windows), ignore = "作品の名前をパスの区切り \\ で切り出す（Windows の答え）")]
+#[cfg_attr(not(windows), ignore = "ごみ箱へ送るのは Windows だけ（ほかの OS では消してよいかを聞き返す）")]
 fn import_archive_and_recycle_old() {
     let c = start_import("import-a", false, |_| {});
     let srv = &c.srv;
@@ -152,7 +152,7 @@ fn import_archive_and_recycle_old() {
 }
 
 #[test]
-#[cfg_attr(not(windows), ignore = "作品の名前をパスの区切り \\ で切り出す（Windows の答え）")]
+#[cfg_attr(not(windows), ignore = "ごみ箱へ送るのは Windows だけ（ほかの OS では消してよいかを聞き返す）")]
 fn import_moves_library_row() {
     let c = start_import("import-d", true, |_| {});
     let srv = &c.srv;
@@ -176,7 +176,7 @@ fn import_moves_library_row() {
 }
 
 #[test]
-#[cfg_attr(not(windows), ignore = "作品の名前をパスの区切り \\ で切り出す（Windows の答え）")]
+#[cfg_attr(not(windows), ignore = "ごみ箱へ送るのは Windows だけ（ほかの OS では消してよいかを聞き返す）")]
 fn import_folder_and_keep_old() {
     let c = start_import("import-b", false, |_| {});
     let srv = &c.srv;

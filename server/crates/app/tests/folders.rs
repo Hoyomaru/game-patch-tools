@@ -38,7 +38,6 @@ fn games_with_exe(games: &Path, names: &[&str]) {
 }
 
 #[test]
-#[cfg_attr(not(windows), ignore = "作品の名前をパスの区切り \\ で切り出す（Windows の答え）")]
 fn rename_api() {
     let t = temp_dir("ren");
     let data = t.join("ren");
@@ -138,7 +137,6 @@ fn rename_api() {
 }
 
 #[test]
-#[cfg_attr(not(windows), ignore = "検索する名前をパスの区切り \\ で切り出す（Windows の答え）")]
 fn rename_search_gives_up_after_three_failures() {
     let t = temp_dir("ren2");
     let data = t.join("ren2");
@@ -220,7 +218,7 @@ fn dedupe_api() {
 }
 
 #[test]
-#[cfg_attr(not(windows), ignore = "作品の名前をパスの区切り \\ で切り出す（Windows の答え）")]
+#[cfg_attr(not(windows), ignore = "ごみ箱へ送るのは Windows だけ（ほかの OS では消してよいかを聞き返す）")]
 fn dedupe_keeps_saves() {
     let t = temp_dir("dd-save");
     let data = t.join("dd-save");
@@ -394,7 +392,6 @@ fn review_stage3_findings() {
 }
 
 #[test]
-#[cfg_attr(not(windows), ignore = "作品の名前をパスの区切り \\ で切り出す（Windows の答え）")]
 fn rename_failed_midway_keeps_rows() {
     let t = temp_dir("ren-fail");
     let data = t.join("ren-fail");

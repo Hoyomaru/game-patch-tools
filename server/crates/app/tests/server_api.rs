@@ -87,7 +87,6 @@ fn settings_api() {
 }
 
 #[test]
-#[cfg_attr(not(windows), ignore = "作品の名前をパスの区切り \\ で切り出す（Windows の答え）")]
 fn updates_rename_fixes_library_catalog() {
     // Describe: 更新の API：ライブラリの目録も直す
     let t = temp_dir("updates-lib");

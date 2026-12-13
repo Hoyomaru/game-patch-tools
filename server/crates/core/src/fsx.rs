@@ -1,6 +1,7 @@
 // ファイルの読み書き：安全な書き込み（owned-core.ps1 の Write-TextFileSafely）、読めなかったファイルの写し
 // （Save-BrokenCopy・Get-BrokenCopies）、失敗の記録（owned-web-core.ps1 の Write-OwnedLog）
 
+use crate::pathsep::SEP;
 use chrono::{Local, NaiveDateTime};
 use regex::Regex;
 use std::fs;
@@ -66,10 +67,10 @@ pub fn full_path(p: &str) -> Option<String> {
 /// owned-web-core.ps1 の Test-PathUnderDirs
 pub fn path_under_dirs(path: &str, dirs: &[String]) -> bool {
     let Some(full) = full_path(path) else { return false };
-    let full = crate::values::fold_ordinal(full.trim_end_matches('\\'));
+    let full = crate::values::fold_ordinal(full.trim_end_matches(SEP));
     dirs.iter()
         .filter(|d| !d.is_empty())
-        .any(|d| full_path(d).is_some_and(|b| full.starts_with(&crate::values::fold_ordinal(&format!("{}\\", b.trim_end_matches('\\'))))))
+        .any(|d| full_path(d).is_some_and(|b| full.starts_with(&crate::values::fold_ordinal(&format!("{}{SEP}", b.trim_end_matches(SEP))))))
 }
 
 /// 日時の印（Save-BrokenCopy と同じ形 yyyyMMdd-HHmmss-fff）

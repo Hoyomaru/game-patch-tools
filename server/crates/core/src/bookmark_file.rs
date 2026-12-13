@@ -157,7 +157,7 @@ pub fn remove_by_code(path: &Path, codes: &HashSet<String>, backup_dir: &Path, f
 
 /// Bookmarks ファイルのブラウザ（Edge / Chrome / Other）。パスから見る
 pub fn browser_tag(path: &Path) -> &'static str {
-    let k = ci_key(&path.to_string_lossy());
+    let k = ci_key(&win_form(&path.to_string_lossy()));
     if k.contains(r"\microsoft\edge\") {
         "Edge"
     } else if k.contains(r"\google\chrome\") {
@@ -207,7 +207,16 @@ pub fn is_synced(path: &Path) -> bool {
 
 /// Edge の Bookmarks なら、そのプロフィールのフォルダ名（Default・Profile 2 など）。ほかは空
 pub fn edge_profile_dir(path: &str) -> String {
-    ci_capture1(&EDGE_PROFILE_RE, path).unwrap_or_default()
+    ci_capture1(&EDGE_PROFILE_RE, &win_form(path)).unwrap_or_default()
+}
+
+/// 見分けの式は \ で書いてあるので、ほかの OS のパス（/ 区切り）は \ にそろえてから見る。Windows ではそのまま
+fn win_form(path: &str) -> std::borrow::Cow<'_, str> {
+    if crate::pathsep::SEP == '\\' {
+        path.into()
+    } else {
+        path.replace(crate::pathsep::SEP, "\\").into()
+    }
 }
 
 /// フォルダの道順の最初（ルートの名前）が、ルートの何番目か（0=お気に入りバー、1=その他、2=モバイル）。

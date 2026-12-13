@@ -904,7 +904,16 @@ mod tests {
     use crate::testutil::temp_dir;
 
     fn row(code: &str, path: &str, state: &str) -> RenameRow {
-        RenameRow::new(code, path, path.rsplit('\\').next().unwrap(), false, "", state, "inside", true)
+        RenameRow::new(
+            code,
+            path,
+            path.rsplit(owned_core::pathsep::SEP).next().unwrap(),
+            false,
+            "",
+            state,
+            "inside",
+            true,
+        )
     }
 
     #[test]

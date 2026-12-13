@@ -10,7 +10,6 @@ use common::*;
 use serde_json::json;
 
 #[test]
-#[cfg_attr(not(windows), ignore = "画面のファイルの場所をパスの区切り \\ で組み立てる（Windows の答え）")]
 fn server_basics() {
     // Describe: サーバー
     let data = temp_dir("srv").join("data");
@@ -93,10 +92,6 @@ fn server_basics() {
 }
 
 #[test]
-#[cfg_attr(
-    not(windows),
-    ignore = "二重起動を防ぐ名前付き Mutex は Windows だけ（ほかの OS の代わりは同じプロセスの中だけで効く）"
-)]
 fn twin_start_only_one_runs() {
     // Describe: サーバー：同時に 2 つ起動しても 1 つだけ動く
     // It: 同じ置き場で同時に起動すると、1 つは待ち受けずに終わり、lock は残ったほうを指す
@@ -145,7 +140,6 @@ fn idle_ends_server() {
 }
 
 #[test]
-#[cfg_attr(not(windows), ignore = "記録の置き場の中かをパスの区切り \\ で確かめる（Windows の答え）")]
 fn updates_api_across_restart() {
     // Describe: 更新の API（終了するときに書く・起動し直したあとも見るので、exe を動かす）
     let t = temp_dir("updates");
@@ -308,7 +302,6 @@ fn updates_api_across_restart() {
 }
 
 #[test]
-#[cfg_attr(not(windows), ignore = "記録の置き場の中かをパスの区切り \\ で確かめる（Windows の答え）")]
 fn review_findings_over_http() {
     // Describe: レビューで見つかったこと（本物の HTTP の頭と、合図の期限を見るので、exe を動かす）
     let t = temp_dir("review");

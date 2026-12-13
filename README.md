@@ -316,7 +316,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `server/crates/http/` | サーバーの HTTP の受け口（axum）。要求を app の `dispatch` に渡し、答えに安全のための見出しを付ける。待ち受けている間は app の `watch.rs` で終わり方を見張る |
 | `server/crates/core/tests/repo_files.rs` | リポジトリの形のテスト（前は Pester の `tests/owned-repo.Tests.ps1`）。画面のファイルが .gitignore に当たらない・`所持チェック.bat` は ASCII だけ・もうないファイルを案内していない、など。Linux でも回る |
 | `server/crates/bin/tests/` | exe そのものを起動して確かめるテスト（前は Pester の `tests/owned-restore.Tests.ps1` など）。起動・二重起動・終了・合図が途絶えたら終わる・port がふさがっている・起動し直し・本物の HTTP の頭（`server.rs`）と、`-Restore` の別プロセス（待つ・時間切れ・やめる・番号の使い回し）とサーバーからそれを使う「バックアップから戻す：Edge」（`restore.rs`）。合言葉つきの HTTP は std の TcpStream で送る。Windows だけで回す |
-| `server/crates/app/tests/` | サーバーの HTTP の振る舞いのテスト（前は Pester の `tests/owned-web-server*.Tests.ps1`）。exe を起動せず、App を作って `dispatch` に合言葉つきの要求を直接渡す。共通の部品は `common/mod.rs`。Linux では、Windows の答えに頼るもの（パスの区切り `\` など）は ignore |
+| `server/crates/app/tests/` | サーバーの HTTP の振る舞いのテスト（前は Pester の `tests/owned-web-server*.Tests.ps1`）。exe を起動せず、App を作って `dispatch` に合言葉つきの要求を直接渡す。共通の部品は `common/mod.rs`。Linux では、Windows の答えに頼るもの（ごみ箱・遊んでいる作り物の見張りなど）は ignore |
 | `server/crates/core/` | サーバーの中身（作品名の整え・似かたの計算・気になるリストやブックマークの読み書き・手元の候補集め・ライブラリの目録・表紙・遊んだ時間・フォルダ名をそろえる・重なった作品・設定の読み込み・裏の処理の仕組みなど）。画面・HTTP・App の状態は持たない。Linux でもテストする（Windows の答えに頼るテストは Linux では ignore）。settings・library・updates は、App を使う所（道順）だけが `crates/app` の同じ名前のファイルにある |
 | `server/crates/net/` | ネットから取る部品（表紙・作品名。ureq）。Windows は TLS も証明書もプロキシも Windows のもの、ほかの OS は rustls |
 | `server/crates/platform/` | サーバーの OS の部品。`sys`（名前付き Mutex・プロセス・短い名前・文字コード・国の設定の並び・ごみ箱・ファイルを開く）と `ui`（選ぶ窓・ショートカット・知らせの窓）。Windows では Windows の API（`src/windows/`）、ほかの OS ではテストのための代わり（`src/portable/`）を使い、関数の名前と形は同じ。サーバーの `winsys.rs` は、ここを今までの名前で呼ぶためのもの |

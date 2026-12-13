@@ -7,7 +7,6 @@ use common::*;
 use serde_json::json;
 
 #[test]
-#[cfg_attr(not(windows), ignore = "作品の名前をパスの区切り \\ で切り出す（Windows の答え）")]
 fn library_api() {
     let t = temp_dir("lib");
     let data = t.join("lib");
@@ -154,7 +153,7 @@ fn library_api() {
 }
 
 #[test]
-#[cfg_attr(not(windows), ignore = "作品の名前をパスの区切り \\ で切り出す（Windows の答え）")]
+#[cfg_attr(not(windows), ignore = "ごみ箱へ送るのは Windows だけ（ほかの OS では消してよいかを聞き返す）")]
 fn library_catalog_follows_rename_and_delete() {
     let t = temp_dir("lib-sync");
     let data = t.join("lib-sync");

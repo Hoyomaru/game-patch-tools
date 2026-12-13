@@ -15,6 +15,7 @@ use crate::title::{ci_eq, ci_key};
 use crate::updates::{self, body_text};
 use crate::values::{get_ci, truthy};
 use chrono::{DateTime, Local};
+use owned_core::pathsep::SEP;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -39,7 +40,7 @@ fn try_update_after_changes(app: &App, moves: &[(String, String)], removed: &[(S
     let mut scan: Vec<&mut Item> = cat
         .items
         .iter_mut()
-        .filter(|i| rescan.iter().any(|r| !r.is_empty() && ci_eq(r.trim_end_matches('\\'), &i.path)))
+        .filter(|i| rescan.iter().any(|r| !r.is_empty() && ci_eq(r.trim_end_matches(SEP), &i.path)))
         .collect();
     let scanned = !scan.is_empty();
     if scanned {
@@ -192,12 +193,12 @@ fn post_launch(app: &App, req: &Req) -> ApiResult {
             "フォルダの作品だけ起動できます（アーカイブは展開してから）。".into(),
         ));
     }
-    let p = path.trim_end_matches('\\');
+    let p = path.trim_end_matches(SEP);
     let cat = read_catalog(&app.paths.library);
     let code = cat
         .items
         .iter()
-        .find(|i| ci_eq(i.path.trim_end_matches('\\'), p))
+        .find(|i| ci_eq(i.path.trim_end_matches(SEP), p))
         .map(|i| i.code.clone())
         .unwrap_or_default();
     let key = library_key(&code, &path);

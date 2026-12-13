@@ -1,5 +1,6 @@
 // 画面なしの判定（owned-web-core.ps1 と同じ）：合言葉、要求の確かめ、画面のファイル・表紙の場所、種類、304 の判定
 
+use owned_core::pathsep::{SEP, SEP_STR};
 use regex::Regex;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -81,10 +82,10 @@ pub fn resolve_web_file(web_root: &Path, url_path: &str) -> Option<PathBuf> {
     if rel.is_empty() || rel == "/" {
         rel = "/index.html".into();
     }
-    let rel = rel.replace('/', "\\");
-    let rel = rel.trim_start_matches('\\');
+    let rel = rel.replace(['/', '\\'], SEP_STR);
+    let rel = rel.trim_start_matches(SEP);
     let root = std::path::absolute(web_root).ok()?;
-    let root_text = format!("{}\\", root.to_string_lossy().trim_end_matches('\\'));
+    let root_text = format!("{}{SEP}", root.to_string_lossy().trim_end_matches(SEP));
     let full = std::path::absolute(Path::new(&root_text).join(rel)).ok()?;
     let full_text = full.to_string_lossy();
     if !full_text.to_lowercase().starts_with(&root_text.to_lowercase()) {

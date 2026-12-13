@@ -97,7 +97,6 @@ fn delete_plain_synced() {
 }
 
 #[test]
-#[cfg_attr(not(windows), ignore = "Edge のブックマークかをパスの区切り \\ で見分ける（Windows の答え）")]
 fn delete_edge_with_extension() {
     // Describe: ブックマークを消す API / Context: Edge（拡張機能で書き換える）
     let t = temp_dir("del3");
@@ -153,7 +152,6 @@ fn delete_exported_file_only() {
 }
 
 #[test]
-#[cfg_attr(not(windows), ignore = "Edge のブックマークかをパスの区切り \\ で見分ける（Windows の答え）")]
 fn review_stage2_needs_extension_first() {
     // Describe: レビュー（段階 2）で見つかったこと
     let t = temp_dir("rev2");
@@ -181,7 +179,6 @@ fn review_stage2_needs_extension_first() {
 }
 
 #[test]
-#[cfg_attr(not(windows), ignore = "置き場の中かをパスの区切り \\ で確かめる（Windows の答え）")]
 fn bookmark_write_apis() {
     // Describe: ブックマークを書き換える 3 つの API
     let t = temp_dir("bmw");
@@ -257,7 +254,6 @@ fn bookmark_write_apis() {
 }
 
 #[test]
-#[cfg_attr(not(windows), ignore = "置き場の中かをパスの区切り \\ で確かめる（Windows の答え）")]
 fn restore_refused_when_synced() {
     // Describe: バックアップから戻す：同期がオン
     let t = temp_dir("bmw2");
