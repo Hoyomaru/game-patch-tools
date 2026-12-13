@@ -10,11 +10,10 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
-use std::time::{Instant, SystemTime};
+use std::time::Instant;
 
-/// データの置き場と画面のファイルの場所（owned-web.ps1 の $WebRoot・$LockPath など）
+/// データの置き場と拡張機能の場所（owned-web.ps1 の $LockPath など）
 pub struct Paths {
-    pub web_root: PathBuf,
     pub data_dir: PathBuf,
     pub lock: PathBuf,
     /// 表紙の画像（DLsite などのお店から取ったもの）と index.json
@@ -42,7 +41,6 @@ pub struct Paths {
 impl Paths {
     pub fn new(app_root: PathBuf, data_dir: PathBuf) -> Paths {
         Paths {
-            web_root: app_root.join("web"),
             extension: app_root.join("edge-extension"),
             lock: data_dir.join("owned-web.lock"),
             covers: data_dir.join("covers"),
@@ -364,17 +362,14 @@ pub struct Incoming {
     pub host: String,
     pub origin: String,
     pub token: String,
-    pub if_modified_since: String,
     pub body: Vec<u8>,
 }
 
-/// 返すもの
+/// 返すもの（いつも JSON）
 pub struct Outgoing {
     pub status: u16,
     pub content_type: &'static str,
     pub body: Vec<u8>,
-    pub no_cache: bool,
-    pub headers: Vec<(&'static str, String)>,
 }
 
 impl Outgoing {
@@ -383,21 +378,10 @@ impl Outgoing {
             status,
             content_type: "application/json; charset=utf-8",
             body: serde_json::to_vec(body).unwrap_or_else(|_| b"null".to_vec()),
-            no_cache: true,
-            headers: Vec::new(),
         }
     }
     pub fn error(status: u16, message: &str) -> Outgoing {
         Outgoing::json(status, &json!({ "error": message }))
-    }
-    fn text(status: u16, text: &str, no_cache: bool) -> Outgoing {
-        Outgoing {
-            status,
-            content_type: "text/plain; charset=utf-8",
-            body: text.as_bytes().to_vec(),
-            no_cache,
-            headers: Vec::new(),
-        }
     }
 }
 
@@ -414,15 +398,7 @@ pub fn parse_query(q: &str) -> HashMap<String, String> {
 }
 
 pub fn dispatch(app: &App, r: Incoming) -> Outgoing {
-    if let Err(no) = web::check_request(&r.host, &r.origin, &r.token, &r.path, &r.method, app.port, &app.token) {
-        // 画面を localhost などで開いたときは、JSON ではなく、開き直す場所を文で出す
-        if !r.path.starts_with("/api/") && no.status == 403 {
-            let msg = format!(
-                "この画面は http://127.0.0.1:{}/ で開いてください（{}）。デスクトップの「所持チェック」から開くと、正しい場所で開きます。",
-                app.port, no.reason
-            );
-            return Outgoing::text(403, &msg, true);
-        }
+    if let Err(no) = web::check_request(&r.host, &r.origin, &r.token, &r.path, app.port, &app.token) {
         return Outgoing::error(no.status, no.reason);
     }
     let _serial = guard(&app.serial);
@@ -431,9 +407,6 @@ pub fn dispatch(app: &App, r: Incoming) -> Outgoing {
     // 終わる途中（動いている処理を待っている間）は、様子を聞く・やめる・合図のほかは受けない
     if !app.running() && r.method != "GET" && !is_quit_or_cancel(&r.path) {
         return Outgoing::error(409, "所持チェックを終了しています。起動し直してください。");
-    }
-    if !r.path.starts_with("/api/") {
-        return static_file(app, &r);
     }
     for route in &app.routes {
         let Some(params) = route.matches(&r.method, &r.path) else {
@@ -474,59 +447,6 @@ fn is_quit_or_cancel(path: &str) -> bool {
     path.strip_prefix("/api/jobs/")
         .and_then(|rest| rest.strip_suffix("/cancel"))
         .is_some_and(|id| !id.is_empty() && !id.contains('/'))
-}
-
-fn static_file(app: &App, r: &Incoming) -> Outgoing {
-    // 表紙の画像（covers\RJ番号.jpg など）。名前の形が合うものだけ
-    if let Some(cover) = web::resolve_cover_file(&app.paths.covers, &r.path) {
-        let modified = std::fs::metadata(&cover)
-            .and_then(|m| m.modified())
-            .unwrap_or(SystemTime::UNIX_EPOCH);
-        // ブラウザに覚えさせ、変わっていなければ 304 で返す（取り直したら日時が変わる）
-        // ?v=（取った日時）付きの URL は、取り直すと変わるので、ブラウザがずっと覚えてよい
-        let cache = if r.query.get("v").is_some_and(|v| !v.is_empty()) {
-            "private, max-age=31536000, immutable"
-        } else {
-            "no-cache"
-        };
-        let headers = vec![
-            ("Last-Modified", httpdate::fmt_http_date(modified)),
-            ("Cache-Control", cache.to_string()),
-        ];
-        let ctype = web::content_type(&cover);
-        if web::not_modified(&r.if_modified_since, modified) {
-            return Outgoing {
-                status: 304,
-                content_type: ctype,
-                body: Vec::new(),
-                no_cache: false,
-                headers,
-            };
-        }
-        return match std::fs::read(&cover) {
-            Ok(bytes) => Outgoing {
-                status: 200,
-                content_type: ctype,
-                body: bytes,
-                no_cache: false,
-                headers,
-            },
-            Err(_) => Outgoing::text(404, "見つかりません", false),
-        };
-    }
-    let Some(file) = web::resolve_web_file(&app.paths.web_root, &r.path) else {
-        return Outgoing::text(404, "見つかりません", false);
-    };
-    match std::fs::read(&file) {
-        Ok(bytes) => Outgoing {
-            status: 200,
-            content_type: web::content_type(&file),
-            body: bytes,
-            no_cache: true,
-            headers: Vec::new(),
-        },
-        Err(_) => Outgoing::text(404, "見つかりません", false),
-    }
 }
 
 // ---------- 土台の道順 ----------
@@ -608,8 +528,6 @@ mod tests {
 
     fn app() -> App {
         let root = std::env::temp_dir().join(format!("owned-web-test-server-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(root.join("web"));
-        let _ = std::fs::write(root.join("web").join("index.html"), "<html>");
         App::new(
             Args::default(),
             Paths::new(root.clone(), root.join("data")),
@@ -629,7 +547,6 @@ mod tests {
                 host: "127.0.0.1:18731".into(),
                 origin: String::new(),
                 token: app.token.clone(),
-                if_modified_since: String::new(),
                 body: body.as_bytes().to_vec(),
             },
         )
@@ -679,8 +596,9 @@ mod tests {
         assert_eq!(body(&req(&a, "POST", "/api/show", "")), json!({ "ok": true }));
         req(&a, "POST", "/api/show", "");
         assert_eq!(a.life().show_requests, 2);
-        let o = req(&a, "GET", "/", "");
-        assert_eq!((o.status, o.content_type), (200, "text/html; charset=utf-8"));
+        // 画面のファイルはもう返さない（画面は GPUI）
+        assert_eq!(req(&a, "GET", "/", "").status, 404);
+        assert_eq!(req(&a, "GET", "/index.html", "").status, 404);
     }
 
     #[test]

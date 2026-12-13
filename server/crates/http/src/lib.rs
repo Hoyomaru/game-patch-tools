@@ -84,7 +84,6 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
                 host: header_text(&parts.headers, "host"),
                 origin: header_text(&parts.headers, "origin"),
                 token: header_text(&parts.headers, "x-owned-token"),
-                if_modified_since: header_text(&parts.headers, "if-modified-since"),
                 body: bytes.to_vec(),
             };
             let a = app.clone();
@@ -115,13 +114,6 @@ fn to_response(o: Outgoing) -> Response {
     for (k, v) in headers::SECURITY_HEADERS {
         h.insert(k, HeaderValue::from_static(v));
     }
-    if o.no_cache {
-        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    }
-    for (k, v) in o.headers {
-        if let Ok(v) = HeaderValue::from_str(&v) {
-            h.insert(k, v);
-        }
-    }
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     res
 }

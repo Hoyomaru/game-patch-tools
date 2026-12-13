@@ -31,7 +31,6 @@ impl Api {
             host: format!("127.0.0.1:{}", self.app.port),
             origin: String::new(),
             token: self.app.token.clone(),
-            if_modified_since: String::new(),
             body: body.map(|b| serde_json::to_vec(b).unwrap_or_default()).unwrap_or_default(),
         };
         let out = server::dispatch(&self.app, incoming);

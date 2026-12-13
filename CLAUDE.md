@@ -1,6 +1,6 @@
 # CLAUDE.md — game-patch-tools
 
-所持チェック（ローカル Web 画面。サーバーは Rust の `所持チェック.exe`（`server/`）。PowerShell 5.1 は git で入れた人の起動 `owned-start.ps1` とテストだけ）と、Edge の拡張機能「Game Patch Tools」（`edge-extension/`。AS Patch Finder とブックマーク係。AS Patch Finder は前は Tampermonkey のユーザースクリプト）。
+所持チェック（Rust の `所持チェック.exe`（`server/`）。画面は GPUI の窓で、HTTP は拡張機能などのための 3 本だけ受ける。PowerShell 5.1 は git で入れた人の起動 `owned-start.ps1` とテストだけ）と、Edge の拡張機能「Game Patch Tools」（`edge-extension/`。AS Patch Finder とブックマーク係。AS Patch Finder は前は Tampermonkey のユーザースクリプト）。
 使い方は README.md、ファイルの役割・文字コード・テストは README の「開発メモ」にある。触る前にそこを読む。
 
 ## 確かめるコマンド
@@ -25,7 +25,7 @@ Rust 版のサーバー（`server/`）を変えたら、README の「テスト�
 
 ## 気をつけること
 
-- サーバーは Rust 版（`server/`。組み立てた物を `所持チェック.exe` の名前で置く）だけ。前の PowerShell 版は消した（git の履歴にある）。Rust のコメントに出てくる `owned-*.ps1` の名前は、元にした前の版のもの。
+- サーバーは Rust 版（`server/`。組み立てた物を `所持チェック.exe` の名前で置く）だけ。前の PowerShell 版は消した（git の履歴にある）。Rust のコメントに出てくる `owned-*.ps1` の名前は、元にした前の版のもの。`web/…`（ブラウザの画面。段 8 で消した）の名前も同じく、git の履歴にある前の版のもの。
 - PowerShell（`owned-start.ps1`・`test.ps1`・テスト）を動かすのは **Windows PowerShell 5.1**（pwsh ではない）。7 だけの書き方（`??`・`?.`・三項演算子・`ForEach-Object -Parallel` など）は使わない。
 - `*.ps1` は **UTF-8（BOM 付き）・CRLF**。BOM がないと 5.1 が CP932 として読んで日本語が化ける。CI が BOM と構文を確かめる。
 - テストは **Pester 3.4**（Windows に最初から入っている版）の書き方。Pester 5 の `BeforeAll`・`-ForEach`・`Should -Be` の形は使えない。

@@ -50,11 +50,16 @@ fn ignored(paths: &[String]) -> Vec<String> {
 // ---------- Describe: リポジトリに入れるファイル ----------
 
 #[test]
-fn web_files_are_not_ignored() {
-    // It: 画面（web）のファイルは、どれも .gitignore に当たらない
-    // Windows の git は大文字・小文字を区別しないので、「Bookmarks*」が bookmarks.js に当たったことがある
+fn source_files_are_not_ignored() {
+    // It: 拡張機能と画面（GPUI）のファイルは、どれも .gitignore に当たらない
+    // Windows の git は大文字・小文字を区別しないので、「Bookmarks*」が前の Web 版の bookmarks.js に当たったことがある
     let mut files = Vec::new();
-    files_under(&root().join("web"), &|_| false, &mut files);
+    files_under(&root().join("edge-extension"), &|_| false, &mut files);
+    files_under(
+        &root().join("server").join("crates").join("gui").join("src"),
+        &|_| false,
+        &mut files,
+    );
     assert!(!files.is_empty());
     let names: Vec<String> = files.iter().map(|p| rel(p)).collect();
     assert_eq!(ignored(&names), Vec::<String>::new());

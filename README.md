@@ -72,7 +72,7 @@
 - 一覧には、作品名・RJ番号・フォルダ名の版・AS の結果（新しい版・最新版・翻訳あり・AS になし・未検索）・大きさ・セーブ（数と最後に書いた日）・遊んだ時間（回数と最後に遊んだ日）・印とメモが出ます。AS の結果は「更新」の画面で調べたものです
 - 上の欄で、作品名・RJ番号・メモで探す、種類（新しい版あり・翻訳あり・AS になし・AS 未検索・セーブあり・遊んだ記録あり／なし・番号なし・アーカイブ・見つからない）や印で絞り込む、作品名・RJ番号・更新日・セーブ・最後に遊んだ日・遊んだ時間・大きさ・印で並べ替える、ができます。「表」と「カード」（表紙を大きく出す）を切り替えられ、選んだほうを覚えます。「/」キーで探す欄へ移れます（「更新」「照らし合わせ」の画面も同じ）
 - **起動**：作品のフォルダの中のゲームの exe を起動します（アンインストーラーなどは除きます）。exe が 2 つ以上あるときは選ぶと、次からはそれを起動します。起動できるのは、設定したゲームフォルダの中の、フォルダの作品だけです（アーカイブは展開してから）
-- **遊んだ時間**：「起動」で起動したゲームが終わるまでの時間を数え、合計の時間・回数・最後に遊んだ日を `owned-library-notes.json` に残します。起動した exe がすぐ終わり別の exe を動かすゲーム（`Game.exe` → `nw.exe` など）でも、起動から 60 秒以内に生まれたプロセスと、作品のフォルダの中の exe が動いている間は数え続けます（ゲームから後で開いたブラウザなどは数えません）。遊んでいる最中は「遊んでいます」と出ます。遊んでいる間は、画面を閉じても所持チェックは終わらずに数え続け、ゲームが終わってから終わります。「終了」を押したときは、そこまでを記録します。1 分ごとに記録に書くので、途中で止まってもそこまでは残ります。所持チェック以外から起動した分と、PC がスリープしていた間は数えません
+- **遊んだ時間**：「起動」で起動したゲームが終わるまでの時間を数え、合計の時間・回数・最後に遊んだ日を `owned-library-notes.json` に残します。起動した exe がすぐ終わり別の exe を動かすゲーム（`Game.exe` → `nw.exe` など）でも、起動から 60 秒以内に生まれたプロセスと、作品のフォルダの中の exe が動いている間は数え続けます（ゲームから後で開いたブラウザなどは数えません）。遊んでいる最中は「遊んでいます」と出ます。所持チェックの窓を閉じたときは、そこまでを記録します（ゲームがまだ動いていても、その後は数えません）。1 分ごとに記録に書くので、途中で止まってもそこまでは残ります。所持チェック以外から起動した分と、PC がスリープしていた間は数えません
 - **表紙を取る**：RJ番号のわかる作品の表紙を DLsite から、フォルダ名の頭に「Steam 番号」「FANZA 番号」「BOOTH 番号」「Getchu 番号」「DiGiket 番号」がある作品の表紙をそのお店から取り、`covers` に保存します（送るのは作品の番号だけ）。Steam は横長の見出しの画像、ほかは作品ページの代表の画像です。表紙のない作品は覚えて、次からは飛ばします。取れなかったものは、もう一度押すと取り直します。作品名もお店のものになります
 - **印・メモ**：作品ごとに「遊びかけ」「クリア済み」「あとで遊ぶ」「やめた」の印と、1 行のメモ（500 字まで）を付けられます（`owned-library-notes.json`）。RJ番号のある作品は番号で覚えるので、フォルダ名を変えても消えません。番号のない作品も、所持チェックの中で名前を変えたときは付いてきます（名前に番号が入ったときは番号のほうへ移ります）。「重なった作品」で消したほうの印・メモ・遊んだ時間は、残したほうへまとめます（遊んだ時間と回数は足し、メモは「 / 」でつなぎます）
 - 作品の下のリンクから、DLsite・AS のスレッド・「更新」の画面（新しい版があるとき）・「重なった作品」（その作品だけ）を開けます
@@ -218,7 +218,7 @@ Edge が動いている間は、ブックマークのファイルを書き換え
 - フォルダを開けるのは、設定したゲームフォルダの中だけです
 - ライブラリの「起動」で動かせるのは、ゲームフォルダの中の作品で、所持チェックが見つけた exe だけです。画面から好きなファイルを起動させることはできません
 - 新しい版の取り込みで新しいフォルダを置くのは、設定したゲームフォルダの中の、古い版と同じフォルダだけです。zip は展開する前に全部の名前を確かめ、`..` やドライブ名で外へ書き出す名前が 1 つでもあれば何も展開しません（7-Zip・`tar.exe` もそういう名前は外へ書き出しません）
-- 表紙は所持チェックが取ってこのフォルダに置き、画面はそこから出します（画面が DLsite やほかのお店に直接つながることはありません）
+- 表紙は所持チェックが取ってこのフォルダに置き、窓はそこから描きます（窓が DLsite やほかのお店に直接つながることはありません）
 
 ## AS Patch Finder（拡張機能「Game Patch Tools」）
 
@@ -295,15 +295,11 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 
 | ファイル | 内容 |
 |---|---|
-| `所持チェック.exe` | 画面のサーバー（`server/` を組み立てた物。窓を持たない）。Release の ZIP に入っている。git には入らない |
+| `所持チェック.exe` | 所持チェックの本体（`server/` を組み立てた物。GPUI の窓を開き、ターミナルの窓は出さない）。Release の ZIP に入っている。git には入らない |
 | `所持チェック.bat` | git で入れたときの起動用（`owned-start.ps1` を呼ぶ。日本語の名前は .bat に書かない） |
 | `owned-start.ps1` | Rust があれば `server/` を組み立てて `所持チェック.exe` に置き、起動する。exe がないときや、前の版の exe（C# で作った、PowerShell の画面を起動するもの）のままのときは、起動せずに Release から exe を取るよう知らせる |
-| `web/` | 画面の HTML・CSS・JavaScript（ビルドなし） |
-| `web/app.js` | 画面の骨組み：API・知らせ・裏の処理の進み具合・ページの寿命（`mount(root, ctx)`。閉じると通信・待ち・帯・確認の欄が止まる）・メニュー |
-| `web/ui/common.js`・`web/ui/bookmark-ops.js` | ページで共通の部品（フォルダを開く・リンク・長い一覧・フォーカスを保つ描き直し）と、確認の欄・ブックマークを書き換える流れ |
-| `web/lib/` | DOM を触らない処理（表示の形・裏の処理の様子を聞き続ける `job.js`）。node のテストから読み込む |
 | `test.ps1` | テストをまとめて回す（node のテスト、サーバーの exe の組み立て、Pester をファイルごとに同時に） |
-| `server/` | 画面のサーバー（Rust。前の PowerShell 版を書き直したもの。組み立てた物を `所持チェック.exe` の名前で置く）。Cargo の Workspace で、根の `server/Cargo.toml` に依存の版と組み立ての設定をまとめ、中身は今は `server/crates/bin`（exe：起動と `-Restore`）、`server/crates/app`（App の状態と道順・後始末・終わり方）、`server/crates/http`（HTTP の受け口）、`server/crates/core`（判定などの中身）、`server/crates/net`（ネットから取る）、`server/crates/platform`（OS の部品）の 6 つと、GPUI の画面 `server/crates/gui`（`docs/gpui-migration-design.md`）。土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んだ時間）・フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す（Edge のときは、自分の exe を `-Restore` 付きの別プロセスで起動し、Edge が終わるのを待って戻す。`server/crates/bin/src/restore.rs`）・フォルダやファイルを選ぶ窓（エクスプローラーと同じ形）・初めてのときにデスクトップへ置くショートカット（置き場の `owned-first-run.done` で 1 回だけにする） |
+| `server/` | 画面のサーバー（Rust。前の PowerShell 版を書き直したもの。組み立てた物を `所持チェック.exe` の名前で置く）。Cargo の Workspace で、根の `server/Cargo.toml` に依存の版と組み立ての設定をまとめ、中身は今は `server/crates/bin`（exe：起動と `-Restore`）、`server/crates/app`（App の状態と道順・後始末・終わり方）、`server/crates/http`（HTTP の受け口）、`server/crates/core`（判定などの中身）、`server/crates/net`（ネットから取る）、`server/crates/platform`（OS の部品）の 6 つと、GPUI の画面 `server/crates/gui`（`docs/gpui-migration-design.md`）。土台（待ち受け・合言葉・二重起動の防止・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んだ時間）・フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す（Edge のときは、自分の exe を `-Restore` 付きの別プロセスで起動し、Edge が終わるのを待って戻す。`server/crates/bin/src/restore.rs`）・フォルダやファイルを選ぶ窓（エクスプローラーと同じ形）・初めてのときにデスクトップへ置くショートカット（置き場の `owned-first-run.done` で 1 回だけにする） |
 | `edge-extension/` | Edge の拡張機能「Game Patch Tools」。ブックマーク係（同期がオンの Edge のブックマークを書き換える。`ops.js`・`content.js`）と AS Patch Finder（`apf.js`）。`background.js` は両方の service worker |
 | `edge-extension/apf.js` | AS Patch Finder の本体（前の Tampermonkey 版 `as-patch-finder.user.js` から移したもの。「解析」と「表示」の印の間を tests/ が読み込む） |
 | `edge-extension/apf-shim.js` | Tampermonkey の `GM_getValue`・`GM_setValue`・`GM_xmlhttpRequest` の代わり（保存は `chrome.storage.local`、通信は `background.js` に頼む） |
@@ -314,13 +310,13 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `docs/gpui-migration-design.md` | これからの作り替えの設計（Rust の Workspace 化・Linux で回す CI・画面を GPUI にするかの試し方と段の順） |
 | `server/crates/app/` | サーバーの App の状態と操作：道順（入ってきた要求から答えを作る `server.rs` の `dispatch`。HTTP の部品は使わない）、照らし合わせ・更新・ライブラリ・設定・ツール・ブックマークの道順、裏の処理の後始末、終わり方の見張り（`watch.rs`：合図が途絶えたら終わる・終わる前に遊んだ時間と AS の途中の結果を書く・裏の処理の区切りまで待つ） |
 | `server/crates/http/` | サーバーの HTTP の受け口（axum）。受けるのは `POST /api/as-results`（拡張機能）・`POST /api/show`（2 つ目の起動）・`GET /api/ping` だけで（`owned_app::web::open_over_http`）、ほかは 404。テストで exe を HTTP から操作するときは `-TestApi` を付けて全部受ける。要求を app の `dispatch` に渡し、答えに安全のための見出しを付ける。待ち受けている間は app の `watch.rs` で終わり方を見張る |
-| `server/crates/core/tests/repo_files.rs` | リポジトリの形のテスト（前は Pester の `tests/owned-repo.Tests.ps1`）。画面のファイルが .gitignore に当たらない・`所持チェック.bat` は ASCII だけ・もうないファイルを案内していない、など。Linux でも回る |
+| `server/crates/core/tests/repo_files.rs` | リポジトリの形のテスト（前は Pester の `tests/owned-repo.Tests.ps1`）。拡張機能と画面（GPUI）のファイルが .gitignore に当たらない・`所持チェック.bat` は ASCII だけ・もうないファイルを案内していない、など。Linux でも回る |
 | `server/crates/bin/tests/` | exe そのものを起動して確かめるテスト（前は Pester の `tests/owned-restore.Tests.ps1` など）。起動・二重起動・終了・合図が途絶えたら終わる・port がふさがっている・起動し直し・本物の HTTP の頭（`server.rs`）と、`-Restore` の別プロセス（待つ・時間切れ・やめる・番号の使い回し）とサーバーからそれを使う「バックアップから戻す：Edge」（`restore.rs`）。合言葉つきの HTTP は std の TcpStream で送る。Windows だけで回す |
 | `server/crates/app/tests/` | サーバーの HTTP の振る舞いのテスト（前は Pester の `tests/owned-web-server*.Tests.ps1`）。exe を起動せず、App を作って `dispatch` に合言葉つきの要求を直接渡す。共通の部品は `common/mod.rs`。Linux では、Windows の答えに頼るもの（ごみ箱・遊んでいる作り物の見張りなど）は ignore |
 | `server/crates/core/` | サーバーの中身（作品名の整え・似かたの計算・気になるリストやブックマークの読み書き・手元の候補集め・ライブラリの目録・表紙・遊んだ時間・フォルダ名をそろえる・重なった作品・設定の読み込み・裏の処理の仕組みなど）。画面・HTTP・App の状態は持たない。Linux でもテストする（Windows の答えに頼るテストは Linux では ignore）。settings・library・updates は、App を使う所（道順）だけが `crates/app` の同じ名前のファイルにある |
 | `server/crates/net/` | ネットから取る部品（表紙・作品名。ureq）。Windows は TLS も証明書もプロキシも Windows のもの、ほかの OS は rustls |
 | `server/crates/platform/` | サーバーの OS の部品。`sys`（名前付き Mutex・プロセス・短い名前・文字コード・国の設定の並び・ごみ箱・ファイルを開く）と `ui`（選ぶ窓・ショートカット・知らせの窓）。Windows では Windows の API（`src/windows/`）、ほかの OS ではテストのための代わり（`src/portable/`）を使い、関数の名前と形は同じ。サーバーの `winsys.rs` は、ここを今までの名前で呼ぶためのもの |
-| `server/crates/gui/` | GPUI の画面（「ライブラリ」（`library.rs`。絞り込み・並べ替えは `library_model.rs`）・「更新」（`updates.rs`。描かない計算は `updates_model.rs`）・「照らし合わせ」（`check.rs`。描かない計算は `check_model.rs`）・「フォルダ名」（`rename.rs`。描かない計算は `rename_model.rs`）・「重なった作品」（`dedupe.rs`。描かない計算は `dedupe_model.rs`）・「ブックマーク」（`bookmark_page.rs`。描かない計算は `bookmark_page_model.rs`。名前を bookmarks にすると .gitignore の `Bookmarks*` に当たる）・「設定」（`settings.rs`）で、Web 版の画面を全部移した。裏の処理の進み具合と「やめる」は `job.rs`、ブックマークを書き換える流れ（拡張機能の入れ方・Edge の手順）は `bookmark_ops.rs`）。exe を起動するとこの窓が開き（`-NoBrowser` のときは開かない）、閉じると exe も終わる。2 つ目の起動は `POST /api/show` で、開いている窓を前に出す。Windows だけで組み立てる（Linux では `--exclude owned-gui`）。画面からの操作は Web 版と同じ道順（`/api/…`）を、HTTP を通さずに同じプロセスの中で呼ぶ（`api.rs`）。拡張機能のための待ち受けはそのまま動く |
+| `server/crates/gui/` | GPUI の画面（「ライブラリ」（`library.rs`。絞り込み・並べ替えは `library_model.rs`）・「更新」（`updates.rs`。描かない計算は `updates_model.rs`）・「照らし合わせ」（`check.rs`。描かない計算は `check_model.rs`）・「フォルダ名」（`rename.rs`。描かない計算は `rename_model.rs`）・「重なった作品」（`dedupe.rs`。描かない計算は `dedupe_model.rs`）・「ブックマーク」（`bookmark_page.rs`。描かない計算は `bookmark_page_model.rs`。名前を bookmarks にすると .gitignore の `Bookmarks*` に当たる）・「設定」（`settings.rs`）で、前の Web 版（ブラウザの画面。段 8 で消した）の画面を全部移した。表紙は目録の欄から `owned_app::web::resolve_cover_file` で置き場のファイルにたどって描く。裏の処理の進み具合と「やめる」は `job.rs`、ブックマークを書き換える流れ（拡張機能の入れ方・Edge の手順）は `bookmark_ops.rs`）。exe を起動するとこの窓が開き（`-NoBrowser` のときは開かない）、閉じると exe も終わる。2 つ目の起動は `POST /api/show` で、開いている窓を前に出す。Windows だけで組み立てる（Linux では `--exclude owned-gui`）。画面からの操作は道順（`/api/…`）を、HTTP を通さずに同じプロセスの中で呼ぶ（`api.rs`）。拡張機能のための待ち受けはそのまま動く |
 | `server/crates/spike-gpui/` | 画面を GPUI にするかを決めるための試作（入力欄・字体の見本・1,000 行の一覧・表紙の格子）。サーバーの Workspace には入れず、`所持チェック.exe` とは関係しない |
 | `.github/workflows/spike-gpui.yml` | 試作をまっさらから組み立てる時間と exe の大きさを、Windows の CI で計る（試作が変わったときと手で動かしたときだけ） |
 
@@ -336,7 +332,7 @@ AS Patch Finder は 1 作品調べるたびに全部の結果を送ってくる�
 
 ### テスト
 
-AS Patch Finder のバージョンの読み取りや最新の判定、画面の表示の関数（`web/lib/format.js`・`web/lib/library.js`）を変えたら、次のコマンドで確かめます（Node.js 22 以上。追加のインストールは不要。22・24 はフォルダを渡すと読めないので、ファイルを glob で渡します）。
+AS Patch Finder のバージョンの読み取りや最新の判定、拡張機能のブックマーク係（`edge-extension/ops.js`）を変えたら、次のコマンドで確かめます（Node.js 22 以上。追加のインストールは不要。22・24 はフォルダを渡すと読めないので、ファイルを glob で渡します）。
 
 ```
 node --test "tests/*.test.js"

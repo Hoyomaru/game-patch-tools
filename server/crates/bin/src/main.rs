@@ -73,14 +73,15 @@ fn fail(data_dir: &Path, no_browser: bool, msg: &str) -> ! {
     std::process::exit(1)
 }
 
-/// 画面のファイル（web/index.html）のある場所。exe の置き場から上へ探す（開発中は server\target\release の上）
+/// 拡張機能（edge-extension/manifest.json）のある場所。exe の置き場から上へ探す（開発中は server\target\release の上）。
+/// 見つからなければ exe の置き場（設定などもそこに置く）
 fn find_app_root() -> PathBuf {
     let exe = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
         .unwrap_or_else(|| PathBuf::from("."));
     exe.ancestors()
-        .find(|d| d.join("web").join("index.html").is_file())
+        .find(|d| d.join("edge-extension").join("manifest.json").is_file())
         .map(Path::to_path_buf)
         .unwrap_or(exe)
 }
