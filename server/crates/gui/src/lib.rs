@@ -12,6 +12,8 @@ mod check_model;
 mod job;
 mod library;
 mod library_model;
+mod rename;
+mod rename_model;
 mod settings;
 mod ui;
 mod updates;
@@ -24,6 +26,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use library::{LibraryPage, Navigate};
 use owned_app::server::App;
+use rename::RenamePage;
 use settings::SettingsPage;
 use std::sync::Arc;
 use std::time::Duration;
@@ -34,7 +37,7 @@ const PAGES: &[(&str, &str, bool)] = &[
     ("ライブラリ", "library", true),
     ("更新", "updates", true),
     ("照らし合わせ", "check", true),
-    ("フォルダ名", "rename", false),
+    ("フォルダ名", "rename", true),
     ("重なった作品", "dedupe", false),
     ("ブックマーク", "bookmarks", false),
     ("設定", "settings", true),
@@ -68,6 +71,7 @@ struct Shell {
     library: Entity<LibraryPage>,
     updates: Entity<UpdatesPage>,
     check: Entity<CheckPage>,
+    rename: Entity<RenamePage>,
     settings: Entity<SettingsPage>,
     _subs: Vec<Subscription>,
 }
@@ -77,6 +81,7 @@ impl Shell {
         let library = cx.new(|cx| LibraryPage::new(api.clone(), window, cx));
         let updates = cx.new(|cx| UpdatesPage::new(api.clone(), window, cx));
         let check = cx.new(|cx| CheckPage::new(api.clone(), window, cx));
+        let rename = cx.new(|cx| RenamePage::new(api.clone(), window, cx));
         let settings = cx.new(|cx| SettingsPage::new(api.clone(), window, cx));
         let subs = vec![
             cx.subscribe_in(&library, window, |this, _, ev: &Navigate, window, cx| this.go(&ev.0, window, cx)),
@@ -111,6 +116,7 @@ impl Shell {
             library,
             updates,
             check,
+            rename,
             settings,
             _subs: subs,
         }
@@ -125,12 +131,13 @@ impl Shell {
         }
     }
 
-    /// GPUI の画面を出す。更新・照らし合わせは開くたびに読み直す（Web 版で画面を開いたときと同じ。ライブラリで集め直したあとなど）
+    /// GPUI の画面を出す。更新・照らし合わせ・フォルダ名は開くたびに読み直す（Web 版で画面を開いたときと同じ。ライブラリで集め直したあとなど）
     fn show(&mut self, route: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         if self.page != route {
             match route {
                 "updates" => self.updates.update(cx, |p, cx| p.load(window, cx)),
                 "check" => self.check.update(cx, |p, cx| p.load(true, window, cx)),
+                "rename" => self.rename.update(cx, |p, cx| p.load(true, window, cx)),
                 _ => {}
             }
         }
@@ -211,6 +218,7 @@ impl Render for Shell {
                 ("library", true) => d.child(content.flex().flex_col().child(self.library.clone())),
                 // 照らし合わせは「消す」の帯を下に置いたまま、一覧だけがスクロールする
                 ("check", true) => d.child(content.flex().flex_col().child(self.check.clone())),
+                ("rename", true) => d.child(content.flex().flex_col().child(self.rename.clone())),
                 ("updates", true) => d.child(content.id("content").overflow_y_scroll().child(self.updates.clone())),
                 (_, true) => d.child(content.id("content").overflow_y_scroll().child(self.settings.clone())),
                 _ => d.child(content.child(self.not_yet(label, route, cx))),
