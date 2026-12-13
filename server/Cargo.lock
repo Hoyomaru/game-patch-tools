@@ -5191,9 +5191,11 @@ dependencies = [
 name = "owned-gui"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "gpui-kit",
  "owned-app",
  "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]

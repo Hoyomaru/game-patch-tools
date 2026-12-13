@@ -6,6 +6,8 @@
 // Web 版の窓を閉じたときと同じく、しばらくしてサーバーが終わる（遊んでいるゲームがあれば終わらない）
 
 mod api;
+mod library;
+mod library_model;
 mod settings;
 mod ui;
 
@@ -13,6 +15,7 @@ pub use api::Api;
 use gpui_kit::component::button::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use library::{LibraryPage, Navigate};
 use owned_app::server::App;
 use settings::SettingsPage;
 use std::sync::Arc;
@@ -20,7 +23,7 @@ use std::time::Duration;
 
 /// 画面の一覧（名前, Web 版の道順, GPUI に移したか）。web/index.html の並びと同じ
 const PAGES: &[(&str, &str, bool)] = &[
-    ("ライブラリ", "library", false),
+    ("ライブラリ", "library", true),
     ("更新", "updates", false),
     ("照らし合わせ", "check", false),
     ("フォルダ名", "rename", false),
@@ -54,12 +57,16 @@ struct Shell {
     api: Api,
     /// 開いている画面（PAGES の道順）
     page: &'static str,
+    library: Entity<LibraryPage>,
     settings: Entity<SettingsPage>,
+    _subs: Vec<Subscription>,
 }
 
 impl Shell {
     fn new(api: Api, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let library = cx.new(|cx| LibraryPage::new(api.clone(), window, cx));
         let settings = cx.new(|cx| SettingsPage::new(api.clone(), window, cx));
+        let subs = vec![cx.subscribe(&library, |this, _, ev: &Navigate, cx| this.go(&ev.0, cx))];
         // 窓を閉じたら、この画面だけを終える（サーバーは合図が途絶えてから終わる）
         window.on_window_should_close(cx, |_, cx| {
             cx.quit();
@@ -84,14 +91,29 @@ impl Shell {
         .detach();
         Shell {
             api,
-            page: "settings",
+            page: "library",
+            library,
             settings,
+            _subs: subs,
         }
     }
 
-    /// Web 版の画面を Edge のアプリ窓で開く
-    fn open_web(&self) {
-        let url = format!("http://127.0.0.1:{}/#token={}", self.api.app().port, self.api.app().token);
+    /// ほかの画面へ（route は #/ の後ろ。例：dedupe?code=RJ01000001）。まだ移していない画面は Web 版で開く
+    fn go(&mut self, route: &str, cx: &mut Context<Self>) {
+        let name = route.split('?').next().unwrap_or(route);
+        match PAGES.iter().find(|p| p.1 == name) {
+            Some(&(_, r, true)) => {
+                self.page = r;
+                cx.notify();
+            }
+            _ => self.open_web(Some(route)),
+        }
+    }
+
+    /// Web 版の画面を Edge のアプリ窓で開く。route があれば、その画面を開く（web/app.js の #token=…&go=/…）
+    fn open_web(&self, route: Option<&str>) {
+        let go = route.map(|r| format!("&go=/{r}")).unwrap_or_default();
+        let url = format!("http://127.0.0.1:{}/#token={}{go}", self.api.app().port, self.api.app().token);
         std::thread::spawn(move || owned_app::winsys::open_app_window(&url));
     }
 
@@ -123,11 +145,11 @@ impl Shell {
                     .label("Web 版を開く")
                     .w_full()
                     .ghost()
-                    .on_click(cx.listener(|this, _, _, _| this.open_web())),
+                    .on_click(cx.listener(|this, _, _, _| this.open_web(None))),
             )
     }
 
-    fn not_yet(&self, label: &'static str, cx: &mut Context<Self>) -> impl IntoElement {
+    fn not_yet(&self, label: &'static str, route: &'static str, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
             .flex_col()
@@ -141,7 +163,7 @@ impl Shell {
                     Button::new("open-web-page")
                         .label("Web 版を開く")
                         .primary()
-                        .on_click(cx.listener(|this, _, _, _| this.open_web())),
+                        .on_click(cx.listener(move |this, _, _, _| this.open_web(Some(route)))),
                 ),
             )
     }
@@ -149,7 +171,8 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (label, _, native) = PAGES.iter().copied().find(|p| p.1 == self.page).unwrap_or(PAGES[0]);
+        let (label, route, native) = PAGES.iter().copied().find(|p| p.1 == self.page).unwrap_or(PAGES[0]);
+        let content = div().flex_1().min_w_0().h_full().p_5();
         div()
             .size_full()
             .flex()
@@ -158,12 +181,11 @@ impl Render for Shell {
             .bg(rgb(0xffffff))
             .text_color(ui::text())
             .child(self.nav(cx))
-            .child(div().id("content").flex_1().min_w_0().h_full().overflow_y_scroll().p_5().map(|d| {
-                if native {
-                    d.child(self.settings.clone())
-                } else {
-                    d.child(self.not_yet(label, cx))
-                }
-            }))
+            .map(|d| match (route, native) {
+                // ライブラリは一覧が自分でスクロールする（見えている所だけを描く）
+                ("library", true) => d.child(content.flex().flex_col().child(self.library.clone())),
+                (_, true) => d.child(content.id("content").overflow_y_scroll().child(self.settings.clone())),
+                _ => d.child(content.child(self.not_yet(label, route, cx))),
+            })
     }
 }

@@ -1,0 +1,683 @@
+// ライブラリの画面の、絞り込み・並べ替え・表示の形を作る関数（画面に頼らない。テストする）。
+// web/lib/library.js と web/lib/format.js の、ライブラリで使うものと同じ中身
+
+use chrono::{Duration, NaiveDateTime};
+use serde_json::Value;
+use std::cmp::Ordering;
+use std::path::PathBuf;
+use unicode_normalization::UnicodeNormalization;
+
+/// サーバーの日時の形（crates/core の library.rs の DATE_FORMAT）
+const DATE_FORMAT: &str = "%Y-%m-%dT%H:%M:%S";
+
+/// GET /api/library の中身
+pub struct Data {
+    pub scanned_at: Option<NaiveDateTime>,
+    pub missing_dirs: Vec<String>,
+    pub unreadable_dirs: Vec<String>,
+    pub as_received: bool,
+    /// 印（値, 名前）
+    pub marks: Vec<(String, String)>,
+    pub items: Vec<Item>,
+}
+
+#[derive(Clone, Default)]
+pub struct Saves {
+    pub count: i64,
+    pub latest: Option<NaiveDateTime>,
+}
+
+#[derive(Clone, Default)]
+pub struct AsInfo {
+    pub found: bool,
+    pub kind: String,
+    pub cmp: String,
+    pub latest: String,
+    pub patch: bool,
+    pub url: String,
+}
+
+#[derive(Clone, Default)]
+pub struct Item {
+    pub key: String,
+    pub path: String,
+    pub name: String,
+    pub title: String,
+    pub code: String,
+    pub version: String,
+    pub is_archive: bool,
+    pub exists: bool,
+    /// 大きさ（分からなければ -1）
+    pub size: i64,
+    pub modified: Option<NaiveDateTime>,
+    pub saves: Option<Saves>,
+    pub as_info: Option<AsInfo>,
+    /// 表紙の URL（/covers/…）
+    pub cover: Option<String>,
+    /// 表紙の画像のファイル（読み込んだときに、表紙の置き場の中で確かめたもの）
+    pub cover_file: Option<PathBuf>,
+    pub mark: String,
+    pub memo: String,
+    pub play_seconds: i64,
+    pub play_count: i64,
+    pub last_played: Option<NaiveDateTime>,
+    pub playing: bool,
+}
+
+fn text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+fn date(v: &Value) -> Option<NaiveDateTime> {
+    v.as_str().and_then(|s| NaiveDateTime::parse_from_str(s, DATE_FORMAT).ok())
+}
+
+impl Item {
+    pub fn from_value(v: &Value) -> Item {
+        let a = &v["as"];
+        Item {
+            key: text(&v["key"]),
+            path: text(&v["path"]),
+            name: text(&v["name"]),
+            title: text(&v["title"]),
+            code: text(&v["code"]),
+            version: text(&v["version"]),
+            is_archive: v["isArchive"].as_bool().unwrap_or(false),
+            exists: v["exists"].as_bool().unwrap_or(false),
+            size: v["size"].as_i64().unwrap_or(-1),
+            modified: date(&v["modified"]),
+            saves: v["saves"].is_object().then(|| Saves {
+                count: v["saves"]["count"].as_i64().unwrap_or(0),
+                latest: date(&v["saves"]["latest"]),
+            }),
+            as_info: a.is_object().then(|| AsInfo {
+                found: a["found"].as_bool().unwrap_or(false),
+                kind: text(&a["kind"]),
+                cmp: text(&a["cmp"]),
+                latest: text(&a["latest"]),
+                patch: a["patch"].as_bool().unwrap_or(false),
+                url: text(&a["url"]),
+            }),
+            cover: v["cover"].as_str().filter(|s| s.starts_with("/covers/")).map(str::to_string),
+            cover_file: None,
+            mark: text(&v["mark"]),
+            memo: text(&v["memo"]),
+            play_seconds: v["playSeconds"].as_i64().unwrap_or(0),
+            play_count: v["playCount"].as_i64().unwrap_or(0),
+            last_played: date(&v["lastPlayed"]),
+            playing: v["playing"].as_bool().unwrap_or(false),
+        }
+    }
+
+    /// 表紙の URL の、? より前（ファイルを探す道順）
+    pub fn cover_path(&self) -> Option<&str> {
+        self.cover.as_deref().map(|c| c.split('?').next().unwrap_or(c))
+    }
+}
+
+impl Data {
+    pub fn from_value(v: &Value) -> Data {
+        let strings = |x: &Value| -> Vec<String> {
+            x.as_array()
+                .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect())
+                .unwrap_or_default()
+        };
+        Data {
+            scanned_at: date(&v["scannedAt"]),
+            missing_dirs: strings(&v["missingDirs"]),
+            unreadable_dirs: strings(&v["unreadableDirs"]),
+            as_received: !v["asReceivedAt"].is_null(),
+            marks: v["marks"]
+                .as_array()
+                .map(|a| a.iter().map(|m| (text(&m["value"]), text(&m["label"]))).collect())
+                .unwrap_or_default(),
+            items: v["items"]
+                .as_array()
+                .map(|a| a.iter().map(Item::from_value).collect())
+                .unwrap_or_default(),
+        }
+    }
+}
+
+// ---------- 文字の形 ----------
+
+/// 全角半角・大文字小文字をそろえる（web の fold と同じ）
+pub fn fold(s: &str) -> String {
+    s.nfkc().collect::<String>().to_lowercase()
+}
+
+/// 版の書き方：数字だけの版（1.02）に v を付ける。日付（2026-11-20）と v・Ver 付きはそのまま
+pub fn ver_text(v: &str) -> String {
+    let s = v.trim();
+    if s.is_empty() {
+        return String::new();
+    }
+    let b = s.as_bytes();
+    let is_date = b.len() == 10
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() });
+    if is_date || !b[0].is_ascii_digit() {
+        s.to_string()
+    } else {
+        format!("v{s}")
+    }
+}
+
+/// 「今日 9:05」「昨日 21:10」「11/20 8:00」「2025/11/20 8:00」
+pub fn when_text(d: Option<NaiveDateTime>, now: NaiveDateTime) -> String {
+    let Some(d) = d else { return String::new() };
+    let time = d.format("%-H:%M").to_string();
+    if d.date() == now.date() {
+        return format!("今日 {time}");
+    }
+    if d.date() == (now - Duration::days(1)).date() {
+        return format!("昨日 {time}");
+    }
+    let md = d.format("%-m/%-d").to_string();
+    if d.format("%Y").to_string() == now.format("%Y").to_string() {
+        format!("{md} {time}")
+    } else {
+        format!("{}/{md} {time}", d.format("%Y"))
+    }
+}
+
+/// 大きさを「1.2 GB」「850 MB」「12 KB」の形に（分からなければ ?）
+pub fn size_text(n: i64) -> String {
+    if n < 0 {
+        return "?".into();
+    }
+    let v = n as f64;
+    let (kb, mb, gb) = (1024.0, 1024.0 * 1024.0, 1024.0 * 1024.0 * 1024.0);
+    if v >= gb {
+        format!("{:.1} GB", v / gb)
+    } else if v >= mb {
+        format!("{} MB", (v / mb).round())
+    } else {
+        format!("{} KB", (v / kb).ceil())
+    }
+}
+
+/// セーブ：「3 件・11/30」（今年でなければ「2025/2/1」）
+pub fn save_text(s: &Saves, now: NaiveDateTime) -> String {
+    match s.latest {
+        None => format!("{} 件", s.count),
+        Some(d) if d.format("%Y").to_string() == now.format("%Y").to_string() => {
+            format!("{} 件・{}", s.count, d.format("%-m/%-d"))
+        }
+        Some(d) => format!("{} 件・{}", s.count, d.format("%Y/%-m/%-d")),
+    }
+}
+
+/// 「5 作品」「5 作品中 2 作品」
+pub fn count_text(shown: usize, all: usize) -> String {
+    if shown == all {
+        format!("{all} 作品")
+    } else {
+        format!("{all} 作品中 {shown} 作品")
+    }
+}
+
+/// 番号・版・（作品名と違えば）フォルダ名
+pub fn sub_line(it: &Item) -> String {
+    let parts = [
+        it.code.clone(),
+        ver_text(&it.version),
+        if it.title != it.name { it.name.clone() } else { String::new() },
+    ];
+    parts.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ・ ")
+}
+
+/// 表紙のない作品の頭文字。[RJ…]・【体験版】・(同人) のような前置きを飛ばし、全角半角をそろえて大文字に
+pub fn cover_initial(title: &str) -> String {
+    let s: String = title.nfkc().collect();
+    let mut rest = s.as_str();
+    loop {
+        let t = rest.trim_start();
+        let close = match t.chars().next() {
+            Some('[') => ']',
+            Some('【') => '】',
+            Some('(') => ')',
+            _ => break,
+        };
+        let Some(end) = t.find(close) else { break };
+        rest = &t[end + close.len_utf8()..];
+    }
+    match rest.trim().chars().next() {
+        Some(c) => c.to_uppercase().collect(),
+        None => "?".into(),
+    }
+}
+
+/// 印の名前（知らないもの・なしは空）
+pub fn mark_label<'a>(marks: &'a [(String, String)], value: &str) -> &'a str {
+    marks.iter().find(|(v, _)| v == value).map_or("", |(_, l)| l.as_str())
+}
+
+// ---------- AS ----------
+
+#[derive(Debug, PartialEq)]
+pub struct AsState {
+    /// new（新しい版あり）/ latest（AS にあり）/ none（AS になし）/ error / unchecked（未検索）/ ""（番号なし）
+    pub key: &'static str,
+    pub label: String,
+    /// 翻訳・パッチあり
+    pub patch: bool,
+}
+
+pub fn as_state(it: &Item) -> AsState {
+    let st = |key, label: &str, patch| AsState {
+        key,
+        label: label.to_string(),
+        patch,
+    };
+    if it.code.is_empty() {
+        return st("", "", false);
+    }
+    let Some(a) = &it.as_info else {
+        return st("unchecked", "未検索", false);
+    };
+    if !a.found {
+        return match a.kind.as_str() {
+            "なし" => st("none", "AS になし", a.patch),
+            "エラー" => st("error", "検索エラー", a.patch),
+            _ => st("unchecked", "未検索", a.patch),
+        };
+    }
+    if a.cmp == "新しい版あり" {
+        return st("new", format!("新しい版 {}", ver_text(&a.latest)).trim(), a.patch);
+    }
+    if a.latest.is_empty() {
+        st("latest", "AS にあり", a.patch)
+    } else {
+        st("latest", &format!("最新 {}", ver_text(&a.latest)), a.patch)
+    }
+}
+
+// ---------- 絞り込み ----------
+
+/// 絞り込みの種類（選択肢の順）
+pub const SHOWS: &[(&str, &str)] = &[
+    ("all", "すべて"),
+    ("new", "新しい版あり"),
+    ("patch", "翻訳あり"),
+    ("asnone", "AS になし"),
+    ("asunchecked", "AS 未検索"),
+    ("saves", "セーブあり"),
+    ("played", "遊んだ記録あり"),
+    ("unplayed", "遊んだ記録なし"),
+    ("nocode", "番号なし"),
+    ("archive", "アーカイブ"),
+    ("missing", "見つからない"),
+];
+
+/// 遊んだ記録があるか（遊んでいる最中も「あり」）
+fn has_played(it: &Item) -> bool {
+    it.playing || it.play_count > 0 || it.play_seconds > 0
+}
+
+fn show_test(show: &str, it: &Item) -> bool {
+    match show {
+        "new" => as_state(it).key == "new",
+        "patch" => as_state(it).patch,
+        // 番号のない作品は AS で調べないので、どちらにも入らない
+        "asnone" => as_state(it).key == "none",
+        "asunchecked" => as_state(it).key == "unchecked",
+        "nocode" => it.code.is_empty(),
+        "saves" => it.saves.is_some(),
+        "played" => has_played(it),
+        "unplayed" => !has_played(it),
+        "archive" => it.is_archive,
+        "missing" => !it.exists,
+        _ => true,
+    }
+}
+
+/// 言葉（作品名・フォルダ名・RJ 番号・メモ）・種類・印で絞り込んだ行の番号。mark: "" はすべて、"none" は印のないもの
+pub fn filter(items: &[Item], text: &str, show: &str, mark: &str) -> Vec<usize> {
+    let q = fold(text).trim().to_string();
+    items
+        .iter()
+        .enumerate()
+        .filter(|(_, it)| {
+            show_test(show, it)
+                && match mark {
+                    "" => true,
+                    "none" => it.mark.is_empty(),
+                    m => it.mark == m,
+                }
+                && (q.is_empty() || [&it.title, &it.name, &it.code, &it.memo].iter().any(|v| fold(v).contains(&q)))
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// 種類ごとの数（SHOWS の順）
+pub fn counts(items: &[Item]) -> Vec<usize> {
+    SHOWS
+        .iter()
+        .map(|(k, _)| items.iter().filter(|it| show_test(k, it)).count())
+        .collect()
+}
+
+// ---------- 並べ替え ----------
+
+/// 並べ替えの種類（選択肢の順）
+pub const SORTS: &[(&str, &str)] = &[
+    ("title", "作品名"),
+    ("code", "RJ 番号"),
+    ("modified", "更新日（新しい順）"),
+    ("save", "セーブ（新しい順）"),
+    ("played", "最後に遊んだ日（新しい順）"),
+    ("playtime", "遊んだ時間（長い順）"),
+    ("size", "大きさ（大きい順）"),
+    ("mark", "印"),
+];
+
+const MARK_ORDER: &[&str] = &["playing", "later", "cleared", "dropped"];
+
+/// 作品名の順。web 版は Intl.Collator('ja')。ここではそろえた文字の並び（ひらがなとカタカナは別に並ぶ）
+fn by_title(a: &Item, b: &Item) -> Ordering {
+    fold(&a.title).cmp(&fold(&b.title))
+}
+
+/// 大きいものから。同じなら作品名
+fn desc<K: PartialOrd>(f: impl Fn(&Item) -> K) -> impl Fn(&Item, &Item) -> Ordering {
+    move |a, b| f(b).partial_cmp(&f(a)).unwrap_or(Ordering::Equal).then_with(|| by_title(a, b))
+}
+
+/// 行の番号を並べ替える（items の並びは変えない）
+pub fn sort(items: &[Item], rows: &mut [usize], key: &str) {
+    type Cmp = Box<dyn Fn(&Item, &Item) -> Ordering>;
+    let cmp: Cmp = match key {
+        // 番号のあるものを番号順に、番号のないものは後ろに作品名の順
+        "code" => Box::new(|a: &Item, b: &Item| {
+            a.code
+                .is_empty()
+                .cmp(&b.code.is_empty())
+                .then_with(|| a.code.cmp(&b.code))
+                .then_with(|| by_title(a, b))
+        }),
+        "size" => Box::new(desc(|it| it.size.max(-1))),
+        "modified" => Box::new(desc(|it| it.modified)),
+        "save" => Box::new(desc(|it| it.saves.as_ref().and_then(|s| s.latest))),
+        "played" => Box::new(desc(|it| it.last_played)),
+        "playtime" => Box::new(desc(|it| if has_played(it) { it.play_seconds } else { -1 })),
+        "mark" => Box::new(|a: &Item, b: &Item| {
+            let r = |x: &Item| MARK_ORDER.iter().position(|m| *m == x.mark).unwrap_or(MARK_ORDER.len());
+            r(a).cmp(&r(b)).then_with(|| by_title(a, b))
+        }),
+        _ => Box::new(by_title),
+    };
+    // 作品名で比べるたびにそろえ直さないよう、先に作っておく
+    if key == "title" {
+        let keys: Vec<String> = items.iter().map(|it| fold(&it.title)).collect();
+        rows.sort_by(|&a, &b| keys[a].cmp(&keys[b]));
+        return;
+    }
+    rows.sort_by(|&a, &b| cmp(&items[a], &items[b]));
+}
+
+// ---------- 遊んだ記録 ----------
+
+/// 遊んだ時間：「3 時間 12 分」「1 時間」「45 分」「1 分未満」。0 は空
+pub fn play_time_text(seconds: i64) -> String {
+    let sec = seconds.max(0);
+    if sec == 0 {
+        return String::new();
+    }
+    if sec < 60 {
+        return "1 分未満".into();
+    }
+    let (h, m) = (sec / 3600, (sec % 3600) / 60);
+    match (h, m) {
+        (0, m) => format!("{m} 分"),
+        (h, 0) => format!("{h} 時間"),
+        (h, m) => format!("{h} 時間 {m} 分"),
+    }
+}
+
+/// 遊んだ記録の行：「遊んだ時間 2 時間（3 回）」「最後 12/1 22:00」。記録がなければ「遊んだ記録なし」だけ
+pub fn play_lines(it: &Item, now: NaiveDateTime) -> Vec<String> {
+    if !has_played(it) {
+        return vec!["遊んだ記録なし".into()];
+    }
+    let t = play_time_text(it.play_seconds);
+    let mut out = vec![format!(
+        "遊んだ時間 {}{}",
+        if t.is_empty() { "1 分未満".to_string() } else { t },
+        if it.play_count > 0 {
+            format!("（{} 回）", it.play_count)
+        } else {
+            String::new()
+        }
+    )];
+    let last = when_text(it.last_played, now);
+    if !last.is_empty() {
+        out.push(format!("最後 {last}"));
+    }
+    out
+}
+
+pub fn has_play_record(it: &Item) -> bool {
+    has_played(it)
+}
+
+pub fn any_playing(items: &[Item]) -> bool {
+    items.iter().any(|it| it.playing)
+}
+
+/// 読み直した一覧（fresh）の遊んだ記録だけを、今の一覧に写す（印・メモなどは画面の値のまま）。
+/// 戻り値: 読み直したほうに、遊んでいる最中のものがあるか
+pub fn merge_play(items: &mut [Item], fresh: &[Item]) -> bool {
+    for it in items.iter_mut() {
+        if let Some(f) = fresh.iter().find(|f| f.key == it.key) {
+            it.play_seconds = f.play_seconds;
+            it.play_count = f.play_count;
+            it.last_played = f.last_played;
+            it.playing = f.playing;
+        }
+    }
+    any_playing(fresh)
+}
+
+/// メモを保存したときの形（改行は空白にして、前後の空白を外す。サーバーと同じ）
+pub fn memo_text(memo: &str) -> String {
+    let mut out = String::new();
+    let mut in_break = false;
+    for c in memo.chars() {
+        if c == '\r' || c == '\n' {
+            if !in_break {
+                out.push(' ');
+            }
+            in_break = true;
+        } else {
+            out.push(c);
+            in_break = false;
+        }
+    }
+    out.trim().to_string()
+}
+
+/// DLsite の作品のページ
+pub fn dlsite_url(code: &str) -> String {
+    format!("https://www.dlsite.com/maniax/work/=/product_id/{}.html", crate::api::encode(code))
+}
+
+/// リンクにしてよい URL（http・https だけ）
+pub fn safe_url(url: &str) -> Option<String> {
+    let s = url.trim();
+    let lower = s.to_ascii_lowercase();
+    (lower.starts_with("http://") || lower.starts_with("https://")).then(|| s.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn at(s: &str) -> NaiveDateTime {
+        NaiveDateTime::parse_from_str(s, DATE_FORMAT).unwrap()
+    }
+
+    fn item(v: Value) -> Item {
+        Item::from_value(&v)
+    }
+
+    #[test]
+    fn reads_library_items() {
+        let d = Data::from_value(&json!({
+            "scannedAt": "2026-12-01T10:00:00", "missingDirs": ["X:\\Games"], "unreadableDirs": [], "asReceivedAt": null,
+            "marks": [{ "value": "later", "label": "あとで" }],
+            "items": [{
+                "key": "RJ01000001", "path": "D:\\G\\a", "name": "a", "title": "架空の作品", "code": "RJ01000001",
+                "version": "1.02", "isArchive": false, "exists": true, "size": 2048, "modified": "2026-11-30T08:00:00",
+                "saves": { "count": 3, "bytes": 10, "latest": "2026-11-30T09:00:00" },
+                "as": { "found": true, "kind": "", "cmp": "新しい版あり", "latest": "1.10", "patch": true, "url": "https://example.com/" },
+                "cover": "/covers/RJ01000001.jpg?v=x", "mark": "later", "memo": "途中", "exe": "",
+                "playSeconds": 120, "playCount": 2, "lastPlayed": null, "playing": false,
+            }],
+        }));
+        assert_eq!(d.scanned_at, Some(at("2026-12-01T10:00:00")));
+        assert!(!d.as_received);
+        assert_eq!(d.marks, vec![("later".to_string(), "あとで".to_string())]);
+        let it = &d.items[0];
+        assert_eq!(it.cover_path(), Some("/covers/RJ01000001.jpg"));
+        assert_eq!(it.saves.as_ref().unwrap().count, 3);
+        assert_eq!(
+            as_state(it),
+            AsState {
+                key: "new",
+                label: "新しい版 v1.10".into(),
+                patch: true
+            }
+        );
+        assert_eq!(sub_line(it), "RJ01000001 ・ v1.02 ・ a");
+        // 表紙の置き場の外は表紙にしない
+        assert_eq!(item(json!({ "cover": "C:\\x.jpg" })).cover, None);
+    }
+
+    #[test]
+    fn as_states() {
+        assert_eq!(as_state(&item(json!({}))).key, "");
+        assert_eq!(as_state(&item(json!({ "code": "RJ1" }))).label, "未検索");
+        let none = item(json!({ "code": "RJ1", "as": { "found": false, "kind": "なし", "patch": true } }));
+        assert_eq!(
+            as_state(&none),
+            AsState {
+                key: "none",
+                label: "AS になし".into(),
+                patch: true
+            }
+        );
+        assert_eq!(
+            as_state(&item(json!({ "code": "RJ1", "as": { "found": false, "kind": "エラー" } }))).key,
+            "error"
+        );
+        assert_eq!(
+            as_state(&item(json!({ "code": "RJ1", "as": { "found": true, "latest": "" } }))).label,
+            "AS にあり"
+        );
+        assert_eq!(
+            as_state(&item(json!({ "code": "RJ1", "as": { "found": true, "latest": "2026-11-20" } }))).label,
+            "最新 2026-11-20"
+        );
+    }
+
+    #[test]
+    fn text_forms() {
+        assert_eq!(ver_text("1.02"), "v1.02");
+        assert_eq!(ver_text("2026-11-20"), "2026-11-20");
+        assert_eq!(ver_text("Ver2"), "Ver2");
+        assert_eq!(ver_text(" "), "");
+        let now = at("2026-12-13T12:00:00");
+        assert_eq!(when_text(Some(at("2026-12-13T09:05:00")), now), "今日 9:05");
+        assert_eq!(when_text(Some(at("2026-12-12T21:10:00")), now), "昨日 21:10");
+        assert_eq!(when_text(Some(at("2026-11-20T08:00:00")), now), "11/20 8:00");
+        assert_eq!(when_text(Some(at("2025-11-20T08:00:00")), now), "2025/11/20 8:00");
+        assert_eq!(when_text(None, now), "");
+        assert_eq!(size_text(-1), "?");
+        assert_eq!(size_text(1), "1 KB");
+        assert_eq!(size_text(850 * 1024 * 1024), "850 MB");
+        assert_eq!(size_text(1288490189), "1.2 GB");
+        let s = Saves {
+            count: 3,
+            latest: Some(at("2026-11-30T00:00:00")),
+        };
+        assert_eq!(save_text(&s, now), "3 件・11/30");
+        let old = Saves {
+            count: 1,
+            latest: Some(at("2025-02-01T00:00:00")),
+        };
+        assert_eq!(save_text(&old, now), "1 件・2025/2/1");
+        assert_eq!(count_text(5, 5), "5 作品");
+        assert_eq!(count_text(2, 5), "5 作品中 2 作品");
+        assert_eq!(cover_initial("[RJ01000001]【体験版】(同人) ｇａｍｅ"), "G");
+        assert_eq!(cover_initial("架空"), "架");
+        assert_eq!(cover_initial("【】"), "?");
+        assert_eq!(memo_text(" a\r\nb\n\nc "), "a b c");
+        assert_eq!(safe_url("javascript:x"), None);
+        assert_eq!(
+            dlsite_url("RJ01000001"),
+            "https://www.dlsite.com/maniax/work/=/product_id/RJ01000001.html"
+        );
+    }
+
+    #[test]
+    fn play_texts() {
+        assert_eq!(play_time_text(0), "");
+        assert_eq!(play_time_text(30), "1 分未満");
+        assert_eq!(play_time_text(45 * 60), "45 分");
+        assert_eq!(play_time_text(3600), "1 時間");
+        assert_eq!(play_time_text(3 * 3600 + 12 * 60), "3 時間 12 分");
+        let now = at("2026-12-13T12:00:00");
+        assert_eq!(play_lines(&item(json!({})), now), vec!["遊んだ記録なし"]);
+        let it = item(json!({ "playSeconds": 7200, "playCount": 3, "lastPlayed": "2026-12-01T22:00:00" }));
+        assert_eq!(play_lines(&it, now), vec!["遊んだ時間 2 時間（3 回）", "最後 12/1 22:00"]);
+        assert_eq!(play_lines(&item(json!({ "playing": true })), now), vec!["遊んだ時間 1 分未満"]);
+    }
+
+    #[test]
+    fn filter_count_sort() {
+        let items = vec![
+            item(json!({ "key": "a", "title": "ＢＥＴＡ", "code": "RJ02", "mark": "later", "size": 10, "exists": true })),
+            item(json!({ "key": "b", "title": "alpha", "code": "", "memo": "翻訳待ち", "size": 30, "isArchive": true, "exists": true })),
+            item(json!({ "key": "c", "title": "gamma", "code": "RJ01", "playSeconds": 5, "exists": false })),
+        ];
+        assert_eq!(filter(&items, "beta", "all", ""), vec![0]);
+        assert_eq!(filter(&items, "翻訳", "all", ""), vec![1]);
+        assert_eq!(filter(&items, "", "all", "none"), vec![1, 2]);
+        assert_eq!(filter(&items, "", "all", "later"), vec![0]);
+        assert_eq!(filter(&items, "", "nocode", ""), vec![1]);
+        assert_eq!(filter(&items, "", "missing", ""), vec![2]);
+        let n = counts(&items);
+        let get = |k: &str| n[SHOWS.iter().position(|(x, _)| *x == k).unwrap()];
+        assert_eq!((get("all"), get("asunchecked"), get("played"), get("archive")), (3, 2, 1, 1));
+        let mut rows = vec![0, 1, 2];
+        sort(&items, &mut rows, "title");
+        assert_eq!(rows, vec![1, 0, 2]);
+        sort(&items, &mut rows, "code");
+        assert_eq!(rows, vec![2, 0, 1]);
+        sort(&items, &mut rows, "size");
+        assert_eq!(rows, vec![1, 0, 2]);
+        sort(&items, &mut rows, "mark");
+        assert_eq!(rows, vec![0, 1, 2]);
+        sort(&items, &mut rows, "playtime");
+        assert_eq!(rows, vec![2, 1, 0]);
+    }
+
+    #[test]
+    fn merges_play_only() {
+        let mut items = vec![item(json!({ "key": "a", "memo": "画面の値" }))];
+        let fresh = vec![item(json!({ "key": "a", "memo": "古い", "playSeconds": 60, "playing": true }))];
+        assert!(merge_play(&mut items, &fresh));
+        assert_eq!(
+            (items[0].play_seconds, items[0].playing, items[0].memo.as_str()),
+            (60, true, "画面の値")
+        );
+    }
+}

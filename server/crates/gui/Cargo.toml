@@ -11,3 +11,5 @@ publish.workspace = true
 gpui-kit = "=0.13.0"
 owned-app = { path = "../app" }
 serde_json.workspace = true
+chrono.workspace = true
+unicode-normalization.workspace = true
