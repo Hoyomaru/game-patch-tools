@@ -37,7 +37,8 @@
 
   function GM_setValue(key, value) {
     copy[key] = value;
-    (pending[key] = pending[key] || []).push(value);
+    if (!pending[key]) pending[key] = [];
+    pending[key].push(value);
     chrome.storage.local.set({ [key]: value }).catch((e) => {
       const mine = pending[key], i = mine ? mine.indexOf(value) : -1;
       if (i >= 0) mine.splice(i, 1);

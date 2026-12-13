@@ -33,7 +33,7 @@ function loadShim(initial) {
   const ctx = { chrome, console };
   ctx.self = ctx;
   vm.runInNewContext(read('apf-shim.js'), ctx);
-  const fire = (key, newValue) => listeners.forEach((fn) => fn({ [key]: newValue === undefined ? {} : { newValue } }, 'local'));
+  const fire = (key, newValue) => { for (const fn of listeners) fn({ [key]: newValue === undefined ? {} : { newValue } }, 'local'); };
   return { ctx, stored, sets, sent, fire, setReply: (r) => { reply = r; } };
 }
 
