@@ -269,6 +269,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn launcher_and_children() {
         // 起動したものが動いている間は数え続ける
         let mut s = new_sessions(100);
@@ -375,6 +376,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn not_playing_guard() {
         let s = new_sessions(0);
         assert!(assert_not_playing(&s, &[r"C:\ゲーム\作品2".into()], "消してください").is_ok());

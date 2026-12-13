@@ -734,6 +734,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn prefix_and_link_paths() {
         assert_eq!(strip_prefix_ci(r"C:\Games\A\b", r"c:\games\a\"), Some("b"));
         assert_eq!(strip_prefix_ci(r"C:\G", r"C:\Games\"), None);

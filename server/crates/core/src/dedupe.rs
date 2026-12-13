@@ -1032,6 +1032,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn links_after_delete() {
         let mut l = Links {
             same: vec![("RJ1".into(), "D:\\G\\Old\\sub".into()), ("RJ2".into(), "D:\\G\\Other".into())],

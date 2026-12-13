@@ -934,6 +934,7 @@ mod tests {
     use crate::testutil::temp_dir;
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn directory_names_like_dotnet() {
         assert_eq!(directory_name(r"C:\a\b"), Some(r"C:\a".into()));
         assert_eq!(directory_name(r"C:\a"), Some(r"C:\".into()));

@@ -756,6 +756,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn keys_and_notes() {
         assert_eq!(library_key("rj01000001", r"C:\x"), "RJ01000001");
         assert_eq!(library_key("", r"C:\ゲーム\作品A\"), r"path:c:\ゲーム\作品a");
