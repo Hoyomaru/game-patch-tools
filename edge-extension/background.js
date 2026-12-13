@@ -1,5 +1,6 @@
-// 所持チェック ブックマーク係：お気に入りを実際に書き換える部分（service worker）。
-// content.js からの「plan」（何をするか数える）と「apply」（書き換える）だけを受け付ける。
+// Game Patch Tools の service worker。
+// - ブックマーク係：お気に入りを実際に書き換える。content.js からの「plan」（何をするか数える）と「apply」（書き換える）だけを受け付ける。
+// - AS Patch Finder：apf-shim.js から頼まれた通信（決まった 2 つの行き先だけ）。
 'use strict';
 importScripts('ops.js');
 const { planOps, parsePayload, isTrustedSender } = self.GptBookmarkOps;
@@ -29,7 +30,58 @@ async function apply(payload) {
   return { plan, done };
 }
 
+// ---------- AS Patch Finder（apf.js）の通信 ----------
+// 受け付けるのは、AS か DLsite の作品ページで動くこの拡張機能の content script からの、次の 2 つだけ。
+// - DLsite の更新情報の API（GET）
+// - 所持チェックへ結果を送る http://127.0.0.1:<port>/api/as-results（POST。AS のページからだけ）
+const AS_ORIGINS = ['https://www.anime-sharing.com', 'https://anime-sharing.com'];
+function apfPageOf(sender) {
+  try {
+    if (sender.id !== chrome.runtime.id) return '';
+    const u = new URL(sender.url);
+    if (AS_ORIGINS.includes(u.origin)) return 'as';
+    if (u.origin === 'https://www.dlsite.com') return 'dlsite';
+  } catch (_e) { /* 読めない送り元は断る */ }
+  return '';
+}
+function apfAllowed(page, req) {
+  let u;
+  try { u = new URL(req.url); } catch (_e) { return false; }
+  const headers = Object.keys(req.headers || {});
+  if (req.method === 'GET') {
+    return u.origin === 'https://www.dlsite.com' && u.pathname === '/api/product/maniax/fetchRevision'
+      && req.data == null && headers.length === 0;
+  }
+  if (req.method === 'POST') {
+    const port = Number(u.port);
+    return page === 'as' && u.protocol === 'http:' && u.hostname === '127.0.0.1' && port >= 1 && port <= 65535
+      && u.pathname === '/api/as-results' && u.search === '' && typeof req.data === 'string'
+      && headers.every((h) => h === 'Content-Type' || h === 'X-Owned-Token');
+  }
+  return false;
+}
+async function apfFetch(req) {
+  const ctl = new AbortController();
+  let timedOut = false;
+  const timer = req.timeout > 0 ? setTimeout(() => { timedOut = true; ctl.abort(); }, req.timeout) : null;
+  try {
+    const r = await fetch(req.url, { method: req.method, headers: req.headers, body: req.data, credentials: 'omit', redirect: 'error', signal: ctl.signal });
+    return { status: r.status, responseText: await r.text() };
+  } catch (e) {
+    return timedOut ? { timeout: true } : { error: String(e) };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg && msg.type === 'apf-fetch') {
+    const page = apfPageOf(sender);
+    if (!page || !apfAllowed(page, msg)) { sendResponse({ error: 'この行き先には送れません' }); return false; }
+    apfFetch(msg).then(sendResponse);
+    return true;
+  }
+  // ここから下はブックマーク係（plan・apply だけ。DLsite の maniax のページで #gpt-bookmarks= を読んだ content.js から）
   const payload = msg && parsePayload(msg.hash);
   if (!fromDlsite(sender) || !payload) return false;
   if (msg.type === 'plan') {

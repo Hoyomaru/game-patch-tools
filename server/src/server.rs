@@ -25,7 +25,7 @@ pub struct Paths {
     pub links: PathBuf,
     /// ブックマークのバックアップ（消したブックマーク＝持っている作品の判定にも使う）
     pub backups: PathBuf,
-    /// Edge の拡張機能「所持チェック ブックマーク係」
+    /// Edge の拡張機能「Game Patch Tools」（ブックマーク係と AS Patch Finder）
     pub extension: PathBuf,
     /// 更新の状態（AS の結果・持っている作品・版を直した記録）
     pub state: PathBuf,

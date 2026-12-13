@@ -1,4 +1,4 @@
-// 所持チェック ブックマーク係：何を消す・足す・移すかを決める部分（画面もブラウザも触らない）。
+// Game Patch Tools のブックマーク係：何を消す・足す・移すかを決める部分（画面もブラウザも触らない）。
 // service worker から importScripts で、テストから require で読む。
 'use strict';
 (function (root) {

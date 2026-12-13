@@ -1,4 +1,4 @@
-// 所持チェック ブックマーク係：DLsite のページで、所持チェックから渡された中身を読み、
+// Game Patch Tools のブックマーク係：DLsite のページで、所持チェックから渡された中身を読み、
 // 右下に「何をするか」（対象の作品名つき）と「実行する」ボタンを出す。押されたときだけ書き換えを頼む。
 'use strict';
 (function () {
@@ -33,7 +33,7 @@
       button[hidden] { display: none; }
     </style>
     <div class="box" role="dialog" aria-labelledby="t">
-      <div class="title" id="t">所持チェック ブックマーク係</div>
+      <div class="title" id="t">Game Patch Tools：ブックマーク係</div>
       <div class="msg" role="status">お気に入りを調べています…</div>
       <div class="names"></div>
       <div class="row"><button class="go" hidden>実行する</button><button class="no">やめる</button></div>
