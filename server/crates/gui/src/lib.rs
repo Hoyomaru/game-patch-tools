@@ -6,6 +6,9 @@
 // Web 版の窓を閉じたときと同じく、しばらくしてサーバーが終わる（遊んでいるゲームがあれば終わらない）
 
 mod api;
+mod bookmark_ops;
+mod check;
+mod check_model;
 mod job;
 mod library;
 mod library_model;
@@ -15,6 +18,7 @@ mod updates;
 mod updates_model;
 
 pub use api::Api;
+use check::CheckPage;
 use gpui_kit::component::button::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -29,7 +33,7 @@ use updates::UpdatesPage;
 const PAGES: &[(&str, &str, bool)] = &[
     ("ライブラリ", "library", true),
     ("更新", "updates", true),
-    ("照らし合わせ", "check", false),
+    ("照らし合わせ", "check", true),
     ("フォルダ名", "rename", false),
     ("重なった作品", "dedupe", false),
     ("ブックマーク", "bookmarks", false),
@@ -63,6 +67,7 @@ struct Shell {
     page: &'static str,
     library: Entity<LibraryPage>,
     updates: Entity<UpdatesPage>,
+    check: Entity<CheckPage>,
     settings: Entity<SettingsPage>,
     _subs: Vec<Subscription>,
 }
@@ -71,10 +76,12 @@ impl Shell {
     fn new(api: Api, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let library = cx.new(|cx| LibraryPage::new(api.clone(), window, cx));
         let updates = cx.new(|cx| UpdatesPage::new(api.clone(), window, cx));
+        let check = cx.new(|cx| CheckPage::new(api.clone(), window, cx));
         let settings = cx.new(|cx| SettingsPage::new(api.clone(), window, cx));
         let subs = vec![
             cx.subscribe_in(&library, window, |this, _, ev: &Navigate, window, cx| this.go(&ev.0, window, cx)),
             cx.subscribe_in(&updates, window, |this, _, ev: &Navigate, window, cx| this.go(&ev.0, window, cx)),
+            cx.subscribe_in(&check, window, |this, _, ev: &Navigate, window, cx| this.go(&ev.0, window, cx)),
         ];
         // 窓を閉じたら、この画面だけを終える（サーバーは合図が途絶えてから終わる）
         window.on_window_should_close(cx, |_, cx| {
@@ -103,6 +110,7 @@ impl Shell {
             page: "library",
             library,
             updates,
+            check,
             settings,
             _subs: subs,
         }
@@ -117,10 +125,14 @@ impl Shell {
         }
     }
 
-    /// GPUI の画面を出す。更新は開くたびに読み直す（Web 版で画面を開いたときと同じ。ライブラリで集め直したあとなど）
+    /// GPUI の画面を出す。更新・照らし合わせは開くたびに読み直す（Web 版で画面を開いたときと同じ。ライブラリで集め直したあとなど）
     fn show(&mut self, route: &'static str, window: &mut Window, cx: &mut Context<Self>) {
-        if route == "updates" && self.page != route {
-            self.updates.update(cx, |p, cx| p.load(window, cx));
+        if self.page != route {
+            match route {
+                "updates" => self.updates.update(cx, |p, cx| p.load(window, cx)),
+                "check" => self.check.update(cx, |p, cx| p.load(true, window, cx)),
+                _ => {}
+            }
         }
         self.page = route;
         cx.notify();
@@ -197,6 +209,8 @@ impl Render for Shell {
             .map(|d| match (route, native) {
                 // ライブラリは一覧が自分でスクロールする（見えている所だけを描く）
                 ("library", true) => d.child(content.flex().flex_col().child(self.library.clone())),
+                // 照らし合わせは「消す」の帯を下に置いたまま、一覧だけがスクロールする
+                ("check", true) => d.child(content.flex().flex_col().child(self.check.clone())),
                 ("updates", true) => d.child(content.id("content").overflow_y_scroll().child(self.updates.clone())),
                 (_, true) => d.child(content.id("content").overflow_y_scroll().child(self.settings.clone())),
                 _ => d.child(content.child(self.not_yet(label, route, cx))),

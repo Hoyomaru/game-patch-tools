@@ -125,6 +125,24 @@ pub fn notice(body: impl Into<SharedString>, warn_kind: bool) -> Div {
         .child(body.into())
 }
 
+/// 確かめる欄（web の .panel-confirm）。見出し（空なら出さない）と文。ボタンは呼ぶ側で足す
+pub fn confirm_box(title: impl Into<SharedString>, lines: &[String]) -> Div {
+    let title: SharedString = title.into();
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .p_3()
+        .rounded_md()
+        .border_1()
+        .border_color(accent())
+        .bg(surface2())
+        .when(!title.is_empty(), |d| {
+            d.child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).child(title))
+        })
+        .children(lines.iter().map(|t| div().child(t.clone())))
+}
+
 /// 欄の小さな見出し（web の .label）
 pub fn label(text: impl Into<SharedString>) -> Div {
     div()

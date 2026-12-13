@@ -50,6 +50,15 @@ impl Api {
     }
 }
 
+/// AS のページを Edge で開く（AS Patch Finder は Edge の拡張機能）。Edge で開けなければ、ふだんのブラウザで開く
+pub fn open_in_edge(url: String) {
+    std::thread::spawn(move || {
+        if !owned_app::winsys::shell_open("msedge.exe", Some(&url)) {
+            owned_app::winsys::shell_open(&url, None);
+        }
+    });
+}
+
 /// URL の ?a=b の値にする（%XX にする）
 pub fn encode(s: &str) -> String {
     let mut out = String::new();
