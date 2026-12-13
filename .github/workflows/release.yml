@@ -24,16 +24,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
+      # 配る exe は LTO をかける dist の設定で組み立てる（server/Cargo.toml。キャッシュは使わず、毎回まっさらから）
       - name: 組み立て
         working-directory: server
-        run: cargo build --release
+        run: cargo build --profile dist
       # Actions は run の中身を BOM なしの一時ファイルにして動かすので、日本語を含むこの段は PowerShell 7（pwsh）で動かす
       - name: ZIP にまとめて Release に付ける
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $exe = (Resolve-Path server/target/release/owned-web.exe).Path
+          $exe = (Resolve-Path server/target/dist/owned-web.exe).Path
           # 窓を持たない exe（PE のサブシステムが Windows GUI = 2）か。コンソールの exe だと、開くたびにターミナルの窓が出る
           $b = [IO.File]::ReadAllBytes($exe)
           $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
