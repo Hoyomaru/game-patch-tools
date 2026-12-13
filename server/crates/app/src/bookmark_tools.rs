@@ -27,7 +27,7 @@ const RESTORE_TIMEOUT_SECONDS: u64 = 600;
 
 static DLSITE_RE: LazyLock<fancy_regex::Regex> = LazyLock::new(|| ci_regex(r"dlsite\.com"));
 static BARE_CODE_RE: LazyLock<fancy_regex::Regex> = LazyLock::new(|| ci_regex(r"^(?:RJ|VJ|BJ|RE)\d+$"));
-static BACKUP_AT_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(\d{8})-(\d{6})").unwrap());
+static BACKUP_AT_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(\d{8})-(\d{6})(?:-(\d+))?").unwrap());
 static BACKUP_BROWSER_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^Bookmarks-([^-]+)-").unwrap());
 static BACKUP_FROM_RE: LazyLock<fancy_regex::Regex> = LazyLock::new(|| ci_regex(r"^bookmarks-(edge|chrome)-"));
 
@@ -868,7 +868,8 @@ fn restore_status(app: &App) -> Value {
 fn get_backups(app: &App, _: &Req) -> ApiResult {
     let dir = &app.paths.backups;
     let dir_s = dir.to_string_lossy().into_owned();
-    let mut list: Vec<(String, Value)> = Vec::new();
+    // （日時, 同じ秒の何本目か, 中身）。同じ秒に取った分は、名前の後ろの -2・-3 … で後先を決める（読んだ順まかせにしない）
+    let mut list: Vec<(String, u32, Value)> = Vec::new();
     if dir.exists() {
         for name in crate::winsys::find_names(&dir_s, "Bookmarks-*", false) {
             if name.to_lowercase().ends_with(".tmp") {
@@ -876,7 +877,13 @@ fn get_backups(app: &App, _: &Req) -> ApiResult {
             }
             let meta = std::fs::metadata(dir.join(&name)).ok();
             // 日時は名前から（コピーしたファイルの更新日時は元のファイルのままなので）
-            let at = match BACKUP_AT_RE.captures(&name) {
+            let cap = BACKUP_AT_RE.captures(&name);
+            let seq = cap
+                .as_ref()
+                .and_then(|m| m.get(3))
+                .and_then(|n| n.as_str().parse().ok())
+                .unwrap_or(1);
+            let at = match cap {
                 Some(m) => NaiveDateTime::parse_from_str(&format!("{}{}", &m[1], &m[2]), "%Y%m%d%H%M%S")
                     .map_err(|e| ApiError::Bug(format!("バックアップの名前の日時を読めません（{name}）: {e}")))?
                     .format("%Y-%m-%dT%H:%M:%S")
@@ -889,11 +896,13 @@ fn get_backups(app: &App, _: &Req) -> ApiResult {
             };
             let browser = BACKUP_BROWSER_RE.captures(&name).map(|m| m[1].to_string()).unwrap_or_default();
             let size = meta.map_or(0, |m| m.len());
-            list.push((at.clone(), json!({ "name": name, "at": at, "browser": browser, "size": size })));
+            list.push((at.clone(), seq, json!({ "name": name, "at": at, "browser": browser, "size": size })));
         }
-        ps_sort(&mut list, &|a, b| crate::winsys::compare_culture_ignore_case(&b.0, &a.0));
+        ps_sort(&mut list, &|a, b| {
+            crate::winsys::compare_culture_ignore_case(&b.0, &a.0).then(b.1.cmp(&a.1))
+        });
     }
-    let items: Vec<Value> = list.into_iter().map(|(_, v)| v).collect();
+    let items: Vec<Value> = list.into_iter().map(|(_, _, v)| v).collect();
     let targets = check::bookmark_sources(&settings::current(app)?);
     Ok(json!({ "items": items, "targets": targets, "dir": dir_s, "restore": restore_status(app) }).into())
 }
