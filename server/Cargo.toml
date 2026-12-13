@@ -26,7 +26,13 @@ windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Glob
 zip = { version = "9.7.3", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [profile.release]
-# 配る exe を小さく・速くする（組み立ては少し遅くなる）
+# ふだんの組み立て（test.ps1・owned-start.ps1・CI の Pester で使う exe）。LTO はかけず、組み立てを速くする
+# （ソースを 1 つ変えたあとの組み立てが、LTO ありの約 65 秒から約 10 秒になる）
+strip = true
+
+[profile.dist]
+# 配る exe（Release の ZIP に入れる物。release.yml で cargo build --profile dist）。小さく・速くする代わりに、組み立ては遅い
+# 出来上がりは server\target\dist\owned-web.exe
+inherits = "release"
 lto = true
 codegen-units = 1
-strip = true

@@ -38,6 +38,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+      # 依存のクレートの組み立てをキャッシュする。保存は main だけ（PR は main のキャッシュを読むだけにして、置き場を食わない）
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # LTO なしの release（server/Cargo.toml）。配る exe（LTO あり）は release.yml で dist の設定で組み立てる
       - name: 組み立て
         working-directory: server
         run: cargo build --release
@@ -116,6 +122,7 @@ jobs:
           Invoke-Pester -Script @($files | ForEach-Object { "tests/$_" }) -EnableExit
 
   # Rust 版のサーバー（server\）の書き方の確認（rustfmt・clippy）と Rust のテスト。サーバーの HTTP のテストは pester のジョブで回す
+  # 速さのため debug で回す（数のあふれも調べるので、テストはむしろ厳しい）。release の exe そのものは pester で試す
   rust:
     runs-on: windows-latest
     defaults:
@@ -123,9 +130,13 @@ jobs:
         working-directory: server
     steps:
       - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: 書き方（rustfmt）
         run: cargo fmt --check
       - name: clippy
-        run: cargo clippy --release --all-targets -- -D warnings
+        run: cargo clippy --all-targets -- -D warnings
       - name: Rust のテスト
-        run: cargo test --release
+        run: cargo test

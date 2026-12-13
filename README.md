@@ -348,18 +348,20 @@ npx --yes @biomejs/biome@2.6.10 lint
 
 Rust 版のサーバーは、書き方（rustfmt・clippy）と Rust のテスト（`cargo test`）でも確かめます。Rust 版は前の PowerShell 版と同じ答えになるように書き直し、段 8 までは同じ入力（作品名・気になるリスト・フォルダ・AS の結果・取り込みの計画・ライブラリ・ブックマークなど）を両方に通して比べていました。前の版を消したので、その比べるテストも消しました。.NET Framework と Rust で文字の扱いがちがう所（小文字にする表・NFKC・正規表現の文字の組）は、PowerShell 5.1 で全部の文字を試して作った表（`server/src/dotnet_tables.rs`）で合わせています。作品名の `&amp;` などを戻す表（`server/src/html_entities.rs`）は、.NET Framework の表から写したものです。PowerShell 5.1 の `Sort-Object` と同じ並べ替え（同じ値のものの並びも）は `server/src/values.rs` の `ps_sort` です。
 
-フォルダ・ファイルを選ぶ窓は、テストでは出せないので、`cargo test --release -- --ignored` で確かめます（画面のある PC で、窓を出して「キャンセル」「フォルダーの選択」を押したことにします）。CI では回しません。
+フォルダ・ファイルを選ぶ窓は、テストでは出せないので、`cargo test -- --ignored` で確かめます（画面のある PC で、窓を出して「キャンセル」「フォルダーの選択」を押したことにします）。CI では回しません。
 
 ```
 cd server
 cargo fmt --check
-cargo clippy --release --all-targets -- -D warnings
-cargo test --release
+cargo clippy --all-targets -- -D warnings
+cargo test
 cd ..
 ```
 
-GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の node のテスト・lint・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で 1 回だけ組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめて、Pester のジョブに渡します。Pester は Windows のジョブ 4 つ（`pester (rest)` など）に分けて同時に回し、`rest` では `*.ps1` の構文・文字コード（UTF-8 BOM 付きか）も確かめます（時間のかかるファイルの振り分けは ci.yml の `$shards`。書いていないファイルは `rest` で回ります）。Rust の書き方とテストはジョブ `rust` です。
-Release を作ると（`gh release create vX.Y.Z`）、`.github/workflows/release.yml` が exe を組み立てて `所持チェック.exe` にし、そのタグの中身と合わせた `game-patch-tools-vX.Y.Z.zip` を Release に付けます。
+組み立ての設定は 2 つあります（`server/Cargo.toml`）。ふだんの `--release`（`test.ps1`・`owned-start.ps1`・CI の Pester が使う）は LTO をかけず、ソースを変えたあとの組み立てが速い（約 10 秒）。配る exe は `--profile dist`（LTO あり。`server\target\dist\owned-web.exe`）で、Release のときだけ組み立てます（一から 1〜2 分かかり、exe は 1 割ほど小さい）。Rust のテストと clippy は debug で回します（数秒で終わり、数のあふれも調べる）。
+
+GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の node のテスト・lint・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で 1 回だけ組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめて、Pester のジョブに渡します。Pester は Windows のジョブ 4 つ（`pester (rest)` など）に分けて同時に回し、`rest` では `*.ps1` の構文・文字コード（UTF-8 BOM 付きか）も確かめます（時間のかかるファイルの振り分けは ci.yml の `$shards`。書いていないファイルは `rest` で回ります）。Rust の書き方とテストはジョブ `rust` です。`build` と `rust` は、依存のクレートの組み立てをキャッシュします（`Swatinem/rust-cache`。保存は main のときだけ）。
+Release を作ると（`gh release create vX.Y.Z`）、`.github/workflows/release.yml` が配る exe（`--profile dist`）を組み立てて `所持チェック.exe` にし、そのタグの中身と合わせた `game-patch-tools-vX.Y.Z.zip` を Release に付けます。
 
 ### 拡張機能（AS Patch Finder・ブックマーク係）の更新の出し方
 
