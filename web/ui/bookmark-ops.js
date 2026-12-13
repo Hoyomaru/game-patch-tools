@@ -49,7 +49,7 @@ export async function runBookmarkWrite(call, box, verb, signal) {
     const need = res.find(x => x.kind === 'needExtension');
     if (need) {
       const ok = await ask('Edge の拡張機能を入れてください（最初の 1 回だけ）', [
-        'Edge のブックマークは、Edge の拡張機能「所持チェック ブックマーク係」に書き換えてもらいます（所持チェックが直接書き換えると、同期で元に戻されてしまうため）。',
+        'Edge のブックマークは、Edge の拡張機能「Game Patch Tools」に書き換えてもらいます（所持チェックが直接書き換えると、同期で元に戻されてしまうため）。',
         '1. Edge のアドレス欄に edge://extensions と入れて開く　2. 左の「開発者モード」をオンにする　3. 「展開して読み込み」を押し、次のフォルダを選ぶ',
         need.extensionDir,
       ], [['入れました', true, true], ['やめる', false]]);

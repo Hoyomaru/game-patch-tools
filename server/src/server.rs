@@ -25,7 +25,7 @@ pub struct Paths {
     pub links: PathBuf,
     /// ブックマークのバックアップ（消したブックマーク＝持っている作品の判定にも使う）
     pub backups: PathBuf,
-    /// Edge の拡張機能「所持チェック ブックマーク係」
+    /// Edge の拡張機能「Game Patch Tools」（ブックマーク係と AS Patch Finder）
     pub extension: PathBuf,
     /// 更新の状態（AS の結果・持っている作品・版を直した記録）
     pub state: PathBuf,
@@ -55,6 +55,27 @@ impl Paths {
             library: data_dir.join("owned-library.json"),
             library_notes: data_dir.join("owned-library-notes.json"),
             data_dir,
+        }
+    }
+
+    /// 所持チェックの中にある拡張機能の版（edge-extension/manifest.json の version）。読めない・形が違えば None
+    pub fn extension_version(&self) -> Option<String> {
+        let text = std::fs::read_to_string(self.extension.join("manifest.json")).ok()?;
+        let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+        let ver = v.get("version")?.as_str()?;
+        let ok = !ver.is_empty()
+            && ver.len() <= 23
+            && ver.split('.').count() <= 4
+            && ver.split('.').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+        ok.then(|| ver.to_string())
+    }
+
+    /// 所持チェックが AS・DLsite を開く URL の後ろに、拡張機能の版を付ける（&gpt-ext=<版>）。
+    /// 拡張機能は自分の版と比べ、古ければ「↻ を押してください」と出す（付けた分は、ページが読む前に拡張機能が外す）
+    pub fn with_extension_version(&self, url: &str) -> String {
+        match self.extension_version() {
+            Some(v) => format!("{url}&gpt-ext={v}"),
+            None => url.to_string(),
         }
     }
 }
@@ -612,6 +633,31 @@ mod tests {
 
     fn body(o: &Outgoing) -> Value {
         serde_json::from_slice(&o.body).unwrap()
+    }
+
+    #[test]
+    fn extension_version_from_manifest() {
+        let root = std::env::temp_dir().join(format!("owned-web-test-extver-{}", std::process::id()));
+        let p = Paths::new(root.clone(), root.join("data"));
+        let _ = std::fs::remove_dir_all(&root);
+        // 拡張機能のフォルダがなければ付けない
+        assert_eq!(p.extension_version(), None);
+        assert_eq!(p.with_extension_version("https://x/#a=1"), "https://x/#a=1");
+        std::fs::create_dir_all(&p.extension).unwrap();
+        let write = |s: &str| std::fs::write(p.extension.join("manifest.json"), s).unwrap();
+        write("\u{feff}{\"version\": \"2.1.0\"}");
+        assert_eq!(p.with_extension_version("https://x/#a=1"), "https://x/#a=1&gpt-ext=2.1.0");
+        for bad in [
+            "{\"version\": \"2.1.0&x=1\"}",
+            "{\"version\": \"1.2.3.4.5\"}",
+            "{\"version\": 2}",
+            "{}",
+            "こわれた",
+        ] {
+            write(bad);
+            assert_eq!(p.extension_version(), None, "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

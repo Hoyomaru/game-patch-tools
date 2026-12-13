@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AS Patch Finder（検索結果のバージョン整理）
 // @namespace    local.patch-finder
-// @version      2.0.0
+// @version      2.1.0
 // @description  検索結果のタイトルからバージョン・作品コード・更新日を抜き出し、作品ごとにまとめて最新版をハイライトします。作品コードのリストを順番に自動検索して、見つかったスレッドのURLを集めることもできます。持っている作品・気になる作品の印をASのページに、検索結果を DLsite の作品ページに出します。
 // @icon         https://www.anime-sharing.com/styles/io/images/favicon.png
 // @homepageURL  https://github.com/Hoyomaru/game-patch-tools
@@ -24,6 +24,32 @@
 
 (function () {
   'use strict';
+
+  // ---------- 拡張機能への引っ越し（2.1.0 から） ----------
+  // AS Patch Finder は拡張機能「Game Patch Tools」に移った。拡張機能が入っていると、ページの <html> に data-apf-ext が付く。
+  // そのときは、ここでは何もせずに止まる（パネルが 2 つ出ないように）。AS のページでは、拡張機能の
+  // 「中身を確かめる」に頼まれたときだけ、保存（JSON の文字列のまま）を渡す。ブックマークには触らない
+  if (document.documentElement.hasAttribute('data-apf-ext')) {
+    if (/(^|\.)anime-sharing\.com$/.test(location.hostname)) {
+      const HANDOVER_KEYS = ['apf-auto', 'apf-marks', 'apf-local', 'apf-rev'];
+      document.addEventListener('apf-migrate-request', e => {
+        const values = {};
+        for (const k of HANDOVER_KEYS) {
+          const v = GM_getValue(k, null);
+          if (v != null) values[k] = typeof v === 'string' ? v : JSON.stringify(v);
+        }
+        const nonce = typeof e.detail === 'string' ? e.detail : '';
+        document.dispatchEvent(new CustomEvent('apf-migrate-data', { detail: JSON.stringify({ nonce, from: '2.1.0', values }) }));
+      });
+      document.documentElement.setAttribute('data-apf-userscript', '2.1.0');
+    }
+    return;
+  }
+  // 所持チェックが # の後ろに付ける「&gpt-ext=<版>」は拡張機能のためのものなので、読む前に外す
+  {
+    const m = location.hash.match(/&gpt-ext=[\d.]+$/);
+    if (m) history.replaceState(history.state, '', location.pathname + location.search + location.hash.slice(0, m.index));
+  }
 
   const MAX_EXTRA_PAGES = 5;      // 「残りのページも読み込む」で追加取得する最大ページ数
   const PAGE_DELAY_MS = 1200;     // ページ取得の間隔（サイトに負荷をかけないため）

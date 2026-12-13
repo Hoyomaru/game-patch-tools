@@ -738,12 +738,12 @@ fn finish_owned(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, 
             }
         })
         .collect();
-    let url = format!(
+    let url = app.paths.with_extension_version(&format!(
         "https://www.anime-sharing.com/search/#apf-owned={}&apf-return={}.{}",
         parts.join(","),
         app.port,
         app.token
-    );
+    ));
     if url.encode_utf16().count() > 30000 {
         return Err(ApiError::User(format!("作品が多すぎて渡せません（{} 作品）。", out.owned.len())));
     }

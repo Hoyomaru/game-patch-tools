@@ -1,15 +1,57 @@
 {
   "manifest_version": 3,
-  "name": "所持チェック ブックマーク係",
-  "version": "1.1.0",
-  "description": "所持チェックから頼まれたお気に入りを、ブラウザの正式な仕組みで消す・足す・まとめます（同期で戻らないように）。ネットには何も送りません。",
-  "permissions": ["bookmarks"],
+  "name": "Game Patch Tools",
+  "version": "2.1.0",
+  "description": "AS Patch Finder（AS の検索結果の整理・自動検索・印）と、所持チェックから頼まれたお気に入りの書き換え（ブックマーク係）。通信は DLsite の更新情報と、この PC の所持チェックだけです。",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": ["bookmarks", "storage", "unlimitedStorage"],
+  "host_permissions": ["https://www.dlsite.com/*", "http://127.0.0.1/*"],
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
       "matches": ["https://www.dlsite.com/maniax/*"],
       "js": ["ops.js", "content.js"],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.anime-sharing.com/search/*",
+        "https://anime-sharing.com/search/*",
+        "https://www.anime-sharing.com/forums/*",
+        "https://anime-sharing.com/forums/*",
+        "https://www.anime-sharing.com/threads/*",
+        "https://anime-sharing.com/threads/*",
+        "https://www.dlsite.com/*/work/=/product_id/*"
+      ],
+      "js": ["apf-shim.js", "apf.js", "apf-migrate.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.anime-sharing.com/search/*",
+        "https://anime-sharing.com/search/*",
+        "https://www.anime-sharing.com/forums/*",
+        "https://anime-sharing.com/forums/*",
+        "https://www.anime-sharing.com/threads/*",
+        "https://anime-sharing.com/threads/*",
+        "https://www.dlsite.com/*/work/=/product_id/*"
+      ],
+      "js": ["apf-flag.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.anime-sharing.com/search/*",
+        "https://anime-sharing.com/search/*",
+        "https://www.dlsite.com/maniax/*"
+      ],
+      "js": ["ext-version.js"],
+      "run_at": "document_start"
     }
   ]
 }

@@ -161,7 +161,7 @@ Describe '更新の API' {
   It 'check で持っている作品を集め、apf-return つきの URL を返す' {
     $j = Invoke-JobWait $srv '/api/updates/check'
     $j.state | Should Be 'done'
-    $j.result.url | Should Match ('^https://www\.anime-sharing\.com/search/#apf-owned=RJ01000001~v?1\.02&apf-return=18735\.' + $srv.Token + '$')
+    $j.result.url | Should Match ('^https://www\.anime-sharing\.com/search/#apf-owned=RJ01000001~v?1\.02&apf-return=18735\.' + $srv.Token + '(&gpt-ext=\d+(\.\d+)*)?$')
     $j.result.ownedCount | Should Be 1
   }
   It '見つからないゲームフォルダがあっても続け、missingDirs に出す' {
