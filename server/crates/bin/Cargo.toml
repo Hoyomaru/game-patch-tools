@@ -3,24 +3,14 @@ name = "owned-web"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "所持チェックのサーバー（前の PowerShell 版 owned-web.ps1 を書き直した Rust 版）"
+description = "所持チェックのサーバー（前の PowerShell 版 owned-web.ps1 を書き直した Rust 版）。起動と -Restore"
 publish.workspace = true
 
 [dependencies]
-axum.workspace = true
 chrono.workspace = true
-fancy-regex.workspace = true
-getrandom.workspace = true
-httpdate.workspace = true
 md-5.workspace = true
-regex.workspace = true
-serde.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
-unicode-normalization.workspace = true
-zip.workspace = true
-# 中身（判定など）とネットの部品
+# App の状態と道順（app）、HTTP の受け口（http）、中身（core）
+owned-app = { path = "../app" }
 owned-core = { path = "../core" }
-net = { path = "../net" }
-# OS の部品（Windows の API と、ほかの OS でテストするための代わり）
-platform = { path = "../platform" }
+owned-http = { path = "../http" }

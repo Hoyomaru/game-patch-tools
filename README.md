@@ -303,7 +303,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `web/ui/common.js`・`web/ui/bookmark-ops.js` | ページで共通の部品（フォルダを開く・リンク・長い一覧・フォーカスを保つ描き直し）と、確認の欄・ブックマークを書き換える流れ |
 | `web/lib/` | DOM を触らない処理（表示の形・裏の処理の様子を聞き続ける `job.js`）。node のテストから読み込む |
 | `test.ps1` | テストをまとめて回す（node のテスト、サーバーの exe の組み立て、Pester をファイルごとに同時に） |
-| `server/` | 画面のサーバー（Rust。前の PowerShell 版を書き直したもの。組み立てた物を `所持チェック.exe` の名前で置く）。Cargo の Workspace で、根の `server/Cargo.toml` に依存の版と組み立ての設定をまとめ、中身は今は `server/crates/bin`（サーバーそのもの：道順・App の状態・起動）、`server/crates/core`（判定などの中身）、`server/crates/net`（ネットから取る）、`server/crates/platform`（OS の部品）の 4 つ（これから分ける。`docs/gpui-migration-design.md`）。土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んだ時間）・フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す（Edge のときは、自分の exe を `-Restore` 付きの別プロセスで起動し、Edge が終わるのを待って戻す。`server/crates/bin/src/restore.rs`）・フォルダやファイルを選ぶ窓（エクスプローラーと同じ形）・初めてのときにデスクトップへ置くショートカット（置き場の `owned-first-run.done` で 1 回だけにする） |
+| `server/` | 画面のサーバー（Rust。前の PowerShell 版を書き直したもの。組み立てた物を `所持チェック.exe` の名前で置く）。Cargo の Workspace で、根の `server/Cargo.toml` に依存の版と組み立ての設定をまとめ、中身は今は `server/crates/bin`（exe：起動と `-Restore`）、`server/crates/app`（App の状態と道順・後始末・終わり方）、`server/crates/http`（HTTP の受け口）、`server/crates/core`（判定などの中身）、`server/crates/net`（ネットから取る）、`server/crates/platform`（OS の部品）の 6 つ（これから分ける。`docs/gpui-migration-design.md`）。土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んだ時間）・フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す（Edge のときは、自分の exe を `-Restore` 付きの別プロセスで起動し、Edge が終わるのを待って戻す。`server/crates/bin/src/restore.rs`）・フォルダやファイルを選ぶ窓（エクスプローラーと同じ形）・初めてのときにデスクトップへ置くショートカット（置き場の `owned-first-run.done` で 1 回だけにする） |
 | `edge-extension/` | Edge の拡張機能「Game Patch Tools」。ブックマーク係（同期がオンの Edge のブックマークを書き換える。`ops.js`・`content.js`）と AS Patch Finder（`apf.js`）。`background.js` は両方の service worker |
 | `edge-extension/apf.js` | AS Patch Finder の本体（前の Tampermonkey 版 `as-patch-finder.user.js` から移したもの。「解析」と「表示」の印の間を tests/ が読み込む） |
 | `edge-extension/apf-shim.js` | Tampermonkey の `GM_getValue`・`GM_setValue`・`GM_xmlhttpRequest` の代わり（保存は `chrome.storage.local`、通信は `background.js` に頼む） |
@@ -312,7 +312,9 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `edge-extension/apf-migrate.js` | Tampermonkey の AS Patch Finder 2.1.0 から保存を受け取って移す（件数を見せ、「移す」を押したときだけ） |
 | `edge-extension/icons/` | 拡張機能のアイコン（16・32・48・128） |
 | `docs/gpui-migration-design.md` | これからの作り替えの設計（Rust の Workspace 化・Linux で回す CI・画面を GPUI にするかの試し方と段の順） |
-| `server/crates/core/` | サーバーの中身（作品名の整え・似かたの計算・気になるリストやブックマークの読み書き・手元の候補集め・ライブラリの目録・表紙・遊んだ時間・フォルダ名をそろえる・重なった作品・設定の読み込み・裏の処理の仕組みなど）。画面・HTTP・App の状態は持たない。Linux でもテストする（Windows の答えに頼るテストは Linux では ignore）。settings・library・updates は、App を使う所（道順）だけが `crates/bin` の同じ名前のファイルに残っている |
+| `server/crates/app/` | サーバーの App の状態と操作：道順（入ってきた要求から答えを作る `server.rs` の `dispatch`。HTTP の部品は使わない）、照らし合わせ・更新・ライブラリ・設定・ツール・ブックマークの道順、裏の処理の後始末、終わり方の見張り（`watch.rs`：合図が途絶えたら終わる・終わる前に遊んだ時間と AS の途中の結果を書く・裏の処理の区切りまで待つ） |
+| `server/crates/http/` | サーバーの HTTP の受け口（axum）。要求を app の `dispatch` に渡し、答えに安全のための見出しを付ける。待ち受けている間は app の `watch.rs` で終わり方を見張る |
+| `server/crates/core/` | サーバーの中身（作品名の整え・似かたの計算・気になるリストやブックマークの読み書き・手元の候補集め・ライブラリの目録・表紙・遊んだ時間・フォルダ名をそろえる・重なった作品・設定の読み込み・裏の処理の仕組みなど）。画面・HTTP・App の状態は持たない。Linux でもテストする（Windows の答えに頼るテストは Linux では ignore）。settings・library・updates は、App を使う所（道順）だけが `crates/app` の同じ名前のファイルにある |
 | `server/crates/net/` | ネットから取る部品（表紙・作品名。ureq）。Windows は TLS も証明書もプロキシも Windows のもの、ほかの OS は rustls |
 | `server/crates/platform/` | サーバーの OS の部品。`sys`（名前付き Mutex・プロセス・短い名前・文字コード・国の設定の並び・ごみ箱・ファイルを開く）と `ui`（選ぶ窓・ショートカット・知らせの窓）。Windows では Windows の API（`src/windows/`）、ほかの OS ではテストのための代わり（`src/portable/`）を使い、関数の名前と形は同じ。サーバーの `winsys.rs` は、ここを今までの名前で呼ぶためのもの |
 | `server/crates/spike-gpui/` | 画面を GPUI にするかを決めるための試作（入力欄・字体の見本・1,000 行の一覧・表紙の格子）。サーバーの Workspace には入れず、`所持チェック.exe` とは関係しない |
@@ -326,7 +328,7 @@ PowerShell 5.1 は BOM のない ps1 を日本語の文字コード（CP932）�
 
 ファイルは `write_text_safely`（`server/crates/core/src/fsx.rs`）で書きます。横の `.tmp` に書いてから差し替えるので、途中で止まっても元のファイルは壊れません。ウイルス対策ソフトや検索インデックスが一瞬ファイルを開いていると差し替えに失敗するので、そのとき（IOException）だけ、少しずつ長く待って最大 5 回やり直します（合計約 2.5 秒）。フォルダが無いなど、待っても直らないものはすぐ失敗にします。
 
-AS Patch Finder は 1 作品調べるたびに全部の結果を送ってくるので、`as-results.json` には毎回書かず、途中の結果はメモリに置いて 30 秒ごとにまとめて書きます（`save_pending`）。調べ終えたとき・TSV を読み込んだとき・所持チェックを終えるときは、すぐ書きます。状態を読む・書く所は、メモリの途中結果を重ねる `read_now`・`save_now`（`server/crates/bin/src/updates.rs`。`read_web_state` は `server/crates/core/src/updates.rs`）を使います（`read_web_state` をそのまま使うと、古い結果が見えたり、途中の結果を古いファイルで上書きしたりします）。
+AS Patch Finder は 1 作品調べるたびに全部の結果を送ってくるので、`as-results.json` には毎回書かず、途中の結果はメモリに置いて 30 秒ごとにまとめて書きます（`save_pending`）。調べ終えたとき・TSV を読み込んだとき・所持チェックを終えるときは、すぐ書きます。状態を読む・書く所は、メモリの途中結果を重ねる `read_now`・`save_now`（`server/crates/app/src/updates.rs`。`read_web_state` は `server/crates/core/src/updates.rs`）を使います（`read_web_state` をそのまま使うと、古い結果が見えたり、途中の結果を古いファイルで上書きしたりします）。
 
 ### テスト
 

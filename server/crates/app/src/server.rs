@@ -1,5 +1,5 @@
 // 1 つの要求の扱い（owned-web.ps1 の Invoke-Request）と、土台の道順（ping・quit・裏の処理）。
-// HTTP の受け口（axum）は main.rs。ここは HTTP の部品を使わずに、入ってきたもの（Incoming）から答え（Outgoing）を作る
+// HTTP の受け口（axum）は crates/http。ここは HTTP の部品を使わずに、入ってきたもの（Incoming）から答え（Outgoing）を作る
 
 use crate::args::Args;
 use crate::fsx;

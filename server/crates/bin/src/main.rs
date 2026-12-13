@@ -9,34 +9,18 @@
 
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
-mod args;
-// 中身は crates/core（owned_core）。今までどおり crate::title のように呼べるようにする
-use owned_core::{bookmark_file, covers, dedupe, fsx, identify, jobs, owned, playtime, rename, stores, title, values, wishlist};
-mod bookmark_tools;
-mod check;
-mod headers;
-mod import;
-mod library;
+// 分け方（docs/gpui-migration-design.md）：App の状態と道順・後始末・終わり方は crates/app、HTTP の受け口は crates/http、
+// 中身は crates/core。ここは起動（引数・置き場・二重起動の防止・待ち受ける port）と -Restore だけ
 mod restore;
-mod server;
-mod settings;
-mod shell;
-#[cfg(test)]
-mod testutil;
-mod tools;
-mod updates;
-mod web;
-mod winsys;
 
-use axum::Router;
-use axum::body::{Body, to_bytes};
-use axum::extract::{Request, State};
-use axum::http::{HeaderMap, HeaderValue, header};
-use axum::response::Response;
+// restore.rs が今までどおり crate::fsx のように呼べるようにする
+use owned_app::{args, shell, web, winsys};
+use owned_core::{bookmark_file, fsx, jobs, title, values};
+
 use chrono::Local;
 use md5::{Digest, Md5};
+use owned_app::server::{App, Paths};
 use serde_json::json;
-use server::{App, Incoming, Outgoing, Paths};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -45,9 +29,6 @@ use winsys::InstanceMutex;
 
 /// 待ち受けを始めたか（止まったときの知らせの文言を分ける）
 static STARTED: AtomicBool = AtomicBool::new(false);
-
-/// 送られてくる中身の上限（AS の結果は数千行になる）
-const BODY_LIMIT: usize = 512 * 1024 * 1024;
 
 fn main() {
     let started_at = Local::now().naive_local();
@@ -173,13 +154,18 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
     }
     let lock_path = paths.lock.clone();
     let app = Arc::new(App::new(a, paths, port, token, started_at));
-    let rt = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| format!("動かす準備ができません: {e}"))?;
-    // block_on の中身はこのスレッドで動くので、Mutex を手放すのも、取ったこのスレッドになる
-    let result = rt.block_on(serve(app.clone(), listener, &mut mutex, no_browser));
-    rt.shutdown_timeout(Duration::from_secs(2));
+    let url = format!("http://127.0.0.1:{}/#token={}", app.port, app.token);
+    // 待ち受けを始めたら画面を開く。終わる合図に気づいたら Mutex を手放す（2 つ目の起動が待ち受けられるように）
+    let result = owned_http::run(
+        app,
+        listener,
+        || {
+            if !no_browser {
+                winsys::open_app_window(&url);
+            }
+        },
+        || mutex.release(),
+    );
     mutex.release();
     // 自分の lock なら消す
     if read_lock_pid(&lock_path) == Some(std::process::id()) {
@@ -191,160 +177,6 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
 fn read_lock_pid(path: &Path) -> Option<u32> {
     let v: serde_json::Value = serde_json::from_str(std::fs::read_to_string(path).ok()?.trim_start_matches('\u{feff}')).ok()?;
     u32::try_from(v["pid"].as_u64()?).ok()
-}
-
-// ---------- 動かす ----------
-// 終わる合図（「終了」か、画面からの合図が途絶えた）のあとも、動いている処理があれば区切りまで待つ。
-// 待つ間も要求には答える（処理の様子を聞ける・2 つ目の起動が「動いている」と分かる）。
-// 待たずに打ち切ると、消している途中で止まり、記録や owned-links.json が書かれないことがある
-async fn serve(app: Arc<App>, listener: std::net::TcpListener, mutex: &mut InstanceMutex, no_browser: bool) -> Result<(), String> {
-    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
-    let listener = tokio::net::TcpListener::from_std(listener).map_err(|e| e.to_string())?;
-    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let router = Router::new().fallback(handle).with_state(app.clone());
-    let server = tokio::spawn(async move {
-        axum::serve(listener, router)
-            .with_graceful_shutdown(async {
-                let _ = stop_rx.await;
-            })
-            .await
-    });
-    if !no_browser {
-        winsys::open_app_window(&format!("http://127.0.0.1:{}/#token={}", app.port, app.token));
-    }
-
-    let idle = app.args.idle_seconds;
-    let mut stop_until: Option<Instant> = None;
-    let mut last_loop = Instant::now();
-    let mut failure = None;
-    loop {
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        let now = Instant::now();
-        {
-            // スリープ・休止から戻った直後に「合図が途絶えた」とみなして終わらない
-            let mut life = app.life();
-            if now.duration_since(last_loop) > Duration::from_secs(30) {
-                life.last_ping = now;
-            }
-        }
-        last_loop = now;
-        // 道順が動いている間は待たずに次の回にする（後始末は道順の中でも行う）
-        if let Ok(_g) = app.serial.try_lock() {
-            app.complete_finished_jobs();
-            // AS の途中の結果は、送られてこなくなっても 30 秒たてば書く
-            updates::save_pending_logged(&app, false);
-            // 遊んでいるゲームを PlayPollSeconds ごとに確かめる
-            let due = {
-                let ps = app.play();
-                !ps.sessions.is_empty() && ps.checked_at.elapsed() >= Duration::from_secs(app.args.play_poll_seconds)
-            };
-            if due {
-                app.play_tick(false);
-            }
-        }
-        let playing = !app.play().sessions.is_empty();
-        {
-            let mut life = app.life();
-            if life.running {
-                // 最初の合図までは長めに待つ（Edge が開くまで時間がかかることがある）。
-                // 遊んでいるゲームがあれば、画面を閉じても終わらない（遊び終わってから終わる）
-                let limit = if life.ping_seen { idle } else { idle.max(120) };
-                if now.duration_since(life.last_ping) > Duration::from_secs(limit) && !playing {
-                    life.running = false;
-                }
-            }
-        }
-        if server.is_finished() {
-            failure = Some("待ち受けが止まりました".to_string());
-            break;
-        }
-        if !app.running() {
-            if stop_until.is_none() {
-                // 「終了」のときは、遊んでいる途中のものをそこまで記録し、AS の途中の結果を書く
-                {
-                    let _g = app.serial.lock().unwrap_or_else(|e| e.into_inner());
-                    app.play_tick(true);
-                    updates::save_pending_logged(&app, true);
-                }
-                stop_until = Some(now + Duration::from_secs(app.args.quit_wait_seconds));
-                app.jobs.request_stop();
-                mutex.release();
-            }
-            if !app.jobs.is_busy() || stop_until.is_some_and(|u| now > u) {
-                break;
-            }
-        }
-    }
-    let _ = stop_tx.send(());
-    let _ = tokio::time::timeout(Duration::from_secs(3), server).await;
-    if let Ok(_g) = app.serial.try_lock() {
-        app.complete_finished_jobs();
-    }
-    // 途中で止まったときも、遊んでいる途中のものと AS の途中の結果は書けるだけ書く
-    {
-        let _g = app.serial.lock().unwrap_or_else(|e| e.into_inner());
-        app.play_tick(true);
-        updates::save_pending_logged(&app, true);
-    }
-    failure.map_or(Ok(()), Err)
-}
-
-fn header_text(h: &HeaderMap, name: &str) -> String {
-    h.get(name).and_then(|v| v.to_str().ok()).unwrap_or("").to_string()
-}
-
-async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
-    let (parts, body) = req.into_parts();
-    let out = match to_bytes(body, BODY_LIMIT).await {
-        Err(_) => Outgoing::error(400, "送られた中身を読めません"),
-        Ok(bytes) => {
-            let incoming = Incoming {
-                method: parts.method.as_str().to_string(),
-                path: parts.uri.path().to_string(),
-                query: parts.uri.query().map(server::parse_query).unwrap_or_default(),
-                host: header_text(&parts.headers, "host"),
-                origin: header_text(&parts.headers, "origin"),
-                token: header_text(&parts.headers, "x-owned-token"),
-                if_modified_since: header_text(&parts.headers, "if-modified-since"),
-                body: bytes.to_vec(),
-            };
-            let a = app.clone();
-            match tokio::task::spawn_blocking(move || server::dispatch(&a, incoming)).await {
-                Ok(o) => o,
-                Err(e) => {
-                    app.log(&format!("{} {}\n{e}", parts.method, parts.uri.path()));
-                    Outgoing::error(500, &e.to_string())
-                }
-            }
-        }
-    };
-    // 要求を受けたら、画面が開いているとみなす（フォルダを選ぶ窓の間は合図を処理できず、待たせていた合図がまとめて届くため）
-    {
-        let mut life = app.life();
-        if life.ping_seen {
-            life.last_ping = Instant::now();
-        }
-    }
-    to_response(out)
-}
-
-fn to_response(o: Outgoing) -> Response {
-    let mut res = Response::new(Body::from(o.body));
-    *res.status_mut() = axum::http::StatusCode::from_u16(o.status).unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR);
-    let h = res.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(o.content_type));
-    for (k, v) in headers::SECURITY_HEADERS {
-        h.insert(k, HeaderValue::from_static(v));
-    }
-    if o.no_cache {
-        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    }
-    for (k, v) in o.headers {
-        if let Ok(v) = HeaderValue::from_str(&v) {
-            h.insert(k, v);
-        }
-    }
-    res
 }
 
 #[cfg(test)]

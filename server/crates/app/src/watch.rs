@@ -1,0 +1,95 @@
+// 終わり方の見張り（待ち受けている間、200 ミリ秒ごとに呼ぶ）。
+// 終わる合図（「終了」か、画面からの合図が途絶えた）のあとも、動いている処理があれば区切りまで待つ。
+// 待つ間も要求には答える（処理の様子を聞ける・2 つ目の起動が「動いている」と分かる）。
+// 待たずに打ち切ると、消している途中で止まり、記録や owned-links.json が書かれないことがある
+
+use crate::server::App;
+use crate::updates;
+use std::time::{Duration, Instant};
+
+/// 見張る間の 200 ミリ秒ごとの間隔
+pub const TICK: Duration = Duration::from_millis(200);
+
+pub struct Watch {
+    stop_until: Option<Instant>,
+    last_loop: Instant,
+}
+
+impl Default for Watch {
+    fn default() -> Self {
+        Watch {
+            stop_until: None,
+            last_loop: Instant::now(),
+        }
+    }
+}
+
+impl Watch {
+    /// 毎回の見張り：裏の処理の後始末・AS の途中の結果・遊んでいるゲーム・合図が途絶えたか
+    pub fn tick(&mut self, app: &App) {
+        let now = Instant::now();
+        {
+            // スリープ・休止から戻った直後に「合図が途絶えた」とみなして終わらない
+            let mut life = app.life();
+            if now.duration_since(self.last_loop) > Duration::from_secs(30) {
+                life.last_ping = now;
+            }
+        }
+        self.last_loop = now;
+        // 道順が動いている間は待たずに次の回にする（後始末は道順の中でも行う）
+        if let Ok(_g) = app.serial.try_lock() {
+            app.complete_finished_jobs();
+            // AS の途中の結果は、送られてこなくなっても 30 秒たてば書く
+            updates::save_pending_logged(app, false);
+            // 遊んでいるゲームを PlayPollSeconds ごとに確かめる
+            let due = {
+                let ps = app.play();
+                !ps.sessions.is_empty() && ps.checked_at.elapsed() >= Duration::from_secs(app.args.play_poll_seconds)
+            };
+            if due {
+                app.play_tick(false);
+            }
+        }
+        let playing = !app.play().sessions.is_empty();
+        let idle = app.args.idle_seconds;
+        let mut life = app.life();
+        if life.running {
+            // 最初の合図までは長めに待つ（Edge が開くまで時間がかかることがある）。
+            // 遊んでいるゲームがあれば、画面を閉じても終わらない（遊び終わってから終わる）
+            let limit = if life.ping_seen { idle } else { idle.max(120) };
+            if now.duration_since(life.last_ping) > Duration::from_secs(limit) && !playing {
+                life.running = false;
+            }
+        }
+    }
+
+    /// 終わる合図のあとか。初めて気づいたときは、遊んでいる途中のものをそこまで記録し、AS の途中の結果を書き、
+    /// 裏の処理に止まるよう頼み、on_quit を呼ぶ（二重起動を防ぐ印を手放す）。終わってよいなら true
+    pub fn quit_step(&mut self, app: &App, on_quit: &mut dyn FnMut()) -> bool {
+        if app.running() {
+            return false;
+        }
+        let now = Instant::now();
+        if self.stop_until.is_none() {
+            {
+                let _g = app.serial.lock().unwrap_or_else(|e| e.into_inner());
+                app.play_tick(true);
+                updates::save_pending_logged(app, true);
+            }
+            self.stop_until = Some(now + Duration::from_secs(app.args.quit_wait_seconds));
+            app.jobs.request_stop();
+            on_quit();
+        }
+        !app.jobs.is_busy() || self.stop_until.is_some_and(|u| now > u)
+    }
+}
+
+/// 待ち受けを止めたあと：終わった処理の後始末と、遊んでいる途中のもの・AS の途中の結果を書けるだけ書く（途中で止まったときも）
+pub fn finish(app: &App) {
+    if let Ok(_g) = app.serial.try_lock() {
+        app.complete_finished_jobs();
+    }
+    let _g = app.serial.lock().unwrap_or_else(|e| e.into_inner());
+    app.play_tick(true);
+    updates::save_pending_logged(app, true);
+}
