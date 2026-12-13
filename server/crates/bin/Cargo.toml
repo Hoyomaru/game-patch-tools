@@ -3,7 +3,7 @@ name = "owned-web"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "所持チェックのサーバー（前の PowerShell 版 owned-web.ps1 を書き直した Rust 版）。起動と -Restore"
+description = "Ludifolio のサーバー（前の PowerShell 版 owned-web.ps1 を書き直した Rust 版）。起動と -Restore"
 publish.workspace = true
 
 [dependencies]

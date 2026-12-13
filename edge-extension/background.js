@@ -1,11 +1,11 @@
-// Game Patch Tools の service worker。
+// Ludifolio の service worker。
 // - ブックマーク係：お気に入りを実際に書き換える。content.js からの「plan」（何をするか数える）と「apply」（書き換える）だけを受け付ける。
 // - AS Patch Finder：apf-shim.js から頼まれた通信（決まった 2 つの行き先だけ）。
 'use strict';
 importScripts('ops.js');
 const { planOps, parsePayload, isTrustedSender } = self.GptBookmarkOps;
 
-// この拡張機能の content script で、所持チェックが開く www.dlsite.com/maniax/ のページからの頼みだけ受け付ける
+// この拡張機能の content script で、Ludifolio が開く www.dlsite.com/maniax/ のページからの頼みだけ受け付ける
 const fromDlsite = (sender) => isTrustedSender(sender, chrome.runtime.id);
 
 async function apply(payload) {
@@ -33,7 +33,7 @@ async function apply(payload) {
 // ---------- AS Patch Finder（apf.js）の通信 ----------
 // 受け付けるのは、AS か DLsite の作品ページで動くこの拡張機能の content script からの、次の 2 つだけ。
 // - DLsite の更新情報の API（GET）
-// - 所持チェックへ結果を送る http://127.0.0.1:<port>/api/as-results（POST。AS のページからだけ）
+// - Ludifolio へ結果を送る http://127.0.0.1:<port>/api/as-results（POST。AS のページからだけ）
 const AS_ORIGINS = ['https://www.anime-sharing.com', 'https://anime-sharing.com'];
 function apfPageOf(sender) {
   try {

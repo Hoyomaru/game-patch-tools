@@ -1,4 +1,4 @@
-// Game Patch Tools：AS Patch Finder の本体（前は Tampermonkey のユーザースクリプト as-patch-finder.user.js）。
+// Ludifolio：AS Patch Finder の本体（前は Tampermonkey のユーザースクリプト as-patch-finder.user.js）。
 // 検索結果のタイトルからバージョン・作品コード・更新日を抜き出し、作品ごとにまとめて最新版をハイライトする。
 // 作品コードのリストを順番に自動検索して、見つかったスレッドの URL を集める。
 // 持っている作品・気になる作品の印を AS のページに、検索結果を DLsite の作品ページに出す。
@@ -365,7 +365,7 @@ self.GptApfShim.ready.then(function () {
     return ld && rd && ld !== '0000-00-00' ? sign(cmpStr(rd, ld)) : 'unknown';
   }
 
-  // 所持チェックから渡される「持っている作品」のリスト：「RJ01234567~1.02,RJ07654321,…」
+  // Ludifolio から渡される「持っている作品」のリスト：「RJ01234567~1.02,RJ07654321,…」
   // 戻り値: { codes: [...], versions: { 作品コード: 手元の版 } }
   function parseOwnedList(text) {
     const codes = [], versions = {};
@@ -380,7 +380,7 @@ self.GptApfShim.ready.then(function () {
     return { codes, versions };
   }
 
-  // 所持チェック（Web の画面）から開いたときの「結果の送り先」：「…&apf-return=<port>.<合言葉>」
+  // Ludifolio（Web の画面）から開いたときの「結果の送り先」：「…&apf-return=<port>.<合言葉>」
   // 戻り値: { list: 作品のリストの部分, ret: { port, token } | null }（port・合言葉の形が違えば null）
   function splitReturn(hashBody) {
     const s = String(hashBody || '');
@@ -397,15 +397,15 @@ self.GptApfShim.ready.then(function () {
     return (current || []).filter(c => !keep.has(c));
   }
 
-  // 所持チェックへ送る中身（TSV と同じ見出しと行）
+  // Ludifolio へ送る中身（TSV と同じ見出しと行）
   function returnPayload(head, rows, done) {
     return { head, rows, done: !!done };
   }
 
-  // 所持チェックに届かなかったときに、ほかの知らせのあとへ付け続ける一言
+  // Ludifolio に届かなかったときに、ほかの知らせのあとへ付け続ける一言
   function returnNote(failed, blocked = false) {
-    if (blocked) return '（所持チェックに断られました。起動し直して合言葉が変わっています。所持チェックの「AS で更新を調べる」から開き直すか、結果を TSV で保存して読み込んでください）';
-    return failed ? '（所持チェックに届きませんでした。所持チェックを起動し直したときは、所持チェックの「AS で更新を調べる」から開き直してください。結果はこのパネルと TSV に残っています）' : '';
+    if (blocked) return '（Ludifolio に断られました。起動し直して合言葉が変わっています。Ludifolio の「AS で更新を調べる」から開き直すか、結果を TSV で保存して読み込んでください）';
+    return failed ? '（Ludifolio に届きませんでした。Ludifolio を起動し直したときは、Ludifolio の「AS で更新を調べる」から開き直してください。結果はこのパネルと TSV に残っています）' : '';
   }
 
   // 今の検索対象（queue）に入っていない作品のコード。検索結果か作品名が保存されているもの。
@@ -846,8 +846,8 @@ self.GptApfShim.ready.then(function () {
   const auto = loadAuto();
   let running = false, stopReq = false, panel = null, panelView = 'unmarked', lockTimer = null;
   let stopCtl = null;         // 「一時停止」で、待っている検索の通信も打ち切る
-  let returnFailed = false;   // 今回の検索で、所持チェックに結果が届かなかったか（あとで届けば下ろす）
-  let returnBlocked = false;  // 所持チェックに合言葉を断られた（起動し直した）。この送り先には、もう送らない
+  let returnFailed = false;   // 今回の検索で、Ludifolio に結果が届かなかったか（あとで届けば下ろす）
+  let returnBlocked = false;  // Ludifolio に合言葉を断られた（起動し直した）。この送り先には、もう送らない
   const FETCH_TIMEOUT_MS = 30000;
   const LOCK_TTL_MS = 90000;  // ロックの期限（裏のタブではタイマーが遅れるので、待ちの中でも更新する）
   // 「一時停止」：止める印を立て、待っている通信を打ち切る
@@ -1148,11 +1148,11 @@ self.GptApfShim.ready.then(function () {
     }
   }
 
-  // ---- 所持チェック（Web の画面）へ直接送る ----
+  // ---- Ludifolio（Web の画面）へ直接送る ----
   //   #apf-owned=…&apf-return=<port>.<合言葉> で開いたときだけ。届かなくても検索は続け、結果はパネルと TSV に残る
   const RETURN_TTL_MS = 24 * 60 * 60 * 1000;
   // 送るのはいつもリスト全部の結果なので、1 件ごとには送らず、30 秒に 1 回までにする（リストが大きいと、
-  // 送るたびに所持チェックが全部を読み直して画面が止まるため）。最初の 1 件と、止めたとき・終わったときは必ず送る
+  // 送るたびに Ludifolio が全部を読み直して画面が止まるため）。最初の 1 件と、止めたとき・終わったときは必ず送る
   const OWNED_SEND_EVERY_MS = 30 * 1000;
   let ownedSentAt = 0, ownedUnsent = false;
   function sendToOwnedSoon(now = Date.now()) {
@@ -1167,7 +1167,7 @@ self.GptApfShim.ready.then(function () {
     if (!r || returnBlocked || auto.list !== 'owned' || Date.now() - r.at > RETURN_TTL_MS || typeof GM_xmlhttpRequest !== 'function') return Promise.resolve('');
     const failed = () => { const first = !returnFailed; returnFailed = true; if (first && !done) autoMsg(msgText); res0(''); };
     let res0 = () => {};
-    // 合言葉を断られた（所持チェックを起動し直した）ら、この送り先にはもう送らない（毎回すべての結果を送り直さない）
+    // 合言葉を断られた（Ludifolio を起動し直した）ら、この送り先にはもう送らない（毎回すべての結果を送り直さない）
     const blocked = () => { returnBlocked = true; autoMsg(msgText); res0(''); };
     return new Promise(res => { res0 = res; GM_xmlhttpRequest({
       method: 'POST',
@@ -1177,7 +1177,7 @@ self.GptApfShim.ready.then(function () {
       timeout: 15000,
       // 届いたら、前に届かなかった印を下ろす（届くようになったのに「届きませんでした」と出し続けない）
       onload: x => {
-        if (x.status === 200) { const was = returnFailed; returnFailed = false; if (was && !done) autoMsg(msgText); res(done ? '（所持チェックに送りました）' : ''); }
+        if (x.status === 200) { const was = returnFailed; returnFailed = false; if (was && !done) autoMsg(msgText); res(done ? '（Ludifolio に送りました）' : ''); }
         else if (x.status === 403) blocked();
         else failed();
       },
@@ -1191,7 +1191,7 @@ self.GptApfShim.ready.then(function () {
     .filter(Boolean).join(' ');
 
   // 列：作品コード・種類・見つけ方・最新・バージョン・パッチ/翻訳・新着/更新・URL・タイトル・印・リスト・手元の版・手元と比べて
-  // （所持チェックの「ASの結果を読み込む」は見出しの名前で列を探す。後ろに列を足すのはかまわない）
+  // （Ludifolio の「ASの結果を読み込む」は見出しの名前で列を探す。後ろに列を足すのはかまわない）
   const TSV_HEAD = ['作品コード', '種類', '見つけ方', '最新', 'バージョン', 'パッチ/翻訳', '新着/更新', 'URL', 'タイトル',
     '印', 'リスト', '手元の版', '手元と比べて'];
   function exportRows(onlyFound, onlyLatest) {
@@ -1369,7 +1369,7 @@ self.GptApfShim.ready.then(function () {
     ta.value = pasteText;
     const paste = el('div', { style: pasteOpen ? '' : 'display:none' },
       el('div', {}, 'RJ番号を貼り付けてください（ほかの文字が混ざっていてもOK）。検索対象がこのリストに置き換わります。前回までの検索結果は残ります。' +
-        '「RJ番号 [タブ] 作品名」の行なら作品名も読み込み、RJ番号で見つからないときに作品名でも検索します（所持チェックの「ASで検索」がこの形でコピーします）。'),
+        '「RJ番号 [タブ] 作品名」の行なら作品名も読み込み、RJ番号で見つからないときに作品名でも検索します（Ludifolio の「ASで検索」がこの形でコピーします）。'),
       ta,
       el('div', { class: 'apf-row' },
         el('button', { type: 'button', onclick: () => {
@@ -1396,7 +1396,7 @@ self.GptApfShim.ready.then(function () {
       el('h3', {}, '自動検索（作品コードで順番に検索）'),
       el('div', { class: 'apf-row' }, el('label', {}, 'リスト ', listSel),
         auto.list === 'owned' ? el('span', { class: 'apf-weak' },
-          '所持チェックの更新の画面の「AS で更新を調べる」で入ります。手元の版を入れると、ASの最新と比べます。') : null),
+          'Ludifolio の更新の画面の「AS で更新を調べる」で入ります。手元の版を入れると、ASの最新と比べます。') : null),
       el('div', { class: 'apf-row apf-sum' }, summaryText(s)),
       el('div', { class: 'apf-prog' }, el('div', { style: `width:${progWidth(s)}` })),
       el('div', { class: 'apf-row' },
@@ -1561,7 +1561,7 @@ self.GptApfShim.ready.then(function () {
     renderPanel();
   }
 
-  // 所持チェックから渡された、フォルダ名から読んだ手元の版を入れる。手で入れた版は上書きしない。
+  // Ludifolio から渡された、フォルダ名から読んだ手元の版を入れる。手で入れた版は上書きしない。
   // フォルダ名から版が読めなくなった作品は、前にフォルダ名から入れた版を消す
   function setFolderVersions(codes, versions) {
     const m = readMap(LOCAL_KEY);
@@ -1590,7 +1590,7 @@ self.GptApfShim.ready.then(function () {
       if (m[1] === 'owned') {
         // %xx は分けてから戻す（parseOwnedList が版ごとに戻す）
         const sp = splitReturn(m[2]);
-        // 所持チェック（Web の画面）から開いたときは、検索の結果をそちらへ直接送る（24 時間だけ）。
+        // Ludifolio（Web の画面）から開いたときは、検索の結果をそちらへ直接送る（24 時間だけ）。
         // 検索の途中はリストを入れ替えないので、送り先も変えない（今のリストの結果を、新しい送り先に送らない）
         if (running) { autoMsg('検索の途中なので、新しいリストには入れ替えません。「一時停止」してから開き直してください。'); renderPanel(); return; }
         const o = parseOwnedList(sp.list);
@@ -1709,4 +1709,4 @@ self.GptApfShim.ready.then(function () {
   } else if (/(^|\.)dlsite\.com$/.test(location.hostname)) {
     showDlsiteBox();
   }
-}).catch((e) => console.error('[Game Patch Tools] AS Patch Finder を始められませんでした', e));
+}).catch((e) => console.error('[Ludifolio] AS Patch Finder を始められませんでした', e));

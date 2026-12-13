@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 #[derive(Debug, Clone)]
 pub struct Args {
-    /// 設定・記録・バックアップの置き場。None なら所持チェックの置き場（拡張機能 edge-extension/ のある場所）
+    /// 設定・記録・バックアップの置き場。None なら Ludifolio の置き場（拡張機能 edge-extension/ のある場所）
     pub data_dir: Option<PathBuf>,
     /// 0 なら 8731〜8740 の空いているもの
     pub port: u16,

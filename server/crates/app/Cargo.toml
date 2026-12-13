@@ -3,7 +3,7 @@ name = "owned-app"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "所持チェックの App の状態と操作（道順・裏の処理の後始末・終わり方）。HTTP の部品は持たない"
+description = "Ludifolio の App の状態と操作（道順・裏の処理の後始末・終わり方）。HTTP の部品は持たない"
 publish.workspace = true
 
 [lib]

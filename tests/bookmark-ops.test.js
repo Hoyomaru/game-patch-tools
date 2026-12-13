@@ -1,4 +1,4 @@
-// 拡張機能「Game Patch Tools」のブックマーク係の判定部分（edge-extension/ops.js）のテスト。
+// 拡張機能「Ludifolio」のブックマーク係の判定部分（edge-extension/ops.js）のテスト。
 // 実行: node --test "tests/*.test.js"（Node.js 22 以上。22・24 はフォルダを渡すと読めないので、ファイルを glob で渡す）
 // 作品名はすべて架空のものです。
 'use strict';
@@ -134,7 +134,7 @@ test('namesText: 最初の 5 件と、残りの数', () => {
   assert.equal(ops.namesText([]), '');
 });
 
-test('resultText: 結果の一言は、所持チェックの画面のボタン名（済んだ）にそろえる', () => {
+test('resultText: 結果の一言は、Ludifolio の画面のボタン名（済んだ）にそろえる', () => {
   const t = ops.resultText('delete', { removed: 2, added: 0, moved: 0, failed: 1 }, {});
   assert.match(t, /2 件を消しました/);
   assert.match(t, /1 件はできませんでした/);

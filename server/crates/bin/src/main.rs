@@ -1,11 +1,11 @@
-// 所持チェックの exe。前の PowerShell 版（owned-web.ps1 など）を Rust に書き直したもの。
+// Ludifolio の exe。前の PowerShell 版（owned-web.ps1 など）を Rust に書き直したもの。
 // 前の版のファイルは消した（git の履歴にある）。コメントの「owned-core.ps1 の 〜」などは、元にした前の版の名前。
 // 画面は GPUI の窓（crates/gui。Windows だけ）。窓を閉じたら終わる。2 つ目の起動は、開いている窓を前に出して終わる。
 // 拡張機能のために、この PC の中（http://127.0.0.1）だけで待ち受け、起動のたびに作る合言葉がない操作は断る。
 // -NoBrowser（テスト用）のときは窓を開かず、合図（/api/ping）が途絶えたら自分で終わる。
 // 起動の引数は前の版（owned-web.ps1）と同じ（args.rs）。
-// 窓を持たない exe（ターミナルの窓を出さない）。この exe を「所持チェック.exe」の名前で置いて使う。
-// 初めてのときは、デスクトップに「所持チェック」のショートカットを置いて知らせる（shell::first_run_notice）。
+// 窓を持たない exe（ターミナルの窓を出さない）。この exe を「Ludifolio.exe」の名前で置いて使う。
+// 初めてのときは、デスクトップに「Ludifolio」のショートカットを置いて知らせる（shell::first_run_notice）。
 // 引数が「-Restore」で始まるときは、Edge のブックマークを戻す別プロセスとして動く（restore.rs）
 // 個人のデータは exe の横の data\ に置く（-DataDir で変えられる）。前は exe の横に直接置いていたので、
 // -DataDir がないときは、起動のたびに前の置き場に残っている物を data\ へ移す（owned_app::relocate）
@@ -63,16 +63,16 @@ fn fail(data_dir: &Path, no_browser: bool, msg: &str) -> ! {
     fsx::write_log(data_dir, msg);
     if !no_browser {
         let what = if STARTED.load(Ordering::SeqCst) {
-            "所持チェックが途中で止まりました。"
+            "Ludifolio が途中で止まりました。"
         } else {
-            "所持チェックを起動できませんでした。"
+            "Ludifolio を起動できませんでした。"
         };
         winsys::error_box(
             &format!(
                 "{what}\n\n{msg}\n\n（{} にも書きました）",
                 data_dir.join("owned-web-error.log").display()
             ),
-            "所持チェック",
+            "Ludifolio",
         );
     }
     std::process::exit(1)
@@ -113,7 +113,7 @@ fn read_live_lock(path: &Path) -> Option<(u16, String, u32)> {
     winsys::process_alive(pid).then_some((port, token, pid))
 }
 
-/// 動いている所持チェックに「窓を前に出して」と頼む（POST /api/show）。答えが 200 なら true
+/// 動いている Ludifolio に「窓を前に出して」と頼む（POST /api/show）。答えが 200 なら true
 fn ask_show(port: u16, token: &str) -> bool {
     use std::io::{Read, Write};
     let Ok(mut s) = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(3))

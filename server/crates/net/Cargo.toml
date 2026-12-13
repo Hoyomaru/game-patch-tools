@@ -3,7 +3,7 @@ name = "net"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "所持チェックのネットの部品（表紙・作品名を取る。ureq）"
+description = "Ludifolio のネットの部品（表紙・作品名を取る。ureq）"
 publish.workspace = true
 
 # Windows は TLS も証明書も Windows のもの、プロキシは Windows の設定

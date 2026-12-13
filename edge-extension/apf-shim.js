@@ -1,8 +1,8 @@
-// Game Patch Tools：AS Patch Finder（apf.js）のための、Tampermonkey の GM_* の代わり。
+// Ludifolio：AS Patch Finder（apf.js）のための、Tampermonkey の GM_* の代わり。
 // - 保存：起動時に chrome.storage.local の apf-* を手元の写しに読み込み、GM_getValue はその写しから、すぐに返す。
 //   GM_setValue は写しと chrome.storage.local の両方に書く。ほかのタブの書き込みは chrome.storage.onChanged で写しに取り込む。
 // - 通信：GM_xmlhttpRequest は service worker（background.js）に頼んで fetch してもらう。
-//   行き先は DLsite の更新情報の API と、所持チェック（127.0.0.1）の /api/as-results だけ（ほかは background.js が断る）。
+//   行き先は DLsite の更新情報の API と、Ludifolio（127.0.0.1）の /api/as-results だけ（ほかは background.js が断る）。
 'use strict';
 (function (root) {
   const PREFIX = 'apf-';
@@ -42,7 +42,7 @@
     chrome.storage.local.set({ [key]: value }).catch((e) => {
       const mine = pending[key], i = mine ? mine.indexOf(value) : -1;
       if (i >= 0) mine.splice(i, 1);
-      console.error('[Game Patch Tools] 保存に失敗しました', key, e);
+      console.error('[Ludifolio] 保存に失敗しました', key, e);
     });
   }
 

@@ -54,7 +54,7 @@ if ($files.Count -eq 0) { Write-Host "テストのファイルがありません
 $Parallel = [Math]::Max(1, $Parallel)
 Write-Host "== Pester（$($files.Count) ファイル、$Parallel 本ずつ同時に）" -ForegroundColor Cyan
 
-$logDir = Join-Path ([IO.Path]::GetTempPath()) ('game-patch-tools-tests-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$logDir = Join-Path ([IO.Path]::GetTempPath()) ('ludifolio-tests-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Path $logDir | Out-Null
 $queue = New-Object Collections.Queue
 foreach ($f in $files) { $queue.Enqueue($f) }

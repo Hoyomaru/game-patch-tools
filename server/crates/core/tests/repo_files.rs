@@ -69,16 +69,16 @@ fn source_files_are_not_ignored() {
 
 #[test]
 fn launcher_bat_calls_owned_start() {
-    // It: 所持チェック.bat は owned-start.ps1 を呼ぶ（日本語の名前は .bat に書かない。日本語でない Windows で化ける）
-    let bytes = std::fs::read(root().join("所持チェック.bat")).unwrap();
+    // It: Ludifolio.bat は owned-start.ps1 を呼ぶ（日本語の名前は .bat に書かない。日本語でない Windows で化ける）
+    let bytes = std::fs::read(root().join("Ludifolio.bat")).unwrap();
     assert_eq!(bytes.iter().filter(|b| **b > 0x7f).count(), 0);
     assert!(String::from_utf8_lossy(&bytes).contains("owned-start.ps1"));
 }
 
 #[test]
 fn built_exe_and_first_run_mark_are_ignored() {
-    // It: 所持チェック.exe（Rust 版を組み立てた物か Release の物）と、初回の印は git に入れない
-    let names = vec!["所持チェック.exe".to_string(), "owned-first-run.done".to_string()];
+    // It: Ludifolio.exe（Rust 版を組み立てた物か Release の物）と、初回の印は git に入れない
+    let names = vec!["Ludifolio.exe".to_string(), "owned-first-run.done".to_string()];
     assert_eq!(ignored(&names).len(), 2);
 }
 
@@ -118,7 +118,7 @@ fn only_start_and_test_scripts_at_root() {
 fn winforms_and_trial_launcher_are_gone() {
     // It: WinForms 版（owned-gui.ps1）と、試し用の起動ファイルはもうない
     assert!(!root().join("owned-gui.ps1").exists());
-    assert!(!root().join("所持チェック（新しい画面）.bat").exists());
+    assert!(!root().join("Ludifolio（新しい画面）.bat").exists());
 }
 
 #[test]

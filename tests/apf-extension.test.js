@@ -1,4 +1,4 @@
-// 拡張機能「Game Patch Tools」の AS Patch Finder まわり（edge-extension/apf-shim.js と background.js の通信の受け口、
+// 拡張機能「Ludifolio」の AS Patch Finder まわり（edge-extension/apf-shim.js と background.js の通信の受け口、
 // 版の受け渡し）のテスト。
 // chrome.* は作り物を渡す。作品コード・port・合言葉はすべて架空のものです。
 'use strict';
@@ -137,7 +137,7 @@ test('background: DLsite の更新情報は AS と DLsite の作品ページか�
   assert.equal(b.fetched[0].init.credentials, 'omit');
 });
 
-test('background: 所持チェックへの POST は AS のページからだけ', async () => {
+test('background: Ludifolio への POST は AS のページからだけ', async () => {
   const b = loadBackground();
   assert.deepEqual(await b.send(POST, { id: 'me', url: 'https://anime-sharing.com/threads/x/' }), { status: 200, responseText: 'body' });
   assert.ok((await b.send(POST, DL)).error);

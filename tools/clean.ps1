@@ -23,7 +23,7 @@ $ErrorActionPreference = 'Stop'
 # 個人のデータ・組み立て結果（.gitignore にあり、3 の一覧に出さない物）。根からの / 区切りで、フォルダは / で終わる
 $personal = @(
     'data/',
-    # 前に根へ直接置いていたときの名前（所持チェックを起動すると data\ へ移す）
+    # 前に根へ直接置いていたときの名前（Ludifolio を起動すると data\ へ移す）
     'owned-gui-settings.json', 'owned-links.json', 'owned-library.json', 'owned-library-notes.json',
     'as-results.json', 'dlsite-search-cache.json', 'owned-first-run.done', 'owned-web.lock',
     'restore-status.json', 'restore-status.json.cancel',
@@ -107,7 +107,7 @@ try {
         if (-not $line.StartsWith('!! ')) { continue }
         $path = $line.Substring(3).Trim('"')
         if ($personal -contains $path) { continue }
-        # 起動用の exe（所持チェック.exe）と、起動できなかったときの記録
+        # 起動用の exe（Ludifolio.exe）と、起動できなかったときの記録
         if ($path -match '^[^/]+\.exe$' -or $path -match '^owned-web-error(\.\d+)?\.log$') { continue }
         $item = Get-Item -LiteralPath $path -Force
         '{0}  {1,10}  {2}' -f $item.LastWriteTime.ToString('yyyy-MM-dd'), (Format-Size (Get-Size $path)), $path

@@ -1,4 +1,4 @@
-﻿# 起動（所持チェック.bat → owned-start.ps1）のテスト。
+﻿# 起動（Ludifolio.bat → owned-start.ps1）のテスト。
 # 実行: powershell.exe -NoProfile -Command "Invoke-Pester -Script tests/owned-start.Tests.ps1 -EnableExit"
 # Pester 3.4（Windows に最初から入っているもの）で動きます。
 # 本物の cargo・exe は使わない：TestDrive に、作り物の cargo（.cmd）と exe（中身はただの文字）を置く。
@@ -11,11 +11,6 @@ function New-StartDir([string]$Name) {
   New-Item -ItemType Directory -Force (Join-Path $d 'server') | Out-Null
   Set-Content -LiteralPath (Join-Path $d 'server\Cargo.toml') -Value '[package]' -Encoding ASCII
   $d
-}
-
-# 前の起動役の代わり（C# で作った .NET の exe）
-function New-DotNetExe([string]$Path) {
-  Add-Type -TypeDefinition 'public static class OldLauncher { public static void Main() { } }' -OutputAssembly $Path -OutputType ConsoleApplication
 }
 
 # 作り物の cargo。build のときに、組み立てた物の場所へ $Content を書き、$Code で終わる。受け取った引数は args.txt に書く
@@ -42,7 +37,7 @@ Describe 'Update-LauncherExe' {
     Update-LauncherExe $p.Built $p.Exe | Should Be 'missing'
     Test-Path -LiteralPath $p.Exe | Should Be $false
   }
-  It '組み立てた物を「所持チェック.exe」に置き、同じ中身なら置き直さない' {
+  It '組み立てた物を「Ludifolio.exe」に置き、同じ中身なら置き直さない' {
     New-Item -ItemType Directory -Force (Split-Path -Parent $p.Built) | Out-Null
     [IO.File]::WriteAllText($p.Built, 'v1')
     Update-LauncherExe $p.Built $p.Exe | Should Be 'copied'
@@ -68,7 +63,7 @@ Describe 'Update-LauncherExe' {
 }
 
 Describe 'Start-Owned' {
-  It 'cargo があれば組み立てて「所持チェック.exe」に置き、exe で起動する' {
+  It 'cargo があれば組み立てて「Ludifolio.exe」に置き、exe で起動する' {
     $d = New-StartDir 'build'
     $cargo = New-FakeCargo $d 'built'
     Start-Owned $d $cargo -NoStart 6>$null | Should Be 'exe'
@@ -103,33 +98,43 @@ Describe 'Start-Owned' {
     $script:LastNotice | Should Match ([regex]::Escape($ReleaseUrl))
   }
 
-  It '前の起動役（C# の .NET の exe）のままなら、起動せずに Release から取るよう知らせる' {
-    $d = New-StartDir 'old'
-    New-DotNetExe (Get-StartPaths $d).Exe
-    $script:LastNotice = ''
-    Start-Owned $d '' -NoStart | Should Be 'old'
-    $script:LastNotice | Should Match '前の版'
-    $script:LastNotice | Should Match ([regex]::Escape($ReleaseUrl))
-  }
-
-  It '前の起動役のままでも、cargo があれば組み立てた exe に置き換えて起動する' {
-    $d = New-StartDir 'oldbuild'
-    New-DotNetExe (Get-StartPaths $d).Exe
+  It '前の名前の exe（所持チェック.exe）は、組み立てた Ludifolio.exe を置いたら消す' {
+    $d = New-StartDir 'rename'
+    $p = Get-StartPaths $d
+    [IO.File]::WriteAllText($p.OldExe, 'old')
     $cargo = New-FakeCargo $d 'built'
     Start-Owned $d $cargo -NoStart 6>$null | Should Be 'exe'
-    (Get-Content -LiteralPath (Get-StartPaths $d).Exe -Raw).Trim() | Should Be 'built'
+    Test-Path -LiteralPath $p.OldExe | Should Be $false
+    (Get-Content -LiteralPath $p.Exe -Raw).Trim() | Should Be 'built'
+  }
+
+  It '前の名前の exe しかなく作れもしないときは、消さずに Release から取るよう知らせる' {
+    $d = New-StartDir 'renamemissing'
+    $p = Get-StartPaths $d
+    [IO.File]::WriteAllText($p.OldExe, 'old')
+    $script:LastNotice = ''
+    Start-Owned $d '' | Should Be 'missing'
+    Test-Path -LiteralPath $p.OldExe | Should Be $true
+    $script:LastNotice | Should Match ([regex]::Escape($ReleaseUrl))
   }
 }
 
-Describe 'Test-DotNetExe' {
-  It '.NET の exe だけを見分ける' {
-    $net = Join-Path $TestDrive 'net.exe'
-    New-DotNetExe $net
-    Test-DotNetExe $net | Should Be $true
-    Test-DotNetExe (Join-Path ([Environment]::SystemDirectory) 'where.exe') | Should Be $false
-    $text = Join-Path $TestDrive 'text.exe'
-    [IO.File]::WriteAllText($text, 'MZ')
-    Test-DotNetExe $text | Should Be $false
-    Test-DotNetExe (Join-Path $TestDrive 'ない.exe') | Should Be $false
+Describe 'Remove-OldLauncher' {
+  $d = New-StartDir 'oldexe'
+  $p = Get-StartPaths $d
+
+  It '前の名前の exe がなければ何もしない' {
+    [IO.File]::WriteAllText($p.Exe, 'new')
+    Remove-OldLauncher $p.OldExe $p.Exe | Should Be 'none'
+  }
+  It '動いていて消せないときは残し、次に開いたときにまた試す' {
+    [IO.File]::WriteAllText($p.OldExe, 'old')
+    $held = [IO.File]::Open($p.OldExe, 'Open', 'Read', 'Read')
+    try {
+      Remove-OldLauncher $p.OldExe $p.Exe 3>$null | Should Be 'locked'
+    } finally { $held.Dispose() }
+    Test-Path -LiteralPath $p.OldExe | Should Be $true
+    Remove-OldLauncher $p.OldExe $p.Exe | Should Be 'removed'
+    Test-Path -LiteralPath $p.OldExe | Should Be $false
   }
 }

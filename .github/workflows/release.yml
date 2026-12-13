@@ -1,5 +1,5 @@
-# Release を作ったら（gh release create vX.Y.Z）、Rust 版のサーバーを組み立てて「所持チェック.exe」にし、
-# 全部入りの ZIP（そのタグの git の中身＋所持チェック.exe）を、その Release に付ける。
+# Release を作ったら（gh release create vX.Y.Z）、Rust 版のサーバーを組み立てて「Ludifolio.exe」にし、
+# 全部入りの ZIP（そのタグの git の中身＋Ludifolio.exe）を、その Release に付ける。
 # 付け直したいときは、Actions の画面からタグを指定して動かす（同じ名前の ZIP は置き換える）
 name: Release
 
@@ -39,11 +39,11 @@ jobs:
           $b = [IO.File]::ReadAllBytes($exe)
           $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
           if ($sub -ne 2) { Write-Host "::error::窓を持たない exe ではありません（サブシステム $sub）"; exit 1 }
-          $zip = Join-Path $PWD "game-patch-tools-$env:TAG.zip"
-          git archive --format=zip --prefix=game-patch-tools/ -o $zip HEAD
+          $zip = Join-Path $PWD "ludifolio-$env:TAG.zip"
+          git archive --format=zip --prefix=ludifolio/ -o $zip HEAD
           if ($LASTEXITCODE) { exit 1 }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $z = [IO.Compression.ZipFile]::Open($zip, 'Update')
-          try { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $exe, 'game-patch-tools/所持チェック.exe', 'Optimal') } finally { $z.Dispose() }
+          try { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $exe, 'ludifolio/Ludifolio.exe', 'Optimal') } finally { $z.Dispose() }
           gh release upload $env:TAG $zip --clobber
           if ($LASTEXITCODE) { exit 1 }

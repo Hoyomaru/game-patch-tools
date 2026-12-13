@@ -311,7 +311,7 @@ test('手元の版と最新の比べ方', () => {
   assert.equal(apf.compareLocal('1.0.2', apf.rankThreads([T('RJ01 Game Ver26.10.03')]).latest), 'unknown');
 });
 
-test('所持チェックから渡される持っている作品のリスト', () => {
+test('Ludifolio から渡される持っている作品のリスト', () => {
   assert.deepEqual(apf.parseOwnedList('RJ01234567~1.02, rj07654321 ,RJ01234567,BAD,VJ012345~23.11.13'), {
     codes: ['RJ01234567', 'RJ07654321', 'VJ012345'],
     versions: { RJ01234567: '1.02', VJ012345: '23.11.13' },
@@ -340,15 +340,15 @@ test('parseOwnedList は apf-return を作品と読まない', () => {
   assert.deepEqual(apf.parseOwnedList(apf.splitReturn(`RJ01234567&apf-return=8731.${'a'.repeat(64)}`).list).codes, ['RJ01234567']);
 });
 
-test('所持チェックへ送る中身', () => {
+test('Ludifolio へ送る中身', () => {
   assert.deepEqual(apf.returnPayload(['作品コード'], [['RJ01234567']], true), { head: ['作品コード'], rows: [['RJ01234567']], done: true });
   assert.equal(apf.returnPayload([], [], 0).done, false);
 });
 
-test('所持チェックに届かなかったことは、ほかの知らせのあとにも残す', () => {
+test('Ludifolio に届かなかったことは、ほかの知らせのあとにも残す', () => {
   assert.equal(apf.returnNote(false), '');
-  assert.match(apf.returnNote(true), /所持チェックに届きませんでした/);
-  assert.match(apf.returnNote(false, true), /所持チェックに断られました/);
+  assert.match(apf.returnNote(true), /Ludifolio に届きませんでした/);
+  assert.match(apf.returnNote(false, true), /Ludifolio に断られました/);
   assert.match(apf.returnNote(true, true), /断られました/);
 });
 
@@ -382,7 +382,7 @@ test('エラーのあとに検索できたら、前回成功したときと比�
   assert.equal(apf.diffResults({ at: 1, threads: [], error: 'x' }, ok.threads), null);
 });
 
-test('所持チェックからのリストは、分けてから版を 1 つずつ戻す（版の中の , で分かれない。壊れた %xx でも止まらない）', () => {
+test('Ludifolio からのリストは、分けてから版を 1 つずつ戻す（版の中の , で分かれない。壊れた %xx でも止まらない）', () => {
   const t = 'a'.repeat(64);
   const sp = apf.splitReturn(`RJ01234567~1%2C2,RJ07654321~v%201.0,RJ01111111~%E0%A4%A&apf-return=8731.${t}`);
   assert.deepEqual(sp.ret, { port: 8731, token: t });

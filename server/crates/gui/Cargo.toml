@@ -3,7 +3,7 @@ name = "owned-gui"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "所持チェックの GPUI の画面（exe を起動すると開く。Windows だけ）"
+description = "Ludifolio の GPUI の画面（exe を起動すると開く。Windows だけ）"
 publish.workspace = true
 
 [dependencies]

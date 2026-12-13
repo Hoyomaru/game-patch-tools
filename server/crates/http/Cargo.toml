@@ -3,7 +3,7 @@ name = "owned-http"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "所持チェックの HTTP の受け口（axum）。要求を app の dispatch に渡す"
+description = "Ludifolio の HTTP の受け口（axum）。要求を app の dispatch に渡す"
 publish.workspace = true
 
 # axum が使う http クレートと名前が重ならないよう、クレートの名前は owned_http にする
