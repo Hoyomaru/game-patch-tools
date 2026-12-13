@@ -1,0 +1,16 @@
+# GPUI の試作（docs/gpui-migration-design.md の段 2）。サーバーの Workspace には入れない
+# （自分だけの [workspace] を持つので、server/Cargo.lock と server\target には混ざらない）。
+# 組み立て：cargo build --release --manifest-path server\crates\spike-gpui\Cargo.toml
+[package]
+name = "spike-gpui"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+gpui-kit = "=0.13.0"
+
+[profile.release]
+strip = true

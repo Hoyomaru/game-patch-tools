@@ -39,3 +39,5 @@ fake-launch.txt
 owned-first-run.done
 # Rust 版のサーバー（server\）を組み立てた物
 /server/target/
+# GPUI の試作（自分だけの Workspace なので、組み立てた物も別の場所）
+/server/crates/spike-gpui/target/
