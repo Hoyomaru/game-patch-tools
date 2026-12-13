@@ -14,3 +14,7 @@ serde_json.workspace = true
 owned-app = { path = "../app" }
 owned-core = { path = "../core" }
 owned-http = { path = "../http" }
+
+[dev-dependencies]
+# exe を起動するテスト（tests/）で答えの形を見る
+regex.workspace = true
