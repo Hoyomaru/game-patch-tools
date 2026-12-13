@@ -9,7 +9,7 @@
 
 ```
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1   # node のテスト、サーバーの exe の組み立て、Pester（8 本同時、約 40 秒）
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Filter owned-web-server-bookmarks   # 1 ファイルだけ
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Filter owned-web-server   # 1 ファイルだけ
 node --test "tests/*.test.js"   # JS だけ
 ```
 
@@ -30,7 +30,7 @@ Rust 版のサーバー（`server/`）を変えたら、README の「テスト�
 - `*.ps1` は **UTF-8（BOM 付き）・CRLF**。BOM がないと 5.1 が CP932 として読んで日本語が化ける。CI が BOM と構文を確かめる。
 - テストは **Pester 3.4**（Windows に最初から入っている版）の書き方。Pester 5 の `BeforeAll`・`-ForEach`・`Should -Be` の形は使えない。
 - サーバーを起動するテストは、ファイルごとに別の port を使う。新しく足すときもほかと重ならない port にする。
-- 「名前で待つ・終わらせる」プロセスの作り物は `tests/fake-process.helpers.ps1` の `New-FakeWaitExe` を使う。`ping` をそのまま名前で扱うと、同時に回る遊んだ時間のテストを止めてしまう。
+- 「名前で待つ・終わらせる」プロセスの作り物は、Rust のテストの部品 `server/crates/bin/tests/common/mod.rs` の `FakeWait` を使う（PING.EXE を毎回ちがう名前で写す）。`ping` をそのまま名前で扱うと、同時に回るほかのテスト（遊んだ時間の作り物も ping）を止めてしまう。
 - 時間のかかるテストファイルを足したら、`ci.yml` の `$shards` に振り分ける（書かないと `rest` で回る）。
 - テストにドライブ文字（`E:` など）を決め打ちしない（CI で落ちる）。
 - 個人のデータ（`.gitignore` に並んでいるもの：設定・ライブラリの目録・ブックマークの写し・セーブの退避など）はコミットしない。テストのデータは作り物（架空の作品名・番号）だけを使う。

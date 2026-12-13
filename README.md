@@ -314,6 +314,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `docs/gpui-migration-design.md` | これからの作り替えの設計（Rust の Workspace 化・Linux で回す CI・画面を GPUI にするかの試し方と段の順） |
 | `server/crates/app/` | サーバーの App の状態と操作：道順（入ってきた要求から答えを作る `server.rs` の `dispatch`。HTTP の部品は使わない）、照らし合わせ・更新・ライブラリ・設定・ツール・ブックマークの道順、裏の処理の後始末、終わり方の見張り（`watch.rs`：合図が途絶えたら終わる・終わる前に遊んだ時間と AS の途中の結果を書く・裏の処理の区切りまで待つ） |
 | `server/crates/http/` | サーバーの HTTP の受け口（axum）。要求を app の `dispatch` に渡し、答えに安全のための見出しを付ける。待ち受けている間は app の `watch.rs` で終わり方を見張る |
+| `server/crates/bin/tests/` | exe そのものを起動して確かめるテスト（前は Pester の `tests/owned-restore.Tests.ps1` など）。`-Restore` の別プロセス（待つ・時間切れ・やめる・番号の使い回し）と、サーバーからそれを使う「バックアップから戻す：Edge」。合言葉つきの HTTP は std の TcpStream で送る。Windows だけで回す |
 | `server/crates/app/tests/` | サーバーの HTTP の振る舞いのテスト（前は Pester の `tests/owned-web-server*.Tests.ps1`）。exe を起動せず、App を作って `dispatch` に合言葉つきの要求を直接渡す。共通の部品は `common/mod.rs`。Linux では、Windows の答えに頼るもの（パスの区切り `\` など）は ignore |
 | `server/crates/core/` | サーバーの中身（作品名の整え・似かたの計算・気になるリストやブックマークの読み書き・手元の候補集め・ライブラリの目録・表紙・遊んだ時間・フォルダ名をそろえる・重なった作品・設定の読み込み・裏の処理の仕組みなど）。画面・HTTP・App の状態は持たない。Linux でもテストする（Windows の答えに頼るテストは Linux では ignore）。settings・library・updates は、App を使う所（道順）だけが `crates/app` の同じ名前のファイルにある |
 | `server/crates/net/` | ネットから取る部品（表紙・作品名。ureq）。Windows は TLS も証明書もプロキシも Windows のもの、ほかの OS は rustls |
@@ -345,9 +346,9 @@ node --test "tests/*.test.js"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1
 ```
 
-1 つのファイルだけなら `-Filter owned-web-server-bookmarks`、exe を組み立て直さないなら `-NoBuild`。サーバーを起動するテストはファイルごとに別の port を使っているので、新しく足すときもほかのファイルと重ならない port にします。
+1 つのファイルだけなら `-Filter owned-web-server`、exe を組み立て直さないなら `-NoBuild`。サーバーを起動するテストはファイルごとに別の port を使っているので、新しく足すときもほかのファイルと重ならない port にします。
 
-サーバーの HTTP の振る舞いのテストは、Pester から Rust へ移しています（`docs/gpui-migration-design.md` の段 6）。移したもの（`server/crates/app/tests/*.rs`。共通の部品は `server/crates/app/tests/common/mod.rs`）は、exe を起動せずに App を作って `dispatch` を直接呼び、`cargo test` で回ります。残りのサーバーのテスト（`tests/owned-web-server*.Tests.ps1`）は、組み立てた exe（`server\target\release\owned-web.exe`。環境変数 `OWNED_WEB_EXE` があればそのパス）を起動して、HTTP で確かめます。Edge のブックマークを戻す別プロセスのテスト（`tests/owned-restore.Tests.ps1`）は、同じ exe を `-Restore …` 付きで動かします。exe の場所は `tests/server-exe.helpers.ps1` で決め、exe がなければ組み立て方を出して止まります。Rust は https://rustup.rs から入れます。
+サーバーの HTTP の振る舞いのテストは、Pester から Rust へ移しています（`docs/gpui-migration-design.md` の段 6）。移したもの（`server/crates/app/tests/*.rs`。共通の部品は `server/crates/app/tests/common/mod.rs`）は、exe を起動せずに App を作って `dispatch` を直接呼び、`cargo test` で回ります。残りのサーバーのテスト（`tests/owned-web-server*.Tests.ps1`）は、組み立てた exe（`server\target\release\owned-web.exe`。環境変数 `OWNED_WEB_EXE` があればそのパス）を起動して、HTTP で確かめます。exe そのものを動かすテスト（Edge のブックマークを `-Restore …` 付きの別プロセスで戻す、など）は `server/crates/bin/tests/*.rs` で、cargo が組み立てた exe を起動します（Windows だけ。Edge の代わりには PING.EXE を毎回ちがう名前で写したものを使う。部品は `server/crates/bin/tests/common/mod.rs` の `FakeWait`）。Pester の exe の場所は `tests/server-exe.helpers.ps1` で決め、exe がなければ組み立て方を出して止まります。Rust は https://rustup.rs から入れます。
 
 JavaScript は Biome の lint でも確かめます（設定は `biome.json`。書式は見ません）。package.json は作らず、版を固定して npx で動かします。指摘が誤りのときは、その行に `biome-ignore` と理由を書きます。
 

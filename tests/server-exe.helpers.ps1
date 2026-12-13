@@ -1,4 +1,4 @@
-﻿# サーバー（Rust 版の exe）を動かすテストで、exe の場所を決める（owned-web-server*.Tests.ps1・owned-restore.Tests.ps1）。
+﻿# サーバー（Rust 版の exe）を動かすテストで、exe の場所を決める（owned-web-server.Tests.ps1）。
 # 環境変数 OWNED_WEB_EXE に exe のパスがあればそれを、なければ server\target\release\owned-web.exe を使う。
 # exe がなければ、組み立て方を書いて止まる（cargo build --release --manifest-path server\Cargo.toml）。
 
