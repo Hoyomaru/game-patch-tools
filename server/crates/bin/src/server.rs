@@ -115,13 +115,7 @@ impl From<Value> for Reply {
     }
 }
 
-#[derive(Debug)]
-pub enum ApiError {
-    /// 利用者向けの文言（400 の { error }）
-    User(String),
-    /// バグ（中身を記録に書いて 500）
-    Bug(String),
-}
+pub use owned_core::error::ApiError;
 
 pub type ApiResult = Result<Reply, ApiError>;
 type Handler = fn(&App, &Req) -> ApiResult;

@@ -1,0 +1,24 @@
+// テストで使う部品：テストごとの一時フォルダ（短い名前は platform::sys::short_path）
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// テストごとの一時フォルダ（呼ぶたびに別の名前。テストは同じプロセスの中で同時に動く）
+pub fn temp_dir(name: &str) -> PathBuf {
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let d = std::env::temp_dir().join(format!(
+        "owned-web-test-{}-{}-{name}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::SeqCst)
+    ));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// temp_dir と同じだが、短い名前（CI の一時フォルダは RUNNER~1 のようになっている）を長い名前に直したもの
+pub fn long_temp_dir(name: &str) -> PathBuf {
+    let d = temp_dir(name);
+    let c = std::fs::canonicalize(&d).unwrap().to_string_lossy().into_owned();
+    PathBuf::from(c.strip_prefix(r"\\?\").unwrap_or(&c))
+}

@@ -10,37 +10,23 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
 mod args;
-mod bookmark_file;
+// 中身は crates/core（owned_core）。今までどおり crate::title のように呼べるようにする
+use owned_core::{bookmark_file, covers, dedupe, fsx, identify, jobs, owned, playtime, rename, stores, title, values, wishlist};
 mod bookmark_tools;
 mod check;
-mod covers;
-mod dedupe;
-mod dotnet_tables;
-mod fsx;
 mod headers;
-mod html_entities;
-mod identify;
 mod import;
-mod jobs;
 mod library;
-mod owned;
-mod patterns;
-mod playtime;
-mod rename;
 mod restore;
 mod server;
 mod settings;
 mod shell;
-mod stores;
 #[cfg(test)]
 mod testutil;
-mod title;
 mod tools;
 mod updates;
-mod values;
 mod web;
 mod winsys;
-mod wishlist;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};

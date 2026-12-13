@@ -161,3 +161,6 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: platform のテスト（ほかの OS の代わり）
         run: cargo test -p platform
+      # 中身のテスト。Windows の答えに頼るもの（パスの区切り・ごみ箱・並び）は Linux では ignore になる
+      - name: core と net のテスト
+        run: cargo test -p owned-core -p net

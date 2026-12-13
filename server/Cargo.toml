@@ -1,9 +1,11 @@
 # 所持チェックのサーバー（Rust）の Workspace。分け方と順番は docs/gpui-migration-design.md
-# - crates/bin：今のサーバー（exe の owned-web）。これから core・net などに分けていく
+# - crates/bin：今のサーバー（exe の owned-web）。道順・App の状態・起動。これから app・http などに分けていく
+# - crates/core：中身（判定・ファイルの読み書き・名前をそろえる処理など）。Linux でもテストする
+# - crates/net：ネットから取る（ureq）
 # - crates/platform：OS の部品（Windows の API と、ほかの OS でテストするための代わり）
 # 組み立てた物の置き場は今までどおり server\target（server\target\release\owned-web.exe など）
 [workspace]
-members = ["crates/bin", "crates/platform"]
+members = ["crates/bin", "crates/core", "crates/net", "crates/platform"]
 resolver = "3"
 
 [workspace.package]
@@ -27,7 +29,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync", "net"] }
 unicode-normalization = "0.1.26"
-# 表紙・作品名を取る。TLS とプロキシの機能は OS ごとに crates/bin/Cargo.toml で選ぶ（Windows は Windows のもの、ほかは rustls）
+# 表紙・作品名を取る。TLS とプロキシの機能は OS ごとに crates/net/Cargo.toml で選ぶ（Windows は Windows のもの、ほかは rustls）
 ureq = { version = "3.6.0", default-features = false }
 # フォルダ・ファイルを選ぶ窓（IFileOpenDialog）とショートカット（IShellLinkW）。COM を使う所だけ windows、ほかは windows-sys
 windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }

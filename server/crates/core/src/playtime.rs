@@ -221,7 +221,7 @@ pub fn step(
 /// 遊んでいる作品のフォルダ（同じか、その中か、それを含む）に触る操作を断る（owned-web-routes.ps1 の Assert-NotPlaying）。
 /// what は「〜してください」の部分
 pub fn assert_not_playing(s: &Sessions, paths: &[String], what: &str) -> Result<(), String> {
-    use crate::import::same_or_under;
+    use crate::rename::same_or_under;
     for ses in s.values() {
         if ses.path.is_empty() {
             continue;

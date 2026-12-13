@@ -185,7 +185,7 @@ impl JobHost {
             return Err("ほかの処理が動いています。終わるのを待ってください。".into());
         }
         Self::remove_ended(&mut inner, now);
-        let id = crate::web::hex(&crate::web::random_bytes::<6>());
+        let id = crate::ids::hex(&crate::ids::random_bytes::<6>());
         let job = Arc::new(Job {
             id: id.clone(),
             kind: kind.to_string(),

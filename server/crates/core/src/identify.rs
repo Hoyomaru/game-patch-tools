@@ -842,11 +842,10 @@ impl SearchCache {
             }
         }
     }
-    #[cfg(test)]
+    /// 覚えている数（テストで使う）
     pub fn len(&self) -> usize {
         self.items.len()
     }
-    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
@@ -965,6 +964,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn units() {
         let d = temp_dir("identify-units");
         let g = d.join("ゲーム");

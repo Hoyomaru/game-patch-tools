@@ -647,6 +647,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "net"
+version = "0.1.0"
+dependencies = [
+ "ureq",
+]
+
+[[package]]
 name = "nix"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -717,6 +724,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "owned-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "fancy-regex",
+ "getrandom 0.4.4",
+ "md-5",
+ "net",
+ "platform",
+ "regex",
+ "serde",
+ "serde_json",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "owned-web"
 version = "0.1.0"
 dependencies = [
@@ -726,13 +749,14 @@ dependencies = [
  "getrandom 0.4.4",
  "httpdate",
  "md-5",
+ "net",
+ "owned-core",
  "platform",
  "regex",
  "serde",
  "serde_json",
  "tokio",
  "unicode-normalization",
- "ureq",
  "zip",
 ]
 

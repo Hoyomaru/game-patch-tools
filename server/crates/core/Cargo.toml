@@ -1,0 +1,23 @@
+[package]
+name = "owned-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "所持チェックの中身（判定・ファイルの読み書き・名前をそろえる処理など。画面や HTTP を持たない）"
+publish.workspace = true
+
+# 標準の core と名前が重ならないよう、クレートの名前は owned_core にする
+[lib]
+name = "owned_core"
+
+[dependencies]
+chrono.workspace = true
+fancy-regex.workspace = true
+getrandom.workspace = true
+md-5.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+unicode-normalization.workspace = true
+net = { path = "../net" }
+platform = { path = "../platform" }

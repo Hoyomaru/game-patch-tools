@@ -58,7 +58,7 @@ impl Candidates {
 }
 
 /// .NET の Path.GetExtension（最後の . から。. が最後なら空）
-pub(crate) fn split_ext(name: &str) -> (&str, &str) {
+pub fn split_ext(name: &str) -> (&str, &str) {
     match name.rfind('.') {
         Some(i) if i + 1 < name.len() => (&name[..i], &name[i..]),
         _ => (name, ""),
@@ -66,7 +66,7 @@ pub(crate) fn split_ext(name: &str) -> (&str, &str) {
 }
 
 /// 名前の最後の部分（Split-Path -Leaf）
-pub(crate) fn leaf(p: &str) -> &str {
+pub fn leaf(p: &str) -> &str {
     p.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or(p)
 }
 
@@ -389,6 +389,7 @@ mod tests {
     use crate::testutil::temp_dir;
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "並びが Windows の CompareStringEx と同じになるのは Windows だけ")]
     fn candidates_and_compare() {
         let d = temp_dir("cands");
         for p in [

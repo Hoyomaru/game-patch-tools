@@ -953,6 +953,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn game_folder_and_root() {
         let d = temp_dir("dedupe-game");
         put(&d, "a\\Game.exe", "x");
@@ -974,6 +975,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn scan_and_saves() {
         let d = temp_dir("dedupe-scan");
         put(&d, "w\\Game.exe", "12345");
@@ -1001,6 +1003,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn copy_and_target_rels() {
         let d = temp_dir("dedupe-copy");
         put(&d, "old\\Game\\Game.exe", "o");
@@ -1040,6 +1043,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "ごみ箱と、パスの区切りが \\ の Windows の形に頼る")]
     fn delete_with_save_backup() {
         let d = temp_dir("dedupe-delete");
         put(&d, "G\\new\\Game.exe", "n");
@@ -1093,6 +1097,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "同じファイルの見分け（file_identity）とごみ箱は Windows のもの")]
     fn delete_refuses() {
         let d = temp_dir("dedupe-refuse");
         put(&d, "a\\Game.exe", "a");

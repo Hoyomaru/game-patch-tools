@@ -11,7 +11,7 @@ use crate::dedupe::{self, DedupeGroup, DedupeItem, Remover, SaveInfo};
 use crate::fsx;
 use crate::jobs::{JobCtx, JobError, Payload};
 use crate::owned::leaf;
-use crate::rename::{join, parent, strip_prefix_ci};
+use crate::rename::{join, parent};
 use crate::server::{ApiError, ApiResult, App, Req};
 use crate::settings;
 use crate::title::{ci_eq, ci_is_match};
@@ -521,11 +521,7 @@ pub fn has_game(dir: &str) -> bool {
     dedupe::is_game_folder(&dedupe::game_root(dir))
 }
 
-/// path が base と同じか、その中か（大文字小文字は区別しない）
-pub fn same_or_under(path: &str, base: &str) -> bool {
-    let (p, b) = (path.trim_end_matches('\\'), base.trim_end_matches('\\'));
-    ci_eq(p, b) || strip_prefix_ci(p, &format!("{b}\\")).is_some()
-}
+pub use crate::rename::same_or_under;
 
 /// [IO.Path]::GetPathRoot（"C:\"・"\\server\share\" など）
 fn path_root(p: &str) -> String {
