@@ -22,6 +22,8 @@ $ErrorActionPreference = 'Stop'
 
 # 個人のデータ・組み立て結果（.gitignore にあり、3 の一覧に出さない物）。根からの / 区切りで、フォルダは / で終わる
 $personal = @(
+    'data/',
+    # 前に根へ直接置いていたときの名前（所持チェックを起動すると data\ へ移す）
     'owned-gui-settings.json', 'owned-links.json', 'owned-library.json', 'owned-library-notes.json',
     'as-results.json', 'dlsite-search-cache.json', 'owned-first-run.done', 'owned-web.lock',
     'restore-status.json', 'restore-status.json.cancel',

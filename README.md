@@ -42,7 +42,7 @@
 
 - 窓を閉じると終わります。消す・名前を変えるなどの処理の途中なら、窓が消えたあと、区切りまで進めてから止まります
 - 2 回起動しても 1 つだけ動きます（2 回目は、開いている窓を前に出します）
-- 起動できなかったときや途中で止まったときは、知らせの窓が出て、このフォルダの `owned-web-error.log` に理由を書きます。操作が思わぬ理由で失敗したとき（プログラムの不具合）も、くわしい中身をここに書きます（大きくなったら `owned-web-error.1.log` に回します）
+- 起動できなかったときや途中で止まったときは、知らせの窓が出て、`data` フォルダの `owned-web-error.log` に理由を書きます。操作が思わぬ理由で失敗したとき（プログラムの不具合）も、くわしい中身をここに書きます（大きくなったら `owned-web-error.1.log` に回します）
 - 設定などの保存ファイルが壊れて読めなかったときは、`<名前>.broken-<日時>` に写してから空の状態で続け、画面の帯で知らせます
 
 #### 更新
@@ -212,13 +212,15 @@ Edge が動いている間は、ブックマークのファイルを書き換え
 
 ### 保存されるもの・安全のこと
 
-設定（`owned-gui-settings.json`）、確かめた対応（`owned-links.json`）、ブックマークのバックアップ（`bookmark-backups`）、フォルダ名を変えた記録（`rename-logs`）、重なった作品を消す前に退避したセーブ（`save-backups`）、DLsite の検索結果（`dlsite-search-cache.json`）、前回の AS の結果と集めた持っている作品（`as-results.json`）、ライブラリの目録（`owned-library.json`）と印・メモ・起動する exe（`owned-library-notes.json`）と表紙（`covers`）、Edge のブックマークを戻す処理の状態（`restore-status.json`）、起動できなかったときの理由（`owned-web-error.log`）、デスクトップにショートカットを置いたかの印（`owned-first-run.done`）は、このフォルダに保存されます。これらは `.gitignore` でリポジトリの対象から外しています。
+設定（`owned-gui-settings.json`）、確かめた対応（`owned-links.json`）、ブックマークのバックアップ（`bookmark-backups`）、フォルダ名を変えた記録（`rename-logs`）、重なった作品を消す前に退避したセーブ（`save-backups`）、DLsite の検索結果（`dlsite-search-cache.json`）、前回の AS の結果と集めた持っている作品（`as-results.json`）、ライブラリの目録（`owned-library.json`）と印・メモ・起動する exe（`owned-library-notes.json`）と表紙（`covers`）、Edge のブックマークを戻す処理の状態（`restore-status.json`）、起動できなかったときの理由（`owned-web-error.log`）、デスクトップにショートカットを置いたかの印（`owned-first-run.done`）は、このフォルダの中の `data` フォルダにまとめて保存されます。`data` は `.gitignore` でリポジトリの対象から外しています。
+
+前の版はこれらをこのフォルダに直接置いていました。新しい版を起動すると、残っている物を `data` へ移します（消さずに移すだけ。`data` にもう同じ名前があれば上書きせずに元の場所に残し、`owned-web-error.log` にそう書きます）。ほかのプログラムが開いていて移せないときは、知らせの窓が出て起動しません。閉じてからもう一度開くと、残りを移します。前の版の所持チェックが開いたままなら、新しい版は移さずにその窓を前に出します。
 
 - 拡張機能から結果を受け取るため、この PC の中（`http://127.0.0.1`）だけで待ち受けます。受けるのは AS の結果を受け取る・窓を前に出す・動いているかの 3 つだけで、起動のたびに作る合言葉がないものは断ります。ほかのサイトのページから操作されることはありません
 - フォルダを開けるのは、設定したゲームフォルダの中だけです
 - ライブラリの「起動」で動かせるのは、ゲームフォルダの中の作品で、所持チェックが見つけた exe だけです。画面から好きなファイルを起動させることはできません
 - 新しい版の取り込みで新しいフォルダを置くのは、設定したゲームフォルダの中の、古い版と同じフォルダだけです。zip は展開する前に全部の名前を確かめ、`..` やドライブ名で外へ書き出す名前が 1 つでもあれば何も展開しません（7-Zip・`tar.exe` もそういう名前は外へ書き出しません）
-- 表紙は所持チェックが取ってこのフォルダに置き、窓はそこから描きます（窓が DLsite やほかのお店に直接つながることはありません）
+- 表紙は所持チェックが取って `data` フォルダに置き、窓はそこから描きます（窓が DLsite やほかのお店に直接つながることはありません）
 
 ## AS Patch Finder（拡張機能「Game Patch Tools」）
 
@@ -309,7 +311,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `edge-extension/apf-migrate.js` | Tampermonkey の AS Patch Finder 2.1.0 から保存を受け取って移す（件数を見せ、「移す」を押したときだけ） |
 | `edge-extension/icons/` | 拡張機能のアイコン（16・32・48・128） |
 | `docs/gpui-migration-design.md` | これからの作り替えの設計（Rust の Workspace 化・Linux で回す CI・画面を GPUI にするかの試し方と段の順） |
-| `server/crates/app/` | サーバーの App の状態と操作：道順（入ってきた要求から答えを作る `server.rs` の `dispatch`。HTTP の部品は使わない）、照らし合わせ・更新・ライブラリ・設定・ツール・ブックマークの道順、裏の処理の後始末、終わり方の見張り（`watch.rs`：合図が途絶えたら終わる・終わる前に AS の途中の結果を書く・裏の処理の区切りまで待つ） |
+| `server/crates/app/` | サーバーの App の状態と操作：道順（入ってきた要求から答えを作る `server.rs` の `dispatch`。HTTP の部品は使わない）、照らし合わせ・更新・ライブラリ・設定・ツール・ブックマークの道順、裏の処理の後始末、終わり方の見張り（`watch.rs`：合図が途絶えたら終わる・終わる前に AS の途中の結果を書く・裏の処理の区切りまで待つ）、前の置き場（exe の横）から `data` へデータを移す（`relocate.rs`） |
 | `server/crates/http/` | サーバーの HTTP の受け口（axum）。受けるのは `POST /api/as-results`（拡張機能）・`POST /api/show`（2 つ目の起動）・`GET /api/ping` だけで（`owned_app::web::open_over_http`）、ほかは 404。テストで exe を HTTP から操作するときは `-TestApi` を付けて全部受ける。要求を app の `dispatch` に渡し、答えに安全のための見出しを付ける。待ち受けている間は app の `watch.rs` で終わり方を見張る |
 | `server/crates/core/tests/repo_files.rs` | リポジトリの形のテスト（前は Pester の `tests/owned-repo.Tests.ps1`）。拡張機能と画面（GPUI）のファイルが .gitignore に当たらない・`所持チェック.bat` は ASCII だけ・もうないファイルを案内していない、など。Linux でも回る |
 | `server/crates/bin/tests/` | exe そのものを起動して確かめるテスト（前は Pester の `tests/owned-restore.Tests.ps1` など）。起動・二重起動・終了・合図が途絶えたら終わる・port がふさがっている・起動し直し・本物の HTTP の頭（`server.rs`）と、`-Restore` の別プロセス（待つ・時間切れ・やめる・番号の使い回し）とサーバーからそれを使う「バックアップから戻す：Edge」（`restore.rs`）。合言葉つきの HTTP は std の TcpStream で送る。Windows だけで回す |

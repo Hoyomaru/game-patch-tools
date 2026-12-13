@@ -6,6 +6,7 @@ pub mod bookmark_tools;
 pub mod check;
 pub mod import;
 pub mod library;
+pub mod relocate;
 pub mod server;
 pub mod settings;
 pub mod shell;
