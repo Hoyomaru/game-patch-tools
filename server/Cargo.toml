@@ -3,7 +3,7 @@ name = "owned-web"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
-description = "所持チェックのサーバー（owned-web.ps1 を置き換える Rust 版）"
+description = "所持チェックのサーバー（前の PowerShell 版 owned-web.ps1 を書き直した Rust 版）"
 publish = false
 
 [dependencies]

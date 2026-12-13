@@ -1,11 +1,11 @@
-﻿# Web の画面のサーバー（owned-web.ps1）のテスト：ライブラリ。サーバーを別の PowerShell で起動して、HTTP で確かめます。
-# CI・test.ps1 で並べて回せるよう、サーバーのテストは owned-web-server*.Tests.ps1 の 5 つに分けています。共通の関数は owned-web-server.helpers.ps1。
+﻿# Web の画面のサーバー（Rust 版の exe。tests/server-exe.helpers.ps1）のテスト：ライブラリ。サーバーを別のプロセスで起動して、HTTP で確かめます。
+# CI・test.ps1 で並べて回せるよう、サーバーのテストは owned-web-server*.Tests.ps1 の 6 つに分けています。共通の関数は owned-web-server.helpers.ps1。
 # 実行: powershell.exe -NoProfile -Command "Invoke-Pester -Script tests/owned-web-server-library.Tests.ps1 -EnableExit"
 # 作品名・パスはすべて架空のものです。Pester 3.4（Windows に最初から入っているもの）で動きます。
 
 . (Join-Path $PSScriptRoot 'owned-web-server.helpers.ps1')
 
-Describe 'ライブラリの API' -Tag 'rust' {
+Describe 'ライブラリの API' {
   $data = Join-Path $TestDrive 'lib'
   $games = Join-Path $TestDrive 'ゲーム-lib'
   $house = Join-Path $games '[RJ01000060] 架空の館 v1.0'
@@ -110,7 +110,7 @@ Describe 'ライブラリの API' -Tag 'rust' {
   Stop-TestServer $srv
 }
 
-Describe 'ライブラリの目録の書き換え（名前を変えた・消したあと）' -Tag 'rust' {
+Describe 'ライブラリの目録の書き換え（名前を変えた・消したあと）' {
   $data = Join-Path $TestDrive 'lib-sync'
   $games = Join-Path $TestDrive 'ゲーム-lib-sync'
   $a = Join-Path $games '番号のない作品A'

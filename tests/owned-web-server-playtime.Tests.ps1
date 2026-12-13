@@ -1,11 +1,11 @@
-﻿# Web の画面のサーバー（owned-web.ps1）のテスト：ライブラリの遊んだ時間。サーバーを別の PowerShell で起動して、HTTP で確かめます。
-# CI・test.ps1 で並べて回せるよう、サーバーのテストは owned-web-server*.Tests.ps1 の 5 つに分けています。共通の関数は owned-web-server.helpers.ps1。
+﻿# Web の画面のサーバー（Rust 版の exe。tests/server-exe.helpers.ps1）のテスト：ライブラリの遊んだ時間。サーバーを別のプロセスで起動して、HTTP で確かめます。
+# CI・test.ps1 で並べて回せるよう、サーバーのテストは owned-web-server*.Tests.ps1 の 6 つに分けています。共通の関数は owned-web-server.helpers.ps1。
 # 実行: powershell.exe -NoProfile -Command "Invoke-Pester -Script tests/owned-web-server-playtime.Tests.ps1 -EnableExit"
 # 作品名・パスはすべて架空のものです。Pester 3.4（Windows に最初から入っているもの）で動きます。
 
 . (Join-Path $PSScriptRoot 'owned-web-server.helpers.ps1')
 
-Describe 'ライブラリの遊んだ時間' -Tag 'rust' {
+Describe 'ライブラリの遊んだ時間' {
   $d = New-PlayData 'a'
   $srv = Start-TestServer $d.Data 18791 -ExtraArgs @('-FakeLaunch', '-FakePlaySeconds', '4', '-PlayPollSeconds', '1')
   [void](Invoke-JobWait $srv '/api/library/collect')
@@ -42,7 +42,7 @@ Describe 'ライブラリの遊んだ時間' -Tag 'rust' {
   Stop-TestServer $srv
 }
 
-Describe 'ライブラリの遊んだ時間：遊んでいる途中で「終了」' -Tag 'rust' {
+Describe 'ライブラリの遊んだ時間：遊んでいる途中で「終了」' {
   $d = New-PlayData 'b'
   $srv = Start-TestServer $d.Data 18792 -ExtraArgs @('-FakeLaunch', '-FakePlaySeconds', '20', '-PlayPollSeconds', '1')
   [void](Invoke-JobWait $srv '/api/library/collect')
@@ -60,7 +60,7 @@ Describe 'ライブラリの遊んだ時間：遊んでいる途中で「終了�
   Stop-TestServer $srv   # 上で失敗したときに残さない
 }
 
-Describe 'ライブラリの遊んだ時間：画面を閉じても、遊び終わるまで終わらない' -Tag 'rust' {
+Describe 'ライブラリの遊んだ時間：画面を閉じても、遊び終わるまで終わらない' {
   $d = New-PlayData 'c'
   $srv = Start-TestServer $d.Data 18793 -IdleSeconds 2 -ExtraArgs @('-FakeLaunch', '-FakePlaySeconds', '8', '-PlayPollSeconds', '1')
   [void](Invoke-JobWait $srv '/api/library/collect')
@@ -78,7 +78,7 @@ Describe 'ライブラリの遊んだ時間：画面を閉じても、遊び終�
   Stop-TestServer $srv   # 上で失敗したときに残さない
 }
 
-Describe '遊んでいる途中の作品は、消す・名前を変えるを断る' -Tag 'rust' {
+Describe '遊んでいる途中の作品は、消す・名前を変えるを断る' {
   $data = Join-Path $TestDrive 'play-guard'
   $games = Join-Path $TestDrive 'ゲーム-play-guard'
   $old = Join-Path $games '架空の冒険2 v1.02 [RJ01000030]'; $new = Join-Path $games '架空の冒険2 v1.10 [RJ01000030]'
@@ -123,7 +123,7 @@ Describe '遊んでいる途中の作品は、消す・名前を変えるを断�
   Stop-TestServer $srv
 }
 
-Describe '表紙の画像：変わっていなければ 304' -Tag 'rust' {
+Describe '表紙の画像：変わっていなければ 304' {
   $d = New-PlayData 'cover'
   $covers = Join-Path $d.Data 'covers'
   New-Item -ItemType Directory -Force $covers | Out-Null

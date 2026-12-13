@@ -1,24 +1,21 @@
 ﻿# 起動（所持チェック.bat → owned-start.ps1）のテスト。
 # 実行: powershell.exe -NoProfile -Command "Invoke-Pester -Script tests/owned-start.Tests.ps1 -EnableExit"
 # Pester 3.4（Windows に最初から入っているもの）で動きます。
-# 本物の cargo・exe・owned-web.ps1 は使わない：TestDrive に、作り物の cargo（.cmd）と、起動されたら印を書くだけの owned-web.ps1 を置く。
+# 本物の cargo・exe は使わない：TestDrive に、作り物の cargo（.cmd）と exe（中身はただの文字）を置く。
 
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $root 'owned-start.ps1') -Quiet -Cargo ''
-
-# 起動されたら、コンソールの窓が見えているか・今のフォルダを ran.txt に書く
-$FakeServer = @'
-Add-Type -Namespace StartTest -Name K -MemberDefinition '[DllImport("kernel32.dll")] public static extern System.IntPtr GetConsoleWindow(); [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);'
-$h = [StartTest.K]::GetConsoleWindow()
-Set-Content -LiteralPath (Join-Path $PSScriptRoot 'ran.txt') -Encoding UTF8 -Value ("visible=" + [StartTest.K]::IsWindowVisible($h) + "`ncwd=" + (Get-Location).Path)
-'@
 
 function New-StartDir([string]$Name) {
   $d = Join-Path $TestDrive $Name
   New-Item -ItemType Directory -Force (Join-Path $d 'server') | Out-Null
   Set-Content -LiteralPath (Join-Path $d 'server\Cargo.toml') -Value '[package]' -Encoding ASCII
-  Set-Content -LiteralPath (Join-Path $d 'owned-web.ps1') -Value $FakeServer -Encoding UTF8
   $d
+}
+
+# 前の起動役の代わり（C# で作った .NET の exe）
+function New-DotNetExe([string]$Path) {
+  Add-Type -TypeDefinition 'public static class OldLauncher { public static void Main() { } }' -OutputAssembly $Path -OutputType ConsoleApplication
 }
 
 # 作り物の cargo。build のときに、組み立てた物の場所へ $Content を書き、$Code で終わる。受け取った引数は args.txt に書く
@@ -36,12 +33,6 @@ function New-FakeCargo([string]$Dir, [string]$Content, [int]$Code = 0) {
   $cmd
 }
 
-function Wait-Ran([string]$Dir) {
-  $f = Join-Path $Dir 'ran.txt'
-  for ($i = 0; $i -lt 150 -and -not (Test-Path -LiteralPath $f); $i++) { Start-Sleep -Milliseconds 100 }
-  Start-Sleep -Milliseconds 200
-  if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f -Raw -Encoding UTF8 } else { '' }
-}
 
 Describe 'Update-LauncherExe' {
   $d = New-StartDir 'update'
@@ -104,11 +95,41 @@ Describe 'Start-Owned' {
     [IO.File]::ReadAllText($p.Exe) | Should Be 'release'
   }
 
-  It 'exe がなく作れもしないときは、PowerShell 版（owned-web.ps1）を窓なしで起動する' {
-    $d = New-StartDir 'fallback'
-    Start-Owned $d '' | Should Be 'fallback'
-    $ran = Wait-Ran $d
-    $ran | Should Match 'visible=False'
-    $ran | Should Match ([regex]::Escape("cwd=$d"))
+  It 'exe がなく作れもしないときは、起動せずに Release から取るよう知らせる' {
+    $d = New-StartDir 'missing'
+    $script:LastNotice = ''
+    Start-Owned $d '' | Should Be 'missing'
+    $script:LastNotice | Should Match 'ありません'
+    $script:LastNotice | Should Match ([regex]::Escape($ReleaseUrl))
+  }
+
+  It '前の起動役（C# の .NET の exe）のままなら、起動せずに Release から取るよう知らせる' {
+    $d = New-StartDir 'old'
+    New-DotNetExe (Get-StartPaths $d).Exe
+    $script:LastNotice = ''
+    Start-Owned $d '' -NoStart | Should Be 'old'
+    $script:LastNotice | Should Match '前の版'
+    $script:LastNotice | Should Match ([regex]::Escape($ReleaseUrl))
+  }
+
+  It '前の起動役のままでも、cargo があれば組み立てた exe に置き換えて起動する' {
+    $d = New-StartDir 'oldbuild'
+    New-DotNetExe (Get-StartPaths $d).Exe
+    $cargo = New-FakeCargo $d 'built'
+    Start-Owned $d $cargo -NoStart 6>$null | Should Be 'exe'
+    (Get-Content -LiteralPath (Get-StartPaths $d).Exe -Raw).Trim() | Should Be 'built'
+  }
+}
+
+Describe 'Test-DotNetExe' {
+  It '.NET の exe だけを見分ける' {
+    $net = Join-Path $TestDrive 'net.exe'
+    New-DotNetExe $net
+    Test-DotNetExe $net | Should Be $true
+    Test-DotNetExe (Join-Path ([Environment]::SystemDirectory) 'where.exe') | Should Be $false
+    $text = Join-Path $TestDrive 'text.exe'
+    [IO.File]::WriteAllText($text, 'MZ')
+    Test-DotNetExe $text | Should Be $false
+    Test-DotNetExe (Join-Path $TestDrive 'ない.exe') | Should Be $false
   }
 }

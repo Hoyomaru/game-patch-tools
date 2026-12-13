@@ -1,4 +1,4 @@
-﻿# Web の画面のサーバー（owned-web.ps1）のテスト：「更新」の新しい版を取り込む。サーバーを別の PowerShell で起動して、HTTP で確かめます。
+﻿# Web の画面のサーバー（Rust 版の exe。tests/server-exe.helpers.ps1）のテスト：「更新」の新しい版を取り込む。サーバーを別のプロセスで起動して、HTTP で確かめます。
 # 共通の関数は owned-web-server.helpers.ps1。
 # 実行: powershell.exe -NoProfile -Command "Invoke-Pester -Script tests/owned-web-server-import.Tests.ps1 -EnableExit"
 # 作品名・パスはすべて架空のものです。Pester 3.4（Windows に最初から入っているもの）で動きます。
@@ -39,7 +39,7 @@ function Start-ImportServer([string]$Name, [int]$Port, [string[]]$ExtraArgs = @(
   [pscustomobject]@{ Srv = $srv; Base = $base; Games = $games; Old = $old; New = (Join-Path $games 'RJ01000080 かくうのげーむ v1.10') }
 }
 
-Describe '新しい版を取り込む：アーカイブ・古い版をごみ箱へ' -Tag 'rust' {
+Describe '新しい版を取り込む：アーカイブ・古い版をごみ箱へ' {
   $c = Start-ImportServer 'a' 18801
   $srv = $c.Srv
   $zip = New-ImportZip (Join-Path $c.Base 'dl\RJ01000080 v1.10.zip') @{ 'かくうのげーむ\Game.exe' = 'new'; 'かくうのげーむ\www\img.png' = 'p' }
@@ -89,7 +89,7 @@ Describe '新しい版を取り込む：アーカイブ・古い版をごみ箱�
 }
 
 # ライブラリ（Rust 版は段 5）を使うもの
-Describe '新しい版を取り込む：ライブラリの行も移す' -Tag 'rust' {
+Describe '新しい版を取り込む：ライブラリの行も移す' {
   $c = Start-ImportServer 'd' 18804 -Library
   $srv = $c.Srv
   $zip = New-ImportZip (Join-Path $c.Base 'dl\RJ01000080 v1.10.zip') @{ 'かくうのげーむ\Game.exe' = 'new' }
@@ -108,7 +108,7 @@ Describe '新しい版を取り込む：ライブラリの行も移す' -Tag 'ru
   Stop-TestServer $srv
 }
 
-Describe '新しい版を取り込む：展開したフォルダ・古い版を残す' -Tag 'rust' {
+Describe '新しい版を取り込む：展開したフォルダ・古い版を残す' {
   $c = Start-ImportServer 'b' 18802
   $srv = $c.Srv
   $folder = Join-Path $c.Base 'dl\展開した'
@@ -144,7 +144,7 @@ Describe '新しい版を取り込む：展開したフォルダ・古い版を�
   Stop-TestServer $srv
 }
 
-Describe '新しい版を取り込む：古い版を遊んでいる途中' -Tag 'rust' {
+Describe '新しい版を取り込む：古い版を遊んでいる途中' {
   $c = Start-ImportServer 'c' 18803 @('-FakeLaunch', '-FakePlaySeconds', '30', '-PlayPollSeconds', '1') -Library
   $srv = $c.Srv
   $zip = New-ImportZip (Join-Path $c.Base 'dl\new.zip') @{ 'a\Game.exe' = 'new' }

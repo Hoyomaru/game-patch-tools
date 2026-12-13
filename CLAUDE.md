@@ -1,6 +1,6 @@
 # CLAUDE.md — game-patch-tools
 
-所持チェック（ローカル Web 画面。サーバーは Rust の `所持チェック.exe`、処理の元と一部の補助は PowerShell 5.1）と AS Patch Finder（Tampermonkey のユーザースクリプト）。
+所持チェック（ローカル Web 画面。サーバーは Rust の `所持チェック.exe`（`server/`）。PowerShell 5.1 は git で入れた人の起動 `owned-start.ps1` とテストだけ）と AS Patch Finder（Tampermonkey のユーザースクリプト）。
 使い方は README.md、ファイルの役割・文字コード・テストは README の「開発メモ」にある。触る前にそこを読む。
 
 ## 確かめるコマンド
@@ -8,12 +8,12 @@
 変えたら push の前にこれを通す（CI と同じもの）。
 
 ```
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1   # node のテストと Pester（8 本同時、約 40 秒）
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Filter owned-dedupe   # 1 ファイルだけ
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1   # node のテスト、サーバーの exe の組み立て、Pester（8 本同時、約 40 秒）
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Filter owned-web-server-library   # 1 ファイルだけ
 node --test "tests/*.test.js"   # JS だけ
 ```
 
-Rust 版のサーバー（`server/`）を変えたら、README の「テスト」にある Rust のコマンド（fmt・clippy・test・build と、`OWNED_WEB_EXE` を入れて `-Tag rust` の Pester）も通す。
+Rust 版のサーバー（`server/`）を変えたら、README の「テスト」にある Rust のコマンド（fmt・clippy・test）も通す。サーバーの HTTP のテストは `test.ps1` の Pester で回る（組み立てた `server\target\release\owned-web.exe` を使う）。
 
 ## 進め方
 
@@ -25,17 +25,17 @@ Rust 版のサーバー（`server/`）を変えたら、README の「テスト�
 
 ## 気をつけること
 
-- サーバーは Rust 版（`server/`。組み立てた物を `所持チェック.exe` の名前で置く）に入れ替えた。PowerShell 版（`owned-web.ps1` など）は、exe がないときの予備と、Rust のテストの答え合わせ（同じものを両方に通して比べる）のために、段 8 後半まで残している。それまでは、サーバーの動きを変えたら両方を合わせる（同じ HTTP のテストが両方で回る）。
-- 動かすのは **Windows PowerShell 5.1**（pwsh ではない）。7 だけの書き方（`??`・`?.`・三項演算子・`ForEach-Object -Parallel` など）は使わない。
+- サーバーは Rust 版（`server/`。組み立てた物を `所持チェック.exe` の名前で置く）だけ。前の PowerShell 版は消した（git の履歴にある）。Rust のコメントに出てくる `owned-*.ps1` の名前は、元にした前の版のもの。
+- PowerShell（`owned-start.ps1`・`test.ps1`・テスト）を動かすのは **Windows PowerShell 5.1**（pwsh ではない）。7 だけの書き方（`??`・`?.`・三項演算子・`ForEach-Object -Parallel` など）は使わない。
 - `*.ps1` は **UTF-8（BOM 付き）・CRLF**。BOM がないと 5.1 が CP932 として読んで日本語が化ける。CI が BOM と構文を確かめる。
 - テストは **Pester 3.4**（Windows に最初から入っている版）の書き方。Pester 5 の `BeforeAll`・`-ForEach`・`Should -Be` の形は使えない。
 - サーバーを起動するテストは、ファイルごとに別の port を使う。新しく足すときもほかと重ならない port にする。
 - 「名前で待つ・終わらせる」プロセスの作り物は `tests/fake-process.helpers.ps1` の `New-FakeWaitExe` を使う。`ping` をそのまま名前で扱うと、同時に回る遊んだ時間のテストを止めてしまう。
 - 時間のかかるテストファイルを足したら、`ci.yml` の `$shards` に振り分ける（書かないと `rest` で回る）。
 - テストにドライブ文字（`E:` など）を決め打ちしない（CI で落ちる）。
-- 個人のデータ（`.gitignore` に並んでいるもの：設定・ライブラリの目録・ブックマークの写し・セーブの退避など）はコミットしない。テストのデータは `tests/fixtures/` の作り物だけを使う。
+- 個人のデータ（`.gitignore` に並んでいるもの：設定・ライブラリの目録・ブックマークの写し・セーブの退避など）はコミットしない。テストのデータは作り物（架空の作品名・番号）だけを使う。
 - `bookmark-backups/` は「消したブックマーク＝持っている作品」の判定に使う。片付けや削除を勝手にしない。
 - AS Patch Finder を変えたら `@version` を上げる（Tampermonkey はそれを見て更新する）。
 - AS Patch Finder の保存（`auto`）を変えるときは、必ず `mutateAuto(a => …)` を通す（読み直してから書く）。`auto` を直接書き換えて保存すると、AS のタブを 2 つ開いたときに、もう片方の結果や設定を消す。
 - PowerShell で `$x = if (...) { @(...) } else { ... }` のように、if の式で配列を代入しない。1 件だけのとき `@(古い, 新しい)` のような組がほどけて 2 件に見える。if の中で別々に代入する。
-- 「開けないフォルダ」のテストは、`icacls` で自分に読めない（deny）を付けて作り、`finally` で外す（`tests/owned-identify.Tests.ps1` を参照）。外さないと TestDrive を消せない。
+- 「開けないフォルダ」のテストを作るときは、`icacls` で自分に読めない（deny）を付けて作り、`finally` で外す。外さないと一時フォルダ（TestDrive など）を消せない。

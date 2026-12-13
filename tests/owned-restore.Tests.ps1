@@ -1,18 +1,14 @@
-﻿# Edge のブックマークを戻す別プロセスのテスト。
-# 環境変数 OWNED_WEB_EXE に Rust 版の exe のパスがあれば「exe -Restore …」を、なければ owned-restore.ps1 を動かす（引数はどちらも同じ）。
+﻿# Edge のブックマークを戻す別プロセス（サーバーの exe を「-Restore …」付きで動かす。server\src\restore.rs）のテスト。
+# exe は server\target\release\owned-web.exe か、環境変数 OWNED_WEB_EXE のもの（tests/server-exe.helpers.ps1）。
 # 実行: powershell.exe -NoProfile -Command "Invoke-Pester -Script tests/owned-restore.Tests.ps1 -EnableExit"
 # Pester 3.4（Windows に最初から入っているもの）で動きます。
 
-$root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'server-exe.helpers.ps1')
 . (Join-Path $PSScriptRoot 'fake-process.helpers.ps1')
-$script:RestoreScript = Join-Path $root 'owned-restore.ps1'
-$script:RestoreExe = $env:OWNED_WEB_EXE
 
-# 別プロセスを起動する。$RestoreArgs は owned-restore.ps1 の引数（-Source など）
+# 別プロセスを起動する。$RestoreArgs は -Restore のあとの引数（-Source など）
 function Start-RestoreProcess([string[]]$RestoreArgs, [switch]$Wait) {
-  if ($script:RestoreExe) { $file = $script:RestoreExe; $list = @('-Restore') + $RestoreArgs }
-  else { $file = 'powershell.exe'; $list = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script:RestoreScript`"") + $RestoreArgs }
-  Start-Process $file -PassThru -Wait:$Wait -WindowStyle Hidden -ArgumentList $list
+  Start-Process $script:ServerExe -PassThru -Wait:$Wait -WindowStyle Hidden -ArgumentList (@('-Restore') + $RestoreArgs)
 }
 
 # 別プロセスを最後まで動かし、状態ファイルの中身を返す
@@ -34,7 +30,7 @@ function New-RestoreDir([string]$Name) {
   @{ Dir = $d; Source = $src; Target = (Join-Path $d 'Bookmarks') }
 }
 
-Describe 'Edge のブックマークを戻す別プロセス' -Tag 'rust' {
+Describe 'Edge のブックマークを戻す別プロセス' {
   $fake = New-FakeWaitExe $TestDrive  # Edge の代わり
   It '待つものがなければすぐ戻し、戻す前の分も残す' {
     $t = New-RestoreDir 'r1'

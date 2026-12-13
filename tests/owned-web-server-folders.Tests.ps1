@@ -1,11 +1,11 @@
-﻿# Web の画面のサーバー（owned-web.ps1）のテスト：フォルダ名・重なった作品。サーバーを別の PowerShell で起動して、HTTP で確かめます。
-# CI・test.ps1 で並べて回せるよう、サーバーのテストは owned-web-server*.Tests.ps1 の 5 つに分けています。共通の関数は owned-web-server.helpers.ps1。
+﻿# Web の画面のサーバー（Rust 版の exe。tests/server-exe.helpers.ps1）のテスト：フォルダ名・重なった作品。サーバーを別のプロセスで起動して、HTTP で確かめます。
+# CI・test.ps1 で並べて回せるよう、サーバーのテストは owned-web-server*.Tests.ps1 の 6 つに分けています。共通の関数は owned-web-server.helpers.ps1。
 # 実行: powershell.exe -NoProfile -Command "Invoke-Pester -Script tests/owned-web-server-folders.Tests.ps1 -EnableExit"
 # 作品名・パスはすべて架空のものです。Pester 3.4（Windows に最初から入っているもの）で動きます。
 
 . (Join-Path $PSScriptRoot 'owned-web-server.helpers.ps1')
 
-Describe 'フォルダ名をそろえる API' -Tag 'rust' {
+Describe 'フォルダ名をそろえる API' {
   $data = Join-Path $TestDrive 'ren'
   $games = Join-Path $TestDrive 'ゲーム6'
   $a = Join-Path $games '番号のない作品A'; $b = Join-Path $games '名前だけの作品B'; $c = Join-Path $games '消える作品C'
@@ -92,7 +92,7 @@ Describe 'フォルダ名をそろえる API' -Tag 'rust' {
   Stop-TestServer $srv
 }
 
-Describe 'フォルダ名をそろえる API：DLsite につながらない' -Tag 'rust' {
+Describe 'フォルダ名をそろえる API：DLsite につながらない' {
   $data = Join-Path $TestDrive 'ren2'
   $games = Join-Path $TestDrive 'ゲーム7'
   foreach ($n in '作品一', '作品二', '作品三', '作品四') { $d = Join-Path $games $n; New-Item -ItemType Directory -Force $d | Out-Null; Set-Content -LiteralPath (Join-Path $d 'Game.exe') 'x' }
@@ -109,7 +109,7 @@ Describe 'フォルダ名をそろえる API：DLsite につながらない' -Ta
   Stop-TestServer $srv
 }
 
-Describe '重なった作品の API' -Tag 'rust' {
+Describe '重なった作品の API' {
   $data = Join-Path $TestDrive 'dd'
   $games = Join-Path $TestDrive 'ゲーム8'
   $old = Join-Path $games '架空の冒険2 v1.02 [RJ01000030]'; $new = Join-Path $games '架空の冒険2 v1.10 [RJ01000030]'
@@ -148,7 +148,7 @@ Describe '重なった作品の API' -Tag 'rust' {
   Stop-TestServer $srv
 }
 
-Describe '重なった作品の API（セーブを守る）' -Tag 'rust' {
+Describe '重なった作品の API（セーブを守る）' {
   $data = Join-Path $TestDrive 'dd-save'
   $games = Join-Path $TestDrive 'ゲーム-save'
   $old = Join-Path $games '架空の冒険3 v1.00 [RJ01000050]'; $new = Join-Path $games '架空の冒険3 v1.10 [RJ01000050]'
@@ -186,7 +186,7 @@ Describe '重なった作品の API（セーブを守る）' -Tag 'rust' {
   Stop-TestServer $srv
 }
 
-Describe '裏の処理の後始末（画面が様子を聞かなくても）' -Tag 'rust' {
+Describe '裏の処理の後始末（画面が様子を聞かなくても）' {
   $data = Join-Path $TestDrive 'fin'
   $games = Join-Path $TestDrive 'ゲーム-fin'
   foreach ($d in (Join-Path $games '架空の冒険2 v1.02 [RJ01000040]'), (Join-Path $games '架空の冒険2 v1.10 [RJ01000040]')) { New-Item -ItemType Directory -Force $d | Out-Null; Set-Content -LiteralPath (Join-Path $d 'Game.exe') 'x' }
@@ -206,7 +206,7 @@ Describe '裏の処理の後始末（画面が様子を聞かなくても）' -T
   }
 }
 
-Describe 'レビュー（段階 3）で見つかったこと' -Tag 'rust' {
+Describe 'レビュー（段階 3）で見つかったこと' {
   $data = Join-Path $TestDrive 'rv3'
   $games = Join-Path $TestDrive 'ゲーム10'
   $old = Join-Path $games '架空の冒険2 v1.02 [RJ01000030]'; $new = Join-Path $games '架空の冒険2 v1.10 [RJ01000030]'
@@ -250,7 +250,7 @@ Describe 'レビュー（段階 3）で見つかったこと' -Tag 'rust' {
   Stop-TestServer $srv
 }
 
-Describe 'フォルダ名をそろえる API：途中で失敗したとき' -Tag 'rust' {
+Describe 'フォルダ名をそろえる API：途中で失敗したとき' {
   $data = Join-Path $TestDrive 'ren-fail'
   $games = Join-Path $TestDrive 'ゲーム-ren-fail'
   $a = Join-Path $games '番号のない作品A'; $b = Join-Path $games '番号のない作品B'
