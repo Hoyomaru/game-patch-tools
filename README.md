@@ -299,6 +299,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `所持チェック.bat` | git で入れたときの起動用（`owned-start.ps1` を呼ぶ。日本語の名前は .bat に書かない） |
 | `owned-start.ps1` | Rust があれば `server/` を組み立てて `所持チェック.exe` に置き、起動する。exe がないときや、前の版の exe（C# で作った、PowerShell の画面を起動するもの）のままのときは、起動せずに Release から exe を取るよう知らせる |
 | `test.ps1` | テストをまとめて回す（node のテスト、サーバーの exe の組み立て、Pester をファイルごとに同時に） |
+| `tools/clean.ps1` | 手元の作業フォルダを片付ける（下の「片付け」）。リポジトリの中身と個人のデータには触らない |
 | `server/` | 画面のサーバー（Rust。前の PowerShell 版を書き直したもの。組み立てた物を `所持チェック.exe` の名前で置く）。Cargo の Workspace で、根の `server/Cargo.toml` に依存の版と組み立ての設定をまとめ、中身は今は `server/crates/bin`（exe：起動と `-Restore`）、`server/crates/app`（App の状態と道順・後始末・終わり方）、`server/crates/http`（HTTP の受け口）、`server/crates/core`（判定などの中身）、`server/crates/net`（ネットから取る）、`server/crates/platform`（OS の部品）の 6 つと、GPUI の画面 `server/crates/gui`（`docs/gpui-migration-design.md`）。土台（待ち受け・合言葉・二重起動の防止・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んでいる作品の見張り）・フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す（Edge のときは、自分の exe を `-Restore` 付きの別プロセスで起動し、Edge が終わるのを待って戻す。`server/crates/bin/src/restore.rs`）・フォルダやファイルを選ぶ窓（エクスプローラーと同じ形）・初めてのときにデスクトップへ置くショートカット（置き場の `owned-first-run.done` で 1 回だけにする） |
 | `edge-extension/` | Edge の拡張機能「Game Patch Tools」。ブックマーク係（同期がオンの Edge のブックマークを書き換える。`ops.js`・`content.js`）と AS Patch Finder（`apf.js`）。`background.js` は両方の service worker |
 | `edge-extension/apf.js` | AS Patch Finder の本体（前の Tampermonkey 版 `as-patch-finder.user.js` から移したもの。「解析」と「表示」の印の間を tests/ が読み込む） |
@@ -364,10 +365,29 @@ cargo test
 cd ..
 ```
 
-組み立ての設定は 2 つあります（`server/Cargo.toml`）。ふだんの `--release`（`test.ps1`・`owned-start.ps1`・CI の Pester が使う）は LTO をかけず、ソースを変えたあとの組み立てが速い（約 10 秒）。配る exe は `--profile dist`（LTO あり。`server\target\dist\owned-web.exe`）で、Release のときだけ組み立てます（一から 1〜2 分かかり、exe は 1 割ほど小さい）。Rust のテストと clippy は debug で回します（数秒で終わり、数のあふれも調べる）。
+組み立ての設定は 2 つあります（`server/Cargo.toml`）。ふだんの `--release`（`test.ps1`・`owned-start.ps1`・CI の Pester が使う）は LTO をかけず、ソースを変えたあとの組み立てが速い（約 10 秒）。配る exe は `--profile dist`（LTO あり。`server\target\dist\owned-web.exe`）で、Release のときだけ組み立てます（一から 1〜2 分かかり、exe は 1 割ほど小さい）。Rust のテストと clippy は debug で回します（数秒で終わり、数のあふれも調べる）。debug のデバッグ情報は行番号だけ（依存のクレートは持たない）にして、`server\target` を小さくしています（テストの組み立ては一から約 6.7 GB → 約 3.0 GB）。デバッガで変数を見たいときは、`server/Cargo.toml` の `[profile.dev]` の `debug` を外します。
 
 GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の node のテスト・lint・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめます。Rust の書き方とテスト（サーバーのテストは全部ここ）はジョブ `rust`、Linux で組み立てて Linux で回せるテストを回すのはジョブ `linux`（必須ではない）です。Pester はジョブ `pester` で、`*.ps1` の構文・文字コード（UTF-8 BOM 付きか）も確かめます。必須のチェックは `js`・`build`・`rust`・`pester` です。`build` と `rust` は、依存のクレートの組み立てをキャッシュします（`Swatinem/rust-cache`。保存は main のときだけ）。
 Release を作ると（`gh release create vX.Y.Z`）、`.github/workflows/release.yml` が配る exe（`--profile dist`）を組み立てて `所持チェック.exe` にし、そのタグの中身と合わせた `game-patch-tools-vX.Y.Z.zip` を Release に付けます。
+
+### 片付け
+
+作業に区切りがついたら、`tools/clean.ps1` で手元を片付けます（`-DryRun` を付けると、消さずに消す物を出すだけ）。
+
+```
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\clean.ps1 -DryRun
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\clean.ps1
+```
+
+1. 手元だけに残ったブランチを消す。GitHub はマージしたブランチを消すが、手元のブランチは残ってたまる（squash でマージするので、`git branch -d` では消えない）
+2. `server\target` の大きさを出す。cargo は古い版の組み立て結果を自分では消さないので、たまっていく。15 GB（`-MaxGB` で変えられる）を超えたら、`-Full` を付けて回すと全部消せる（`cargo clean`。次の組み立てはゼロから）。古い物だけを消す cargo-sweep は、今の cargo の `target` の並べ方を読めず、何も消せなかったので使わない
+3. `.gitignore` で隠れている物のうち、個人のデータと組み立て結果を除いた物（ほかのツールが作った作業用のフォルダなど）を一覧に出す。消さないので、要らなければ手で消す
+
+1 だけなら、git の短いコマンド（エイリアス）にしておくと手軽です（PowerShell で 1 回だけ登録。どのリポジトリでも `git gone` で使える）。
+
+```
+git config --global alias.gone "!git fetch --prune --quiet && git for-each-ref --format='%(refname:short)%(upstream:track)' refs/heads | sed -n 's/\[gone\]$//p' | xargs -r git branch -D"
+```
 
 ### 拡張機能（AS Patch Finder・ブックマーク係）の更新の出し方
 

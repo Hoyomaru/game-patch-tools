@@ -40,6 +40,15 @@ windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Glob
 zip = { version = "9.7.3", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 # 組み立ての設定は Workspace の根にだけ書ける（各クレートの Cargo.toml に書いても効かない）
+[profile.dev]
+# テスト・clippy の組み立て（cargo test は dev を使う）。デバッグ情報は行番号だけにして、server\target を小さくする
+# （パニックの場所と backtrace の行番号は出る。デバッガで変数を見るときは、ここを外す）
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+# 依存のクレート（Workspace の外）はデバッグ情報を持たない。GPUI の依存は約 500 あり、ここがいちばん大きい
+debug = false
+
 [profile.release]
 # ふだんの組み立て（test.ps1・owned-start.ps1・CI の Pester で使う exe）。LTO はかけず、組み立てを速くする
 # （ソースを 1 つ変えたあとの組み立てが、LTO ありの約 65 秒から約 10 秒になる）
