@@ -1,4 +1,4 @@
-# 所持チェックのサーバー（Rust）の Workspace。分け方と順番は docs/gpui-migration-design.md
+# Ludifolio のサーバー（Rust）の Workspace。分け方と順番は docs/gpui-migration-design.md
 # - crates/bin：exe の owned-web。起動（引数・置き場・二重起動の防止・port）と -Restore
 # - crates/app：App の状態と道順・裏の処理の後始末・終わり方の見張り（HTTP の部品は持たない）
 # - crates/http：HTTP の受け口（axum）。要求を app の dispatch に渡す

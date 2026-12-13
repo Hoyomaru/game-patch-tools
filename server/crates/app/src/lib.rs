@@ -1,4 +1,4 @@
-// 所持チェックの App の状態と操作：道順（Incoming → Outgoing の dispatch）・裏の処理の後始末・終わり方の見張り。
+// Ludifolio の App の状態と操作：道順（Incoming → Outgoing の dispatch）・裏の処理の後始末・終わり方の見張り。
 // HTTP の部品は持たない（受け口は crates/http）。中身（判定など）は crates/core
 
 pub mod args;

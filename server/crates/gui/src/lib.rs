@@ -1,4 +1,4 @@
-// 所持チェックの GPUI の画面（docs/gpui-migration-design.md の段 7・8）。exe を起動すると開く（-NoBrowser のときは開かない）。
+// Ludifolio の GPUI の画面（docs/gpui-migration-design.md の段 7・8）。exe を起動すると開く（-NoBrowser のときは開かない）。
 // 画面は 1 つずつ移した：設定 → ライブラリ → 更新 → 照らし合わせ → フォルダ名 → 重なった作品 → ブックマーク。
 // 開いている間は 5 秒ごとに合図（/api/ping）を送る（合図が途絶えたら終わる見張りを、窓が開いている間は止めておく）。
 // サーバーが終わったら窓も閉じる。窓を閉じたらサーバーもすぐ終わる（exe の main.rs が終わる合図を出す）。
@@ -62,7 +62,7 @@ pub fn run(app: Arc<App>) {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
-                title: Some("所持チェック".into()),
+                title: Some("Ludifolio".into()),
                 ..Default::default()
             }),
             ..Default::default()
@@ -192,7 +192,7 @@ impl Shell {
             .border_r_1()
             .border_color(ui::border())
             .bg(ui::subtle())
-            .child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).mb_3().child("所持チェック"))
+            .child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).mb_3().child("Ludifolio"))
             .children(PAGES.iter().map(|&(label, route)| {
                 Button::new(route)
                     .label(label)

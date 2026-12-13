@@ -1,4 +1,4 @@
-// Game Patch Tools のブックマーク係：何を消す・足す・移すかを決める部分（画面もブラウザも触らない）。
+// Ludifolio のブックマーク係：何を消す・足す・移すかを決める部分（画面もブラウザも触らない）。
 // service worker から importScripts で、テストから require で読む。
 'use strict';
 (function (root) {
@@ -7,7 +7,7 @@
   const CODE_RE = /(?<![A-Za-z0-9])((?:RJ|VJ|BJ|RE)\d{6,8})(?![0-9])/i;
   const DLSITE_RE = /^https?:\/\/([a-z0-9-]+\.)*dlsite\.com\//i;
 
-  // URL の # の後ろから、所持チェックが渡した中身を読む。違う・壊れているなら null
+  // URL の # の後ろから、Ludifolio が渡した中身を読む。違う・壊れているなら null
   function parsePayload(hash) {
     if (typeof hash !== 'string' || !hash.startsWith(PREFIX)) return null;
     let p;
@@ -38,7 +38,7 @@
 
   const isFolder = (n) => n && !n.url && Array.isArray(n.children);
 
-  // 「ルートの名前 / a / b」のフォルダを探す（所持チェックの Get-BookmarkFolderNodes と同じく、
+  // 「ルートの名前 / a / b」のフォルダを探す（Ludifolio の Get-BookmarkFolderNodes と同じく、
   // 同じ道順のフォルダは全部返し、当てはまったフォルダの中はそれ以上探さない）。
   // ルートは名前で、合わなければ rootIndex の位置で。path が空ならルート全部
   function findFolders(tree, path, rootIndex) {
@@ -117,18 +117,18 @@
     return list.join('\n');
   }
 
-  // 書き換えたあとの一言（所持チェックの画面のボタン「済んだ」に合わせる）
+  // 書き換えたあとの一言（Ludifolio の画面のボタン「済んだ」に合わせる）
   function resultText(op, done, plan) {
     const parts = [];
     if (op === 'delete') parts.push(`${done.removed} 件を消しました。`);
     if (op === 'add') parts.push(`${done.added} 件を足しました。`);
     if (op === 'move') parts.push(`${done.moved} 件を「${plan.sub}」に移しました。`);
     if (done.failed) parts.push(`${done.failed} 件はできませんでした。`);
-    parts.push('所持チェックの画面に戻って「済んだ」を押してください。');
+    parts.push('Ludifolio の画面に戻って「済んだ」を押してください。');
     return parts.join('\n');
   }
 
-  // この拡張機能の content script で、所持チェックが開く www.dlsite.com/maniax/ のページからの頼みか
+  // この拡張機能の content script で、Ludifolio が開く www.dlsite.com/maniax/ のページからの頼みか
   function isTrustedSender(sender, extensionId) {
     try {
       const u = new URL(sender.url);

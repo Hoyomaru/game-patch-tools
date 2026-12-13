@@ -24,7 +24,7 @@ pub struct Paths {
     pub links: PathBuf,
     /// ブックマークのバックアップ（消したブックマーク＝持っている作品の判定にも使う）
     pub backups: PathBuf,
-    /// Edge の拡張機能「Game Patch Tools」（ブックマーク係と AS Patch Finder）
+    /// Edge の拡張機能「Ludifolio」（ブックマーク係と AS Patch Finder）
     pub extension: PathBuf,
     /// 更新の状態（AS の結果・持っている作品・版を直した記録）
     pub state: PathBuf,
@@ -56,7 +56,7 @@ impl Paths {
         }
     }
 
-    /// 所持チェックの中にある拡張機能の版（edge-extension/manifest.json の version）。読めない・形が違えば None
+    /// Ludifolio の中にある拡張機能の版（edge-extension/manifest.json の version）。読めない・形が違えば None
     pub fn extension_version(&self) -> Option<String> {
         let text = std::fs::read_to_string(self.extension.join("manifest.json")).ok()?;
         let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
@@ -68,7 +68,7 @@ impl Paths {
         ok.then(|| ver.to_string())
     }
 
-    /// 所持チェックが AS・DLsite を開く URL の後ろに、拡張機能の版を付ける（&gpt-ext=<版>）。
+    /// Ludifolio が AS・DLsite を開く URL の後ろに、拡張機能の版を付ける（&gpt-ext=<版>）。
     /// 拡張機能は自分の版と比べ、古ければ「↻ を押してください」と出す（付けた分は、ページが読む前に拡張機能が外す）
     pub fn with_extension_version(&self, url: &str) -> String {
         match self.extension_version() {
@@ -401,7 +401,7 @@ pub fn dispatch(app: &App, r: Incoming) -> Outgoing {
     app.complete_finished_jobs();
     // 終わる途中（動いている処理を待っている間）は、様子を聞く・やめる・合図のほかは受けない
     if !app.running() && r.method != "GET" && !is_quit_or_cancel(&r.path) {
-        return Outgoing::error(409, "所持チェックを終了しています。起動し直してください。");
+        return Outgoing::error(409, "Ludifolio を終了しています。起動し直してください。");
     }
     for route in &app.routes {
         let Some(params) = route.matches(&r.method, &r.path) else {
@@ -460,7 +460,7 @@ fn register_core(app: &mut App) {
         if !life.running {
             return Ok(Reply {
                 status: 503,
-                body: json!({ "error": "所持チェックを終了しています。" }),
+                body: json!({ "error": "Ludifolio を終了しています。" }),
             });
         }
         life.last_ping = Instant::now();

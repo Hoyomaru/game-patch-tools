@@ -105,7 +105,7 @@ mod tests {
         // ソースや起動の物は動かさない
         write(&root.join("README.md"), "r");
         write(&root.join("owned-web.lock"), "{}");
-        write(&root.join("所持チェック.exe"), "e");
+        write(&root.join("Ludifolio.exe"), "e");
 
         let r = move_old_data(&root, &data).unwrap();
         assert_eq!(
@@ -124,7 +124,7 @@ mod tests {
         assert!(data.join("owned-library.broken-20261201-120000-123.json").is_file());
         assert!(!root.join("owned-gui-settings.json").exists());
         assert!(!root.join("covers").exists());
-        for stay in ["README.md", "owned-web.lock", "所持チェック.exe"] {
+        for stay in ["README.md", "owned-web.lock", "Ludifolio.exe"] {
             assert!(root.join(stay).is_file(), "{stay} は残る");
         }
         // 2 回目は移す物がない

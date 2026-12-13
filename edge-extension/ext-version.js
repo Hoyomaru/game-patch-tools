@@ -1,5 +1,5 @@
-// Game Patch Tools：拡張機能が古いままになっていないかを確かめる。
-// 所持チェックは AS・DLsite を開く URL の # の後ろに「&gpt-ext=<所持チェックの中にある拡張機能の版>」を付ける。
+// Ludifolio：拡張機能が古いままになっていないかを確かめる。
+// Ludifolio は AS・DLsite を開く URL の # の後ろに「&gpt-ext=<Ludifolio の中にある拡張機能の版>」を付ける。
 // document_start で、ページ（AS Patch Finder・ブックマーク係）が # を読む前にそれを外し、自分の版より新しければ
 // 「edge://extensions で ↻ を押してください」と出す（展開して読み込んだ拡張機能は、ファイルを新しくしても自動では変わらない）。
 'use strict';
@@ -39,8 +39,8 @@
       'padding:10px 14px;background:#fffbeb;color:#111;border:2px solid #d97706;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.25);' +
       'font:13px/1.6 system-ui,"Yu Gothic UI",sans-serif');
     const t = document.createElement('div');
-    t.textContent = `拡張機能「Game Patch Tools」が古いままです（入っているのは ${have}、所持チェックの中にあるのは ${want}）。` +
-      'アドレスバーに edge://extensions と入れて開き、Game Patch Tools の ↻（再読み込み）を押してから、所持チェックからもう一度開いてください。';
+    t.textContent = `拡張機能「Ludifolio」が古いままです（入っているのは ${have}、Ludifolio の中にあるのは ${want}）。` +
+      'アドレスバーに edge://extensions と入れて開き、Ludifolio の ↻（再読み込み）を押してから、Ludifolio からもう一度開いてください。';
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = '閉じる';

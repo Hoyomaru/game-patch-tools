@@ -206,7 +206,7 @@ pub fn pick(kind: Pick, title: String, folder: Option<PathBuf>, caption: &str, t
 
 // ---------- ショートカット ----------
 // IShellLinkW（Unicode）で作る。WScript.Shell はパスを地域設定の文字コードに変換するので、
-// 日本語でない Windows では「所持チェック」が化けて作れない（日本語の Windows でも é などは e に化ける）
+// 日本語でない Windows では日本語の名前（前の名前の「所持チェック」など）が化けて作れない（日本語の Windows でも é などは e に化ける）
 
 /// ショートカットを作る（あれば上書き）
 pub fn create_shortcut(lnk: &Path, target: &Path, work_dir: &Path, description: &str) -> Result<(), String> {
@@ -299,9 +299,9 @@ mod tests {
         let d = crate::testutil::long_temp_dir("ui-lnk");
         let target_dir = d.join("Café ✓ 所持");
         std::fs::create_dir_all(&target_dir).unwrap();
-        let exe = target_dir.join("所持チェック.exe");
+        let exe = target_dir.join("Ludifolio.exe");
         std::fs::write(&exe, b"").unwrap();
-        let lnk = d.join("Ünïcode ✓ 所持チェック.lnk");
+        let lnk = d.join("Ünïcode ✓ Ludifolio.lnk");
         create_shortcut(&lnk, &exe, &target_dir, "説明").unwrap();
         assert!(lnk.is_file());
         assert_eq!(shortcut_target(&lnk).unwrap(), exe.to_string_lossy());
@@ -318,7 +318,7 @@ mod tests {
     fn press(kind: Pick, folder: &Path, button: i32) -> Result<Option<String>, String> {
         let title = format!("owned-web-test-{}-{button}", std::process::id());
         let (t2, f2) = (title.clone(), folder.to_path_buf());
-        let h = std::thread::spawn(move || pick(kind, t2, Some(f2), "所持チェック", || {}));
+        let h = std::thread::spawn(move || pick(kind, t2, Some(f2), "Ludifolio", || {}));
         let until = Instant::now() + Duration::from_secs(20);
         let hwnd = loop {
             // SAFETY: 題の文字は呼び出しの間ずっと生きている

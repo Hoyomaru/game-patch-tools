@@ -3,7 +3,7 @@ name = "owned-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "所持チェックの中身（判定・ファイルの読み書き・名前をそろえる処理など。画面や HTTP を持たない）"
+description = "Ludifolio の中身（判定・ファイルの読み書き・名前をそろえる処理など。画面や HTTP を持たない）"
 publish.workspace = true
 
 # 標準の core と名前が重ならないよう、クレートの名前は owned_core にする

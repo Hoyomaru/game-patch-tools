@@ -681,7 +681,7 @@ pub fn remove_paths(c: &mut Catalog, mut notes: Option<&mut Notes>, removed: &[(
     changed
 }
 
-/// 所持チェックの外（エクスプローラーなど）で消した・動かした作品を目録から外す。
+/// Ludifolio の外（エクスプローラーなど）で消した・動かした作品を目録から外す。
 /// 作品のあるゲームフォルダは開けるのに、その作品だけ見つからないものを外す。
 /// ゲームフォルダごと見つからないときや、ゲームフォルダの外のものは外さない。記録はそのまま。戻り値: 外した数
 pub fn remove_gone(c: &mut Catalog, game_dirs: &[String]) -> usize {

@@ -1,5 +1,5 @@
 // Edge のブックマークを、Edge が全部終わるのを待ってからバックアップで戻す（窓なしの別プロセス。前の owned-restore.ps1）。
-// 所持チェックの画面も Edge で開いているので、画面のサーバーではなく、この別プロセスが待つ。
+// Ludifolio の画面も Edge で開いているので、画面のサーバーではなく、この別プロセスが待つ。
 // サーバーが自分の exe を「-Restore」付きで起動する（bookmark_tools::start_restore_helper）。引数は owned-restore.ps1 と同じ名前。
 // 状態は -StatusPath の JSON に書く：waiting（待っている）→ done・timeout・failed（サーバーが cancelled にすることもある）
 

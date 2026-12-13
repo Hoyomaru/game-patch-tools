@@ -126,7 +126,7 @@ fn finish_collect(app: &App, _: Value, payload: Option<Payload>) -> Result<Value
 
 fn get_library(app: &App, _: &Req) -> ApiResult {
     let mut cat = read_catalog(&app.paths.library);
-    // 所持チェックの外で消した作品は、集め直さなくても一覧から外す（ゲームフォルダごと見つからないときは残す）
+    // Ludifolio の外で消した作品は、集め直さなくても一覧から外す（ゲームフォルダごと見つからないときは残す）
     let gone = settings::current(app)
         .map_err(|e| match e {
             ApiError::User(m) | ApiError::Bug(m) => m,

@@ -256,7 +256,7 @@ pub fn panel<T: WritePage>(w: &Write, cx: &mut Context<T>) -> Div {
         Stage::NeedExtension(dir) => ui::confirm_box(
             "Edge の拡張機能を入れてください（最初の 1 回だけ）",
             &[
-                "Edge のブックマークは、Edge の拡張機能「Game Patch Tools」に書き換えてもらいます（所持チェックが直接書き換えると、同期で元に戻されてしまうため）。".into(),
+                "Edge のブックマークは、Edge の拡張機能「Ludifolio」に書き換えてもらいます（Ludifolio が直接書き換えると、同期で元に戻されてしまうため）。".into(),
                 "1. Edge のアドレス欄に edge://extensions と入れて開く　2. 左の「開発者モード」をオンにする　3. 「展開して読み込み」を押し、次のフォルダを選ぶ".into(),
                 dir.clone(),
             ],
