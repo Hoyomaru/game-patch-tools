@@ -27,6 +27,8 @@ pub struct Paths {
     pub backups: PathBuf,
     /// Edge の拡張機能「所持チェック ブックマーク係」
     pub extension: PathBuf,
+    /// Edge のブックマークを、Edge が終わるのを待って戻す別プロセス（PowerShell）
+    pub restore_script: PathBuf,
     /// 更新の状態（AS の結果・持っている作品・版を直した記録）
     pub state: PathBuf,
     /// フォルダ名を変えた記録（戻すのに使う）
@@ -44,6 +46,7 @@ impl Paths {
         Paths {
             web_root: app_root.join("web"),
             extension: app_root.join("edge-extension"),
+            restore_script: app_root.join("owned-restore.ps1"),
             lock: data_dir.join("owned-web.lock"),
             covers: data_dir.join("covers"),
             settings: data_dir.join("owned-gui-settings.json"),
@@ -167,6 +170,8 @@ pub struct App {
     pub rename: Mutex<crate::tools::RenameState>,
     /// 重なった作品の一覧
     pub dedupe: Mutex<crate::tools::DedupeState>,
+    /// ブックマークを書き換える下見（まとめて追加・まとめる）
+    pub plans: Mutex<crate::bookmark_tools::Plans>,
     routes: Vec<Route>,
     finishers: HashMap<&'static str, Finisher>,
 }
@@ -199,6 +204,7 @@ impl App {
             }),
             rename: Mutex::default(),
             dedupe: Mutex::default(),
+            plans: Mutex::default(),
             routes: Vec::new(),
             finishers: HashMap::new(),
         };
@@ -209,6 +215,7 @@ impl App {
         crate::import::register(&mut app);
         crate::library::register(&mut app);
         crate::tools::register(&mut app);
+        crate::bookmark_tools::register(&mut app);
         app
     }
 
@@ -251,6 +258,10 @@ impl App {
 
     pub fn dedupe(&self) -> MutexGuard<'_, crate::tools::DedupeState> {
         guard(&self.dedupe)
+    }
+
+    pub fn plans(&self) -> MutexGuard<'_, crate::bookmark_tools::Plans> {
+        guard(&self.plans)
     }
 
     pub fn check(&self) -> MutexGuard<'_, crate::check::CheckState> {

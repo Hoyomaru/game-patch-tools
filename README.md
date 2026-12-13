@@ -307,7 +307,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `owned-library.ps1` | ライブラリの処理（目録・印とメモ・起動する exe の見つけ方・遊んだ時間の数え方・表紙の取得・名前を変えた・消したあとの目録と記録の直し方） |
 | `check-owned.ps1` | 所持チェックのコマンド版 |
 | `test.ps1` | テストをまとめて回す（node のテストと、Pester をファイルごとに同時に） |
-| `server/` | Rust 版のサーバー（作っている途中。`owned-web.ps1` と入れ替える。まだ使っていない）。今は土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んだ時間）・フォルダ名をそろえる・重なった作品だけ。まとめて追加・AS で見つかった作品をまとめる・バックアップから戻すは段 6 の後半で足す |
+| `server/` | Rust 版のサーバー（作っている途中。`owned-web.ps1` と入れ替える。まだ使っていない）。今は土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んだ時間）・フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す（Edge のときは `owned-restore.ps1` を別プロセスで起動する）まで。Windows の窓（フォルダを選ぶなど）とショートカットは段 7 で足す |
 | `edge-extension/` | 同期がオンの Edge のブックマークを書き換える拡張機能（所持チェック ブックマーク係） |
 | `as-patch-finder.user.js` | AS Patch Finder |
 
@@ -351,6 +351,8 @@ Rust 版のサーバー（`server/`）は、PowerShell 版と同じ引数で起�
 新しい版の取り込みも同じように比べます。取り込みの計画（`Get-ImportPlan`。古い版・選ぶもの・版の組み合わせ約 1,000 通り）、アーカイブの名前の確かめ（`Get-ImportArchiveProblem`）と展開のエラーの文（`ConvertTo-ImportExpandError`）、中身の場所・ゲームの印・セーブ探し（`Get-ImportContentRoot`・`Get-GameRoot`・`Test-GameFolder`・`OwnedScan`）、セーブの行き先（`Get-SaveTargetRels`）、.NET が CP932 の名前で作った zip の展開（外へ書き出す名前・使えない名前も）を比べます。7z・rar の展開（7-Zip・tar.exe）は、手元にあるものだけで確かめます。
 ライブラリも同じように比べます。名前の番号と表紙の鍵（`Get-WorkCode`・`Get-LibraryCoverKey`）、印とメモ（`Set-LibraryNote`）、名前を変えた・消したあとの目録と記録の書き換え（`Move-LibraryPaths`・`Remove-LibraryPaths`・`Merge-LibraryNote`。作った組み合わせ 200 通り）、起動できる exe とその並び（`Get-GameExes`。並びは `Sort-Object` と同じく Windows の国の設定の並び）、作品の単位と目録の行（`Get-WorkUnits`・`Get-LibraryItems`）、お店のページから作品名と表紙の URL を読む所（`Get-StoreSourceTitle`・`Get-StoreSourceCover`・`Resolve-StoreCoverUrl`）、DLsite の作品情報（`ConvertFrom-DLsiteInfo`）、見つからない作品を外す所（`Remove-LibraryGone`）を比べます。表紙を本当にネットから取る所と、ゲームを本当に起動する所は、テストでは作り物に置き換えています。
 フォルダ名をそろえる・重なった作品も同じように比べます。名前で比べる形・版の種類・体験版・パッチの見分け（`Get-WorkNameKey`・`Get-WorkEdition`・`Test-TrialName`・`Test-PatchName`）、検索する言葉と短くした言葉（`New-SearchTerm`・`Get-SearchFallbacks`）、貼られた URL から番号を読む所（`ConvertTo-StoreCode`）、版の比べ方（`Compare-WorkVersion`）、readme から作品名を読む所（`Get-ReadmeTitleFromText`）、新しい名前（`New-RenameName`）、DLsite の検索の返事と URL（`ConvertFrom-DLsiteSearch`・`Get-DLsiteSearchUrl`）、組を作って残すものを決める所（`Get-DuplicateGroups`・`Set-DefaultKeep`）、ブックマークにない作品の見分けと手がかり（`Get-UnknownTargets`。中の番号・ゲームの中の作品名・readme・exe・steam_appid.txt）を比べます。PowerShell 5.1 の `Sort-Object` は、同じ値のものの並びが .NET 4.0 の安定でない並べ替えで決まるので、Rust 版も同じ並べ替え（`server/src/values.rs` の `ps_sort`）を使います。DLsite の検索とお店から作品名を取る所は、テストでは作り物に置き換えています。
+
+まとめて追加・AS で見つかった作品をまとめるも同じように比べます。テストの中で作り物の Bookmarks（大文字の項目名・数でない id・同じ id・DLsite でない URL を混ぜたもの）を 200 個作り、`Add-BookmarksToFolder`・`Move-BookmarksToSubfolder` に通して、足した・移した名前と書き換えたあとのファイル（新しく作る guid と時刻は除く）が同じかを比べます。
 
 ```
 cd server
