@@ -1,0 +1,144 @@
+// リポジトリの形のテスト：入れ忘れ・起動ファイル・もうないファイル（前は tests/owned-repo.Tests.ps1）。
+// サーバーの中身とは関係ないが、Linux でも回る core のテストに置く（CI の linux ジョブと Windows の rust ジョブの両方で回る）。
+// Pester の Describe 1 つを #[test] のまとまりにし、It は 1 つずつ #[test] にした（前の結果を使わないので）
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+/// リポジトリの根
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap()
+}
+
+/// 根からの相対パス（区切りは /）
+fn rel(p: &Path) -> String {
+    p.strip_prefix(root()).unwrap().to_string_lossy().replace('\\', "/")
+}
+
+/// フォルダの中のファイルを全部（下も）。skip に当たる名前のフォルダには入らない
+fn files_under(dir: &Path, skip: &dyn Fn(&str) -> bool, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.filter_map(Result::ok) {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().into_owned();
+        if p.is_dir() {
+            if !skip(&name) {
+                files_under(&p, skip, out);
+            }
+        } else {
+            out.push(p);
+        }
+    }
+}
+
+/// git check-ignore に当たるもの（パスは根からの相対）
+fn ignored(paths: &[String]) -> Vec<String> {
+    let mut c = Command::new("git")
+        .arg("-C")
+        .arg(root())
+        .args(["check-ignore", "--stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("git がありません");
+    c.stdin.take().unwrap().write_all(paths.join("\n").as_bytes()).unwrap();
+    let out = c.wait_with_output().unwrap();
+    String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect()
+}
+
+// ---------- Describe: リポジトリに入れるファイル ----------
+
+#[test]
+fn web_files_are_not_ignored() {
+    // It: 画面（web）のファイルは、どれも .gitignore に当たらない
+    // Windows の git は大文字・小文字を区別しないので、「Bookmarks*」が bookmarks.js に当たったことがある
+    let mut files = Vec::new();
+    files_under(&root().join("web"), &|_| false, &mut files);
+    assert!(!files.is_empty());
+    let names: Vec<String> = files.iter().map(|p| rel(p)).collect();
+    assert_eq!(ignored(&names), Vec::<String>::new());
+}
+
+// ---------- Describe: 起動ファイル ----------
+
+#[test]
+fn launcher_bat_calls_owned_start() {
+    // It: 所持チェック.bat は owned-start.ps1 を呼ぶ（日本語の名前は .bat に書かない。日本語でない Windows で化ける）
+    let bytes = std::fs::read(root().join("所持チェック.bat")).unwrap();
+    assert_eq!(bytes.iter().filter(|b| **b > 0x7f).count(), 0);
+    assert!(String::from_utf8_lossy(&bytes).contains("owned-start.ps1"));
+}
+
+#[test]
+fn built_exe_and_first_run_mark_are_ignored() {
+    // It: 所持チェック.exe（Rust 版を組み立てた物か Release の物）と、初回の印は git に入れない
+    let names = vec!["所持チェック.exe".to_string(), "owned-first-run.done".to_string()];
+    assert_eq!(ignored(&names).len(), 2);
+}
+
+#[test]
+fn csharp_launcher_is_gone() {
+    // It: C# の起動役（owned-launcher.cs・owned-launcher.ps1）はもうない
+    assert!(!root().join("owned-launcher.cs").exists());
+    assert!(!root().join("owned-launcher.ps1").exists());
+}
+
+#[test]
+fn only_start_and_test_scripts_at_root() {
+    // It: 前の PowerShell 版のサーバーと処理、コマンド版はもうない（サーバーは Rust 版の exe だけ）
+    let mut left: Vec<String> = std::fs::read_dir(root())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.path().is_file())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.to_ascii_lowercase().ends_with(".ps1"))
+        .collect();
+    left.sort();
+    assert_eq!(left.join(", "), "owned-start.ps1, test.ps1");
+}
+
+#[test]
+fn winforms_and_trial_launcher_are_gone() {
+    // It: WinForms 版（owned-gui.ps1）と、試し用の起動ファイルはもうない
+    assert!(!root().join("owned-gui.ps1").exists());
+    assert!(!root().join("所持チェック（新しい画面）.bat").exists());
+}
+
+#[test]
+fn no_guide_to_removed_files() {
+    // It: もうないファイルを案内しているところがない（docs の記録は除く）
+    let gone = regex::Regex::new(concat!(
+        r"owned-gui\.ps1|新しい画面）\.bat|WinForms|owned-launcher\.(cs|ps1)|check-owned\.ps1|owned-restore\.ps1|",
+        r"owned-(web|web-core|web-routes|web-tools|web-library|jobs|core|identify|rename|stores|dedupe|updates|import|library)\.ps1"
+    ))
+    .unwrap();
+    // Rust のコメント（*.rs）は前の版の名前を「元にしたもの」として書くので見ない
+    let skip = |n: &str| {
+        [
+            ".git",
+            "docs",
+            ".claude",
+            ".superpowers",
+            ".impeccable",
+            "node_modules",
+            "bookmark-backups",
+            "rename-logs",
+            "target",
+        ]
+        .contains(&n)
+    };
+    let mut files = Vec::new();
+    files_under(&root(), &skip, &mut files);
+    let exts = ["ps1", "bat", "js", "md", "html", "css", "json"];
+    let hits: Vec<String> = files
+        .iter()
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|e| exts.contains(&e.to_string_lossy().to_ascii_lowercase().as_str()))
+        })
+        .filter(|p| std::fs::read_to_string(p).is_ok_and(|t| gone.is_match(&t)))
+        .map(|p| rel(p))
+        .collect();
+    assert_eq!(hits.join(", "), "");
+}
