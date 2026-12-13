@@ -9,7 +9,9 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-pub use owned_core::testutil::temp_dir;
+/// テストごとの一時フォルダ。CI の一時フォルダは短い名前（RUNNER~1）なので、長い名前に直したものを使う
+/// （サーバーは集めた作品を長い名前で覚えるので、短い名前のパスで送ると別の作品になる）
+pub use owned_core::testutil::long_temp_dir as temp_dir;
 
 /// テストの App は待ち受けないので、port は Host を作るためだけのもの
 const PORT: u16 = 18700;
