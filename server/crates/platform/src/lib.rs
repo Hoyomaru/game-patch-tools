@@ -6,7 +6,7 @@
 //! どちらも、Windows では Windows の API を使い（`windows/`）、ほかの OS ではテストのための代わりを使う（`portable/`）。
 //! 関数の名前と形は両方で同じにしてあり、使う側は `cfg` を書かずに呼べる。
 //! 代わりの答えは Windows と同じとは限らない（並び・短い名前・文字コード・ごみ箱・プロセス）。
-//! 答えが Windows と変わりうるもののテストは、Windows でだけ回す（docs/gpui-migration-design.md）。
+//! 答えが Windows と変わりうるもののテストは、Windows でだけ回す（docs/dev/gpui-migration-design.md）。
 
 mod types;
 

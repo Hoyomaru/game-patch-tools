@@ -1,5 +1,5 @@
 // 画面から App の操作を呼ぶ。Web 版と同じ道順（/api/…）を、HTTP を通さずに同じプロセスの中の dispatch で呼ぶ
-// （docs/gpui-migration-design.md：最初は JSON のまま。あとで型のある操作に置き換える）。
+// （docs/dev/gpui-migration-design.md：最初は JSON のまま。あとで型のある操作に置き換える）。
 // dispatch は待つことがある（フォルダを選ぶ窓など）ので、画面のスレッドでは呼ばず、裏のスレッドから呼ぶ
 
 use owned_app::server::{self, App, Incoming};

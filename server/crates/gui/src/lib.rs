@@ -1,4 +1,4 @@
-// Ludifolio の GPUI の画面（docs/gpui-migration-design.md の段 7・8）。exe を起動すると開く（-NoBrowser のときは開かない）。
+// Ludifolio の GPUI の画面（docs/dev/gpui-migration-design.md の段 7・8）。exe を起動すると開く（-NoBrowser のときは開かない）。
 // 画面は 1 つずつ移した：設定 → ライブラリ → 更新 → 照らし合わせ → フォルダ名 → 重なった作品 → ブックマーク。
 // 開いている間は 5 秒ごとに合図（/api/ping）を送る（合図が途絶えたら終わる見張りを、窓が開いている間は止めておく）。
 // サーバーが終わったら窓も閉じる。窓を閉じたらサーバーもすぐ終わる（exe の main.rs が終わる合図を出す）。
