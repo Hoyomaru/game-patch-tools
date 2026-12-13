@@ -9,11 +9,11 @@
 
 ```
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1   # node のテスト、サーバーの exe の組み立て、Pester（8 本同時、約 40 秒）
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Filter owned-web-server-library   # 1 ファイルだけ
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Filter owned-web-server-playtime   # 1 ファイルだけ
 node --test "tests/*.test.js"   # JS だけ
 ```
 
-Rust 版のサーバー（`server/`）を変えたら、README の「テスト」にある Rust のコマンド（fmt・clippy・test）も通す。サーバーの HTTP のテストは `test.ps1` の Pester で回る（組み立てた `server\target\release\owned-web.exe` を使う）。
+Rust 版のサーバー（`server/`）を変えたら、README の「テスト」にある Rust のコマンド（fmt・clippy・test）も通す。サーバーの HTTP のテストは、Rust に移したもの（`server/crates/app/tests/`。exe を起動せず dispatch を直接呼ぶ）は `cargo test` で、残りは `test.ps1` の Pester で回る（組み立てた `server\target\release\owned-web.exe` を使う）。
 
 ## 進め方
 
