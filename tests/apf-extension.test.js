@@ -256,37 +256,11 @@ test('ext-version: 付いた版はページが読む前に外し、自分より�
   assert.deepEqual(none.replaced, []);
 });
 
-// ユーザースクリプト 2.1.0 を、拡張機能の印があるページの作り物の上で動かす
-function runUserScript({ host, gm }) {
-  const attrs = { 'data-apf-ext': '2.1.0' };
-  const listeners = {};
-  const dispatched = [];
-  const document = {
-    documentElement: { hasAttribute: (k) => k in attrs, setAttribute: (k, v) => { attrs[k] = v; } },
-    addEventListener: (t, fn) => { listeners[t] = fn; },
-    dispatchEvent: (e) => { dispatched.push({ type: e.type, detail: e.detail }); },
-  };
-  class CustomEvent { constructor(type, init) { this.type = type; this.detail = init && init.detail; } }
-  const ctx = { document, CustomEvent, location: { hostname: host }, GM_getValue: (k, d) => (k in gm ? gm[k] : d), console };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'as-patch-finder.user.js'), 'utf8'), ctx);
-  return { attrs, listeners, dispatched };
-}
-
-test('user.js 2.1.0: 拡張機能があれば止まり、頼まれたときだけ保存を渡す', () => {
-  const u = runUserScript({ host: 'www.anime-sharing.com', gm: { 'apf-auto': AUTO, 'apf-marks': { RJ00000001: { s: 'skip' } }, 'apf-auto-lock': 'x' } });
-  assert.equal(u.attrs['data-apf-userscript'], '2.1.0');
-  assert.deepEqual(Object.keys(u.listeners), ['apf-migrate-request']);
-  assert.equal(u.dispatched.length, 0);
-  u.listeners['apf-migrate-request']({ detail: 'n1' });
-  assert.equal(u.dispatched[0].type, 'apf-migrate-data');
-  // 拡張機能の受け取り側でそのまま読める（ロックは渡さない）
-  const r = loadMigrate().parse(u.dispatched[0].detail, 'n1');
+// ユーザースクリプト 2.1.0（渡す側。リポジトリからは消した。v2.1.0 のタグにある）が返す形を、そのまま読めること
+test('apf-migrate: ユーザースクリプト 2.1.0 が返す形（GM_getValue が物を返したときは JSON にしたもの）を読める', () => {
+  const { parse } = loadMigrate();
+  const values = { 'apf-auto': AUTO, 'apf-marks': JSON.stringify({ RJ00000001: { s: 'skip' } }) };
+  const r = parse(JSON.stringify({ nonce: 'n1', from: '2.1.0', values }), 'n1');
   assert.deepEqual(Object.keys(r.values).sort(), ['apf-auto', 'apf-marks']);
   assert.equal(r.values['apf-marks'], '{"RJ00000001":{"s":"skip"}}');
-});
-
-test('user.js 2.1.0: DLsite のページでは、拡張機能があれば何もしない', () => {
-  const u = runUserScript({ host: 'www.dlsite.com', gm: {} });
-  assert.deepEqual(u.attrs, { 'data-apf-ext': '2.1.0' });
-  assert.deepEqual(Object.keys(u.listeners), []);
 });
