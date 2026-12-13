@@ -297,7 +297,7 @@ fn utf16(b: &[u8], big: bool) -> String {
 /// フォルダの中のファイル名（5000 個まで）と、小さなテキストファイル（200KB 未満、50 個まで）の中身から RJ番号を探す
 /// （Find-InsideCodes・OwnedInside.Find）。戻り値: 見つけた順の RJ番号（大文字・重複なし）。アーカイブ・ないパスは空
 pub fn find_inside_codes(path: &str) -> Vec<String> {
-    use std::os::windows::fs::MetadataExt;
+    use platform::sys::MetadataAttrs;
     let mut found = Vec::new();
     if !Path::new(path).is_dir() {
         return found;
@@ -317,7 +317,7 @@ pub fn find_inside_codes(path: &str) -> Vec<String> {
             if m.file_attributes() & 0x10 != 0 {
                 dirs.push(e.path());
             } else if files.len() < INSIDE_MAX_FILES {
-                files.push((e.file_name().to_string_lossy().into_owned(), e.path(), Some(m.file_size())));
+                files.push((e.file_name().to_string_lossy().into_owned(), e.path(), Some(m.len())));
             }
         }
         queue.extend(dirs);
@@ -562,7 +562,7 @@ pub fn readme_titles(path: &str, max: usize) -> Vec<String> {
     }
     let mut dirs = vec![path.to_string()];
     if let Ok(rd) = std::fs::read_dir(path) {
-        use std::os::windows::fs::MetadataExt;
+        use platform::sys::MetadataAttrs;
         dirs.extend(
             rd.flatten()
                 .filter(|e| e.metadata().is_ok_and(|m| m.file_attributes() & 0x10 != 0))
@@ -574,7 +574,7 @@ pub fn readme_titles(path: &str, max: usize) -> Vec<String> {
             Ok(rd) => rd
                 .flatten()
                 .filter(|e| {
-                    use std::os::windows::fs::MetadataExt;
+                    use platform::sys::MetadataAttrs;
                     e.metadata().is_ok_and(|m| m.file_attributes() & 0x10 == 0)
                 })
                 .map(|e| e.path().to_string_lossy().into_owned())

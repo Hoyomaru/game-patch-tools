@@ -402,16 +402,22 @@ pub struct Fetched {
 
 /// URL を取る（UA は Mozilla/5.0。cookie・Referer は付けるときだけ）。200 番台でなければ Err
 pub fn http_get(url: &str, timeout: Duration, cookie: Option<&str>, referer: Option<&str>) -> Result<Fetched, String> {
-    use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+    use ureq::tls::TlsConfig;
+    // Windows は TLS も証明書も Windows のもの。ほかの OS（テスト用）は rustls と ureq が持つ証明書の一覧
+    #[cfg(windows)]
+    let tls = {
+        use ureq::tls::{RootCerts, TlsProvider};
+        TlsConfig::builder()
+            .provider(TlsProvider::NativeTls)
+            .root_certs(RootCerts::PlatformVerifier)
+            .build()
+    };
+    #[cfg(not(windows))]
+    let tls = TlsConfig::builder().build();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
         .user_agent("Mozilla/5.0")
-        .tls_config(
-            TlsConfig::builder()
-                .provider(TlsProvider::NativeTls)
-                .root_certs(RootCerts::PlatformVerifier)
-                .build(),
-        )
+        .tls_config(tls)
         .build()
         .into();
     let mut req = agent.get(url);

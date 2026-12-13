@@ -967,8 +967,7 @@ fn post_restore(app: &App, req: &Req) -> ApiResult {
 
 /// 自分の exe を「-Restore」付きで起動する（restore.rs。窓は出さない。画面を開かないテストのときは、知らせの窓も出さない）
 fn start_restore_helper(app: &App, src: &str, target: &str) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    use platform::sys::HideWindow;
     let exe = std::env::current_exe().map_err(|e| fsx::error_text(&e))?;
     let wait = if app.args.skip_browser_check { "" } else { "msedge" };
     let mut args: Vec<String> = vec![
@@ -994,7 +993,7 @@ fn start_restore_helper(app: &App, src: &str, target: &str) -> Result<(), String
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
+        .hide_window()
         .spawn()
         .map(|_| ())
         .map_err(|e| fsx::error_text(&e))

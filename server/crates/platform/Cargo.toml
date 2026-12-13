@@ -1,0 +1,19 @@
+[package]
+name = "platform"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "所持チェックの OS の部品（Windows の API と、ほかの OS でテストするための代わり）"
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+
+# Windows の API（COM を使う選ぶ窓・ショートカットは windows、ほかは windows-sys）
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+windows-sys.workspace = true
+
+# ほかの OS（テスト用の代わり）。CP932 などの文字コードを読む
+[target.'cfg(not(windows))'.dependencies]
+encoding_rs.workspace = true

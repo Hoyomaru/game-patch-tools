@@ -1,4 +1,4 @@
-// テストで使う部品：テストごとの一時フォルダと、短い名前（8.3 形式）
+// テストで使う部品：テストごとの一時フォルダ（短い名前は platform::sys::short_path）
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -21,17 +21,4 @@ pub fn long_temp_dir(name: &str) -> PathBuf {
     let d = temp_dir(name);
     let c = std::fs::canonicalize(&d).unwrap().to_string_lossy().into_owned();
     PathBuf::from(c.strip_prefix(r"\\?\").unwrap_or(&c))
-}
-
-/// 短い名前（8.3 形式。CI の一時フォルダは RUNNER~1 のようになっている）。作れなければそのまま
-pub fn short_path(p: &std::path::Path) -> String {
-    use std::os::windows::ffi::{OsStrExt, OsStringExt};
-    let w: Vec<u16> = p.as_os_str().encode_wide().chain([0]).collect();
-    let mut buf = vec![0u16; 1024];
-    // SAFETY: w は 0 で終わる UTF-16。buf の長さを渡す
-    let n = unsafe { windows_sys::Win32::Storage::FileSystem::GetShortPathNameW(w.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
-    if n == 0 || n >= buf.len() {
-        return p.to_string_lossy().into_owned();
-    }
-    std::ffi::OsString::from_wide(&buf[..n]).to_string_lossy().into_owned()
 }

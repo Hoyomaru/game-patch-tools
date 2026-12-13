@@ -10,9 +10,9 @@ use crate::winsys;
 use crate::wishlist::Wish;
 use fancy_regex::Regex;
 use md5::{Digest, Md5};
+use platform::sys::MetadataAttrs;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
-use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
