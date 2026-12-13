@@ -1,6 +1,6 @@
-// ライブラリ（持っている作品の一覧・起動・表紙・印とメモ・遊んだ時間）。owned-library.ps1 の目録・印とメモ・起動・画面に渡す形・
+// ライブラリ（持っている作品の一覧・起動・表紙・印とメモ）。owned-library.ps1 の目録・印とメモ・起動・画面に渡す形・
 // 名前を変えた・消したあとの書き換えと、owned-web-library.ps1 の道順。
-// 目録は owned-library.json、印とメモと起動する exe と遊んだ記録は owned-library-notes.json、表紙は covers\ に置く
+// 目録は owned-library.json、印とメモと起動する exe は owned-library-notes.json、表紙は covers\ に置く
 
 use crate::covers::{self, CoverIndex};
 use crate::dedupe::{self, game_root};
@@ -269,22 +269,19 @@ pub fn library_key(code: &str, path: &str) -> String {
     format!("path:{}", lower_invariant(path.trim_end_matches(SEP)))
 }
 
-/// 作品ごとの記録（印・メモ・起動する exe・変えた日時・遊んだ秒数の合計・最後に遊んだ日時・遊んだ回数）
+/// 作品ごとの記録（印・メモ・起動する exe・変えた日時）
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Note {
     pub mark: String,
     pub memo: String,
     pub exe: String,
     pub at: String,
-    pub play_seconds: i64,
-    pub last_played: String,
-    pub play_count: i64,
 }
 
 impl Note {
-    /// 印・メモ・exe・遊んだ記録のどれかがあるか（なければ記録から消す）
+    /// 印・メモ・exe のどれかがあるか（なければ記録から消す）
     pub fn used(&self) -> bool {
-        !self.mark.is_empty() || !self.memo.is_empty() || !self.exe.is_empty() || self.play_seconds > 0 || self.play_count > 0
+        !self.mark.is_empty() || !self.memo.is_empty() || !self.exe.is_empty()
     }
 }
 
@@ -319,14 +316,6 @@ impl Notes {
     }
 }
 
-/// 正の整数（[long]::TryParse で読めて 0 より大きいもの）。ほかは 0
-fn positive(v: &Value) -> i64 {
-    if v.is_null() {
-        return 0;
-    }
-    ps_string(v).parse::<i64>().ok().filter(|n| *n > 0).unwrap_or(0)
-}
-
 fn note_of(v: &Value) -> Note {
     let f = |name: &str| v.as_object().and_then(|o| get_ci(o, name)).cloned().unwrap_or(Value::Null);
     Note {
@@ -334,14 +323,11 @@ fn note_of(v: &Value) -> Note {
         memo: ps_string(&f("memo")),
         exe: ps_string(&f("exe")),
         at: ps_string(&f("at")),
-        play_seconds: positive(&f("playSeconds")),
-        last_played: ps_string(&f("lastPlayed")),
-        play_count: positive(&f("playCount")).min(i64::from(i32::MAX)),
     }
 }
 
-/// owned-library-notes.json（形: { items: { 鍵: { mark; memo; exe; at; playSeconds; lastPlayed; playCount } } }）。
-/// ないときは空。壊れていたら横に写して空
+/// owned-library-notes.json（形: { items: { 鍵: { mark; memo; exe; at } } }）。
+/// ないときは空。壊れていたら横に写して空。前の版が書いた遊んだ時間（playSeconds・lastPlayed・playCount）は読まない（次に書くときに消える）
 pub fn read_notes(path: &Path) -> Notes {
     let mut notes = Notes::default();
     if !path.exists() {
@@ -371,17 +357,12 @@ pub fn save_notes(path: &Path, notes: &Notes) -> std::io::Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }
-    let mut list: Vec<&(String, Note)> = notes.items.values().collect();
+    // 印・メモ・exe のどれもないもの（前の版の遊んだ時間だけだったもの）は書かない
+    let mut list: Vec<&(String, Note)> = notes.items.values().filter(|x| x.1.used()).collect();
     list.sort_by(|a, b| ci_key(&a.0).cmp(&ci_key(&b.0)).then_with(|| a.0.cmp(&b.0)));
     let mut items = Map::new();
     for (k, n) in list {
-        items.insert(
-            k.clone(),
-            json!({
-                "mark": n.mark, "memo": n.memo, "exe": n.exe, "at": n.at,
-                "playSeconds": n.play_seconds, "lastPlayed": n.last_played, "playCount": n.play_count,
-            }),
-        );
+        items.insert(k.clone(), json!({ "mark": n.mark, "memo": n.memo, "exe": n.exe, "at": n.at }));
     }
     let text = serde_json::to_string_pretty(&json!({ "items": items })).map_err(std::io::Error::other)?;
     fsx::write_text_safely(path, &text)
@@ -390,7 +371,7 @@ pub fn save_notes(path: &Path, notes: &Notes) -> std::io::Result<()> {
 static NEWLINES_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"[\r\n]+").unwrap());
 
 /// 印（MARKS の鍵か空）と 1 行のメモ（改行は空白に、前後の空白は取る、500 字まで）を付ける。
-/// 全部空になり、起動する exe も遊んだ記録もなければ消す
+/// 全部空になり、起動する exe もなければ消す
 pub fn set_note(notes: &mut Notes, key: &str, mark: &str, memo: &str) -> Result<(), String> {
     if key.is_empty() {
         return Err("作品が指定されていません。".into());
@@ -417,7 +398,7 @@ pub fn set_note(notes: &mut Notes, key: &str, mark: &str, memo: &str) -> Result<
     Ok(())
 }
 
-/// 起動する exe（作品のフォルダからの相対パス）を覚える。印・メモ・遊んだ記録はそのまま
+/// 起動する exe（作品のフォルダからの相対パス）を覚える。印・メモはそのまま
 pub fn set_exe(notes: &mut Notes, key: &str, exe: &str) {
     let mut n = notes.get(key).cloned().unwrap_or_default();
     n.exe = exe.to_string();
@@ -514,22 +495,14 @@ fn exists(p: &str) -> bool {
     !p.is_empty() && Path::new(p).exists()
 }
 
-/// 目録の行に、AS の結果・印とメモ・表紙・遊んだ記録を付ける。あるかないかもここで確かめる。
-/// sessions（数えている途中のもの）の分も足し、playing を真にする
+/// 目録の行に、AS の結果・印とメモ・表紙を付ける。あるかないかもここで確かめる。
+/// sessions（遊んでいるもの）にあれば playing を真にする
 pub fn library_dtos(items: &[Item], info: Option<&AsInfo>, notes: &Notes, covers: &CoverIndex, sessions: &Sessions) -> Vec<Value> {
     items
         .iter()
         .map(|it| {
             let key = library_key(&it.code, &it.path);
             let n = notes.get(&key);
-            let ses = sessions.get(&key);
-            let play_seconds = n.map_or(0, |n| n.play_seconds) + ses.map_or(0, |s| s.pending.floor() as i64);
-            let play_count = n.map_or(0, |n| n.play_count) + i64::from(ses.is_some_and(|s| !s.counted));
-            let last_played = match (ses, n) {
-                (Some(s), _) => json!(s.last_seen.format(DATE_FORMAT).to_string()),
-                (None, Some(n)) if !n.last_played.is_empty() => json!(n.last_played),
-                _ => Value::Null,
-            };
             let ck = covers::cover_key(&it.code, &it.name);
             let c = (!ck.is_empty()).then(|| covers.get(&ck)).flatten();
             let a = (!it.code.is_empty()).then(|| info.and_then(|i| i.get(&it.code))).flatten();
@@ -551,7 +524,7 @@ pub fn library_dtos(items: &[Item], info: Option<&AsInfo>, notes: &Notes, covers
                 "cover": cover,
                 "mark": n.map_or("", |n| n.mark.as_str()), "memo": n.map_or("", |n| n.memo.as_str()),
                 "exe": n.map_or("", |n| n.exe.as_str()),
-                "playSeconds": play_seconds, "playCount": play_count, "lastPlayed": last_played, "playing": ses.is_some(),
+                "playing": sessions.contains_key(&key),
             })
         })
         .collect()
@@ -559,11 +532,11 @@ pub fn library_dtos(items: &[Item], info: Option<&AsInfo>, notes: &Notes, covers
 
 // ---------- 5. 名前を変えた・消したあと ----------
 // 名前の変更（とその取り消し）・重なった作品の削除・新しい版の取り込みのあと、目録と記録を直す。
-// 次に「調べ直す」まで、ライブラリに古いパスが残ったり、印・メモ・遊んだ時間が別の行に離れたりしないように。ディスクには触らない
+// 次に「調べ直す」まで、ライブラリに古いパスが残ったり、印・メモが別の行に離れたりしないように。ディスクには触らない
 
 /// 鍵 from の記録を to へまとめ、from を消す。to にもあれば:
 ///   印・exe は to を先に（なければ from）。メモは違えば「to / from」（500 字を超えるなら to だけ）
-///   遊んだ秒数・回数は足す。最後に遊んだ日・変えた日時は新しいほう
+///   変えた日時は新しいほう
 pub fn merge_note(notes: &mut Notes, from: &str, to: &str) {
     if from.is_empty() || to.is_empty() || ci_eq(from, to) || !notes.contains(from) {
         return;
@@ -589,9 +562,6 @@ pub fn merge_note(notes: &mut Notes, from: &str, to: &str) {
             memo,
             exe: if t.exe.is_empty() { f.exe.clone() } else { t.exe.clone() },
             at: later(&t.at, &f.at),
-            play_seconds: t.play_seconds + f.play_seconds,
-            last_played: later(&t.last_played, &f.last_played),
-            play_count: t.play_count + f.play_count,
         },
     );
 }
@@ -771,7 +741,7 @@ mod tests {
         );
         set_note(&mut n, "RJ01000001", "", "").unwrap();
         assert!(n.is_empty());
-        // 遊んだ記録があれば消さない
+        // 起動する exe があれば消さない
         set_exe(&mut n, "RJ01000002", "Game.exe");
         set_note(&mut n, "RJ01000002", "", "").unwrap();
         assert_eq!(n.get("RJ01000002").unwrap().exe, "Game.exe");
@@ -805,37 +775,44 @@ mod tests {
             "RJ01000001",
             Note {
                 mark: "later".into(),
-                play_seconds: 12,
-                play_count: 1,
                 ..Note::default()
             },
         );
         save_notes(&np, &n).unwrap();
         assert_eq!(read_notes(&np).get("RJ01000001"), n.get("RJ01000001"));
-        std::fs::write(&np, r#"{"items":{"a":{"playSeconds":"12.5","playCount":-3,"mark":null}}}"#).unwrap();
-        let a = read_notes(&np).get("A").cloned().unwrap();
-        assert_eq!((a.play_seconds, a.play_count, a.mark.as_str()), (0, 0, ""));
+        // 前の版の遊んだ時間は読まず、次に書くときに消す（遊んだ時間だけだったものは記録ごと消す）
+        std::fs::write(
+            &np,
+            r#"{"items":{"a":{"playSeconds":12,"playCount":1,"lastPlayed":"2026-01-01T00:00:00","mark":"later"},"b":{"playSeconds":30,"playCount":2}}}"#,
+        )
+        .unwrap();
+        let n = read_notes(&np);
+        assert_eq!(n.get("A").map(|a| a.mark.as_str()), Some("later"));
+        save_notes(&np, &n).unwrap();
+        let text = std::fs::read_to_string(&np).unwrap();
+        assert!(
+            !text.contains("playSeconds") && !text.contains("lastPlayed") && !text.contains("playCount"),
+            "{text}"
+        );
+        assert!(read_notes(&np).get("b").is_none());
     }
 
     #[test]
     fn merge() {
         let mut n = Notes::default();
-        let note = |mark: &str, memo: &str, secs: i64, last: &str| Note {
+        let note = |mark: &str, memo: &str, at: &str| Note {
             mark: mark.into(),
             memo: memo.into(),
-            play_seconds: secs,
-            last_played: last.into(),
-            play_count: 1,
+            at: at.into(),
             ..Note::default()
         };
-        n.set("path:a", note("playing", "序盤", 10, "2026-01-01T00:00:00"));
-        n.set("RJ01000001", note("", "メモ", 5, "2026-02-01T00:00:00"));
+        n.set("path:a", note("playing", "序盤", "2026-01-01T00:00:00"));
+        n.set("RJ01000001", note("", "メモ", "2026-02-01T00:00:00"));
         merge_note(&mut n, "path:a", "RJ01000001");
         let m = n.get("RJ01000001").unwrap();
         assert_eq!(m.mark, "playing");
         assert_eq!(m.memo, "メモ / 序盤");
-        assert_eq!((m.play_seconds, m.play_count), (15, 2));
-        assert_eq!(m.last_played, "2026-02-01T00:00:00");
+        assert_eq!(m.at, "2026-02-01T00:00:00");
         assert!(!n.contains("path:a"));
         // to になければ移すだけ
         merge_note(&mut n, "RJ01000001", "RJ01000002");
@@ -946,16 +923,7 @@ mod tests {
     #[test]
     fn dtos_with_sessions_and_covers() {
         let it = item(r"C:\g\[RJ01000060] 館", "[RJ01000060] 館", "RJ01000060");
-        let mut n = Notes::default();
-        n.set(
-            "RJ01000060",
-            Note {
-                play_seconds: 100,
-                play_count: 2,
-                last_played: "2026-01-01T00:00:00".into(),
-                ..Note::default()
-            },
-        );
+        let n = Notes::default();
         let mut covers = CoverIndex::default();
         covers.set(
             "RJ01000060",
@@ -968,11 +936,10 @@ mod tests {
         );
         let mut s = Sessions::new();
         playtime::add_session(&mut s, "RJ01000060", r"C:\g\[RJ01000060] 館", 0, None, Local::now());
-        s.get_mut("RJ01000060").unwrap().pending = 5.7;
         let d = &library_dtos(&[it], None, &n, &covers, &s)[0];
         assert_eq!(d["title"], "館（DLsite）");
         assert_eq!(d["cover"], "/covers/RJ01000060.jpg?v=2026-12-01T10%3A00%3A00");
-        assert_eq!((d["playSeconds"].as_i64(), d["playCount"].as_i64()), (Some(105), Some(3)));
+        assert_eq!(d.get("playSeconds"), None);
         assert_eq!(d["playing"], true);
         assert_eq!(d["exists"], false);
         assert_eq!(d["as"], Value::Null);

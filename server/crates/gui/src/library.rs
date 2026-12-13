@@ -1,5 +1,5 @@
 // 「ライブラリ」の画面（web/pages/library.js と同じ中身）：持っている作品の一覧（探す・絞り込む・並べ替える・表とカード）と、
-// 起動・表紙・印とメモ・遊んだ時間。
+// 起動・表紙・印とメモ。
 // web 版との違い：
 // - 一覧は見えている所だけを描く（uniform_list）。300 件ずつの「もっと見る」はない
 // - 行の高さをそろえるため、印・メモの欄と起動する exe の選ぶ欄は、一覧の中ではなく一覧の上に出す
@@ -22,7 +22,7 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
-/// 遊んでいる作品があるとき、遊んだ時間を読み直す間
+/// 遊んでいる作品があるとき、遊び終わったかを読み直す間
 const PLAY_REFRESH: Duration = Duration::from_secs(30);
 /// 表の 1 行の高さ
 const ROW_H: f32 = 96.;
@@ -245,7 +245,7 @@ impl LibraryPage {
         self.data.as_mut()?.items.iter_mut().find(|it| it.key == key)
     }
 
-    /// 遊んでいる作品がある間、遊んだ時間だけを読み直す（印・メモの欄や exe の選択を開いているときは次に回す）
+    /// 遊んでいる作品がある間、「遊んでいる」だけを読み直す（印・メモの欄や exe の選択を開いているときは次に回す）
     fn watch_play(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.watching || !self.data.as_ref().is_some_and(|d| m::any_playing(&d.items)) {
             return;
@@ -629,7 +629,7 @@ impl LibraryPage {
             .child(div().w(px(64.)).flex_none())
             .child(div().flex_1().child("作品"))
             .child(div().w(px(130.)).flex_none().child("AS・印"))
-            .child(div().w(px(190.)).flex_none().child("大きさ・セーブ・遊んだ時間"))
+            .child(div().w(px(190.)).flex_none().child("大きさ・セーブ"))
             .child(div().w(px(180.)).flex_none())
     }
 
@@ -647,14 +647,7 @@ impl LibraryPage {
             .child(match &it.saves {
                 Some(s) => div().child(format!("セーブ {}", m::save_text(s, now))),
                 None => Self::small_faint("セーブなし"),
-            })
-            .children(m::play_lines(it, now).into_iter().map(|t| {
-                if m::has_play_record(it) {
-                    div().truncate().child(t)
-                } else {
-                    Self::small_faint(t)
-                }
-            }));
+            });
         div()
             .id(("row", i))
             .h(px(ROW_H))
@@ -726,7 +719,6 @@ impl LibraryPage {
                     .child(Self::small_faint(m::sub_line(it)))
                     .child(div().flex().flex_wrap().gap_1().children(self.badges(it)))
                     .child(Self::small_faint(format!("{size}{saves}")))
-                    .child(Self::small_faint(m::play_lines(it, now).join("・")))
                     .when(!it.memo.is_empty(), |d| {
                         d.child(div().text_size(px(12.)).truncate().child(it.memo.clone()))
                     })

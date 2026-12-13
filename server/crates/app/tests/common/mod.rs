@@ -76,7 +76,7 @@ impl Srv {
     }
 
     /// start と同じだが、exe と同じ見張り（crates/http の serve の loop：200 ミリ秒ごとの tick と quit_step、最後に finish）も
-    /// 別のスレッドで回す。遊んだ時間・合図が途絶えたら終わる・「終了」を確かめるとき
+    /// 別のスレッドで回す。遊んでいるかの見張り・合図が途絶えたら終わる・「終了」を確かめるとき
     pub fn start_watching(data: &Path, args: impl FnOnce(&mut Args)) -> Srv {
         let mut srv = Srv::start(data, args);
         let exited = Arc::new(AtomicBool::new(false));
