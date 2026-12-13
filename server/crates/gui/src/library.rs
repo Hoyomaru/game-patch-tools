@@ -712,9 +712,9 @@ impl LibraryPage {
             .font_weight(FontWeight::SEMIBOLD)
             .child(div().w(px(64.)).flex_none())
             .child(div().flex_1().child("作品"))
-            .child(div().w(px(170.)).flex_none().child("AS・印"))
+            .child(div().w(px(130.)).flex_none().child("AS・印"))
             .child(div().w(px(190.)).flex_none().child("大きさ・セーブ・遊んだ時間"))
-            .child(div().w(px(200.)).flex_none())
+            .child(div().w(px(180.)).flex_none())
     }
 
     fn table_row(&self, i: usize, now: NaiveDateTime, cx: &mut Context<Self>) -> AnyElement {
@@ -765,9 +765,9 @@ impl LibraryPage {
                     })
                     .child(self.links(i, it, cx)),
             )
-            .child(div().w(px(170.)).flex_none().flex().flex_wrap().gap_1().children(self.badges(it)))
+            .child(div().w(px(130.)).flex_none().flex().flex_wrap().gap_1().children(self.badges(it)))
             .child(facts)
-            .child(div().w(px(200.)).flex_none().child(self.actions(i, it, cx)))
+            .child(div().w(px(180.)).flex_none().child(self.actions(i, it, cx)))
             .into_any_element()
     }
 
