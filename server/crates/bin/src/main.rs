@@ -7,6 +7,8 @@
 // 窓を持たない exe（ターミナルの窓を出さない）。この exe を「所持チェック.exe」の名前で置いて使う。
 // 初めてのときは、デスクトップに「所持チェック」のショートカットを置いて知らせる（shell::first_run_notice）。
 // 引数が「-Restore」で始まるときは、Edge のブックマークを戻す別プロセスとして動く（restore.rs）
+// 個人のデータは exe の横の data\ に置く（-DataDir で変えられる）。前は exe の横に直接置いていたので、
+// -DataDir がないときは、起動のたびに前の置き場に残っている物を data\ へ移す（owned_app::relocate）
 
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
@@ -15,7 +17,7 @@
 mod restore;
 
 // restore.rs が今までどおり crate::fsx のように呼べるようにする
-use owned_app::{args, shell, web, winsys};
+use owned_app::{args, relocate, shell, web, winsys};
 use owned_core::pathsep::SEP;
 use owned_core::{bookmark_file, fsx, jobs, title, values};
 
@@ -44,7 +46,7 @@ fn main() {
     // 引数を読めないときも、記録はいつもの置き場に書く
     let (data_dir, no_browser) = match &parsed {
         Ok(a) => (data_dir_of(a, &app_root), a.no_browser),
-        Err(_) => (app_root.clone(), false),
+        Err(_) => (app_root.join(relocate::DATA_DIR_NAME), false),
     };
     let outcome = parsed.and_then(|a| {
         std::panic::catch_unwind(|| run(a, app_root, data_dir.clone(), started_at))
@@ -66,7 +68,10 @@ fn fail(data_dir: &Path, no_browser: bool, msg: &str) -> ! {
             "所持チェックを起動できませんでした。"
         };
         winsys::error_box(
-            &format!("{what}\n\n{msg}\n\n（このフォルダの owned-web-error.log にも書きました）"),
+            &format!(
+                "{what}\n\n{msg}\n\n（{} にも書きました）",
+                data_dir.join("owned-web-error.log").display()
+            ),
             "所持チェック",
         );
     }
@@ -74,7 +79,7 @@ fn fail(data_dir: &Path, no_browser: bool, msg: &str) -> ! {
 }
 
 /// 拡張機能（edge-extension/manifest.json）のある場所。exe の置き場から上へ探す（開発中は server\target\release の上）。
-/// 見つからなければ exe の置き場（設定などもそこに置く）
+/// 見つからなければ exe の置き場。設定などは、この中の data\ に置く
 fn find_app_root() -> PathBuf {
     let exe = std::env::current_exe()
         .ok()
@@ -87,7 +92,7 @@ fn find_app_root() -> PathBuf {
 }
 
 fn data_dir_of(a: &args::Args, app_root: &Path) -> PathBuf {
-    let d = a.data_dir.clone().unwrap_or_else(|| app_root.to_path_buf());
+    let d = a.data_dir.clone().unwrap_or_else(|| app_root.join(relocate::DATA_DIR_NAME));
     std::path::absolute(&d).unwrap_or(d)
 }
 
@@ -130,6 +135,18 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
     // ---------- 二重起動の防止 ----------
     // 置き場ごとの名前付き Mutex を、動いている間ずっと持つ（終わる途中になったら手放す）。
     // 取れなければ、ほかが動いている（か起動している途中）なので、その lock ができるのを待って、そちらの窓を前に出してもらい、終わる
+    // -DataDir がないときは、前の置き場（exe の横）から data\ へ引っ越す。前の版が前の置き場で動いていれば、
+    // そちらの窓を前に出して終わる（データを使っている最中なので、移すのは閉じたあとの起動で）
+    let old_place = a.data_dir.is_none().then(|| app_root.clone());
+    if let Some(old) = &old_place
+        && let Some((port, token, pid)) = read_live_lock(&old.join("owned-web.lock"))
+    {
+        if !a.no_browser {
+            winsys::allow_foreground(pid);
+            ask_show(port, &token);
+        }
+        return Ok(0);
+    }
     let paths = Paths::new(app_root, data_dir);
     let mut mutex =
         InstanceMutex::try_acquire(&instance_mutex_name(&paths.data_dir)).map_err(|e| format!("二重起動を防ぐ印を作れません: {e}"))?;
@@ -146,6 +163,21 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
             std::thread::sleep(Duration::from_millis(200));
         }
         return Ok(0);
+    }
+    // 印を持ってから移す（2 つ同時に起動しても、移すのは 1 つだけ）
+    if let Some(old) = &old_place {
+        // 前の版が残した起動中の印（動いていないのは上で確かめた）
+        let _ = std::fs::remove_file(old.join("owned-web.lock"));
+        let r = relocate::move_old_data(old, &paths.data_dir)?;
+        if !r.kept.is_empty() {
+            fsx::write_log(
+                &paths.data_dir,
+                &format!(
+                    "前の置き場と data の両方にあったので、前の置き場に残しました（上書きしない）: {}",
+                    r.kept.join("、")
+                ),
+            );
+        }
     }
 
     // ---------- 待ち受け ----------

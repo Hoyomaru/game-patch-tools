@@ -83,6 +83,17 @@ fn built_exe_and_first_run_mark_are_ignored() {
 }
 
 #[test]
+fn data_dir_is_ignored() {
+    // It: 個人のデータの置き場（exe の横の data\）は、中身ごと git に入れない
+    let names = vec![
+        "data/owned-gui-settings.json".to_string(),
+        "data/covers/index.json".to_string(),
+        "data/bookmark-backups/Bookmarks-Edge-1".to_string(),
+    ];
+    assert_eq!(ignored(&names).len(), 3);
+}
+
+#[test]
 fn csharp_launcher_is_gone() {
     // It: C# の起動役（owned-launcher.cs・owned-launcher.ps1）はもうない
     assert!(!root().join("owned-launcher.cs").exists());
