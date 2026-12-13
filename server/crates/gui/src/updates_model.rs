@@ -142,13 +142,14 @@ pub fn shown_rows(rows: &[Row], filter: &str) -> Vec<usize> {
     out
 }
 
-/// 飛ばしたゲームフォルダの知らせ（見つからない・開けない）。どちらもなければ空
-pub fn skipped_dirs_text(missing: &[String], unreadable: &[String]) -> String {
+/// 飛ばしたゲームフォルダの知らせ（見つからない・開けない）。どちらもなければ空。
+/// missing_tail は「見つからない」の文のあとに足す言葉（照らし合わせでは「持っていない」になったことを書く）
+pub fn skipped_dirs_text(missing: &[String], unreadable: &[String], missing_tail: &str) -> String {
     const MAX: usize = 10;
     let mut lines = Vec::new();
     if !missing.is_empty() {
         lines.push(format!(
-            "見つからないゲームフォルダ {} か所を飛ばしました。ドライブがつながっているか確かめてください。",
+            "見つからないゲームフォルダ {} か所を飛ばしました。ドライブがつながっているか確かめてください{missing_tail}。",
             missing.len()
         ));
         lines.extend(missing.iter().cloned());
@@ -330,10 +331,11 @@ mod tests {
 
     #[test]
     fn skipped_dirs() {
-        assert_eq!(skipped_dirs_text(&[], &[]), "");
+        assert_eq!(skipped_dirs_text(&[], &[], ""), "");
         let bad: Vec<String> = (0..12).map(|i| format!("X:\\d{i}")).collect();
-        let t = skipped_dirs_text(&["Y:\\games".into()], &bad);
+        let t = skipped_dirs_text(&["Y:\\games".into()], &bad, "（足す言葉）");
         assert!(t.starts_with("見つからないゲームフォルダ 1 か所"));
+        assert!(t.contains("確かめてください（足す言葉）。"));
         assert!(t.contains("開けないフォルダ 12 か所") && t.ends_with("ほか 2 か所"));
         assert!(!t.contains("X:\\d10"));
     }

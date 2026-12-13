@@ -6,7 +6,7 @@
 // - 知らせ（web のトーストと帯）は、画面の上に並べて出す
 // - 一覧は全部描く（「残りも表示」はない。新しい版がある作品は多くても数百）
 
-use crate::api::Api;
+use crate::api::{Api, open_in_edge};
 use crate::job::{self, CANCELLED, Job, JobPage};
 use crate::library::Navigate;
 use crate::library_model::{dlsite_url, safe_url, text, ver_text, when_text};
@@ -128,15 +128,6 @@ impl JobPage for UpdatesPage {
 /// 下見の答えから：古い版をごみ箱へ送れないのに、送る（消す）を選んでいる
 fn need_hard(p: &Value, old: Old) -> bool {
     old == Old::Recycle && !p["oldCanRecycle"].as_bool().unwrap_or(false)
-}
-
-/// AS のページを Edge で開く（AS Patch Finder は Edge の拡張機能）。Edge で開けなければ、ふだんのブラウザで開く
-fn open_in_edge(url: String) {
-    std::thread::spawn(move || {
-        if !owned_app::winsys::shell_open("msedge.exe", Some(&url)) {
-            owned_app::winsys::shell_open(&url, None);
-        }
-    });
 }
 
 impl UpdatesPage {
@@ -710,7 +701,7 @@ impl UpdatesPage {
                 }),
             );
         }
-        let skipped = m::skipped_dirs_text(&d.missing_dirs, &d.unreadable_dirs);
+        let skipped = m::skipped_dirs_text(&d.missing_dirs, &d.unreadable_dirs, "");
         if !skipped.is_empty() {
             out.push(ui::notice(skipped, true));
         }
