@@ -101,7 +101,6 @@ pub const SAVE_MAX_BYTES: u64 = 1 << 30;
 pub struct SaveFile {
     /// 作品のフォルダからの相対パス
     pub rel: String,
-    pub len: u64,
     pub modified: Option<SystemTime>,
 }
 
@@ -152,7 +151,6 @@ pub fn scan_of(path: &str) -> Scan {
             }
             r.saves.push(SaveFile {
                 rel: child_rel,
-                len,
                 modified: m.modified().ok(),
             });
             r.save_bytes += len;

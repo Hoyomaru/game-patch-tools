@@ -1,0 +1,48 @@
+# Release を作ったら（gh release create vX.Y.Z）、Rust 版のサーバーを組み立てて「所持チェック.exe」にし、
+# 全部入りの ZIP（そのタグの git の中身＋所持チェック.exe）を、その Release に付ける。
+# 付け直したいときは、Actions の画面からタグを指定して動かす（同じ名前の ZIP は置き換える）
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'ZIP を付ける Release のタグ（例: v1.19.0）'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  zip:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - name: 組み立て
+        working-directory: server
+        run: cargo build --release
+      # Actions は run の中身を BOM なしの一時ファイルにして動かすので、日本語を含むこの段は PowerShell 7（pwsh）で動かす
+      - name: ZIP にまとめて Release に付ける
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $exe = (Resolve-Path server/target/release/owned-web.exe).Path
+          # 窓を持たない exe（PE のサブシステムが Windows GUI = 2）か。コンソールの exe だと、開くたびにターミナルの窓が出る
+          $b = [IO.File]::ReadAllBytes($exe)
+          $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
+          if ($sub -ne 2) { Write-Host "::error::窓を持たない exe ではありません（サブシステム $sub）"; exit 1 }
+          $zip = Join-Path $PWD "game-patch-tools-$env:TAG.zip"
+          git archive --format=zip --prefix=game-patch-tools/ -o $zip HEAD
+          if ($LASTEXITCODE) { exit 1 }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z = [IO.Compression.ZipFile]::Open($zip, 'Update')
+          try { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $exe, 'game-patch-tools/所持チェック.exe', 'Optimal') } finally { $z.Dispose() }
+          gh release upload $env:TAG $zip --clobber
+          if ($LASTEXITCODE) { exit 1 }

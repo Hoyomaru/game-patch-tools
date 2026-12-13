@@ -1,6 +1,6 @@
 # CLAUDE.md — game-patch-tools
 
-所持チェック（PowerShell 5.1 のローカル Web 画面）と AS Patch Finder（Tampermonkey のユーザースクリプト）。
+所持チェック（ローカル Web 画面。サーバーは Rust の `所持チェック.exe`、処理の元と一部の補助は PowerShell 5.1）と AS Patch Finder（Tampermonkey のユーザースクリプト）。
 使い方は README.md、ファイルの役割・文字コード・テストは README の「開発メモ」にある。触る前にそこを読む。
 
 ## 確かめるコマンド
@@ -25,7 +25,7 @@ Rust 版のサーバー（`server/`）を変えたら、README の「テスト�
 
 ## 気をつけること
 
-- サーバーは Rust 版（`server/`）に段階的に入れ替えている途中。入れ替えまでは `owned-web.ps1` が本物で、Rust 版は同じ HTTP のテストで同じ動きかを確かめる。PowerShell 版の動きを変えたら、Rust 版で済んでいる所（`-Tag 'rust'` のテスト）も合わせる。
+- サーバーは Rust 版（`server/`。組み立てた物を `所持チェック.exe` の名前で置く）に入れ替えた。PowerShell 版（`owned-web.ps1` など）は、exe がないときの予備と、Rust のテストの答え合わせ（同じものを両方に通して比べる）のために、段 8 後半まで残している。それまでは、サーバーの動きを変えたら両方を合わせる（同じ HTTP のテストが両方で回る）。
 - 動かすのは **Windows PowerShell 5.1**（pwsh ではない）。7 だけの書き方（`??`・`?.`・三項演算子・`ForEach-Object -Parallel` など）は使わない。
 - `*.ps1` は **UTF-8（BOM 付き）・CRLF**。BOM がないと 5.1 が CP932 として読んで日本語が化ける。CI が BOM と構文を確かめる。
 - テストは **Pester 3.4**（Windows に最初から入っている版）の書き方。Pester 5 の `BeforeAll`・`-ForEach`・`Should -Be` の形は使えない。

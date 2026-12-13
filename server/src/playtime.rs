@@ -35,7 +35,6 @@ pub struct PlaySession {
     pub key: String,
     /// 作品のフォルダ（末尾の \ は外す）
     pub path: String,
-    pub started: DateTime<Local>,
     pub last_check: DateTime<Local>,
     pub last_seen: DateTime<Local>,
     /// まだ記録に書いていない秒数
@@ -63,7 +62,6 @@ pub fn add_session(s: &mut Sessions, key: &str, path: &str, process_id: u32, cre
     let ses = s.entry(key.to_string()).or_insert_with(|| PlaySession {
         key: key.to_string(),
         path: path.trim_end_matches('\\').to_string(),
-        started: now,
         last_check: now,
         last_seen: now,
         pending: 0.0,

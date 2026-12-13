@@ -21,21 +21,23 @@
 
 ### 必要なもの
 
-- Windows と PowerShell 5.1 以上（追加のインストールは不要）
+- Windows 10・11（64 ビット。追加のインストールは不要。Edge のブックマークを戻すときは、Windows に入っている PowerShell 5.1 を使います）
 - Edge（画面を開くため。Windows に最初から入っています）
 - Chrome か Edge のブックマーク
 
 ### インストール
 
-- **git を使う場合**：`git clone https://github.com/Hoyomaru/game-patch-tools.git`
-- **git を使わない場合**：GitHub の「Code」→「Download ZIP」で最新版を、「Tags」から版を選べばその版の ZIP を取れます
+- **ふつうは**：[Releases](https://github.com/Hoyomaru/game-patch-tools/releases/latest) から `game-patch-tools-<版>.zip` を取って、好きな場所に展開します
   - 展開する前に、ZIP を右クリック →「プロパティ」→「許可する」にチェックを入れます。入れないと、起動するたびにセキュリティの警告が出ることがあります
+  - GitHub の「Code」→「Download ZIP」や「Tags」の ZIP には、`所持チェック.exe` が入っていません。Release の ZIP を使ってください
+- **git を使う場合**：`git clone https://github.com/Hoyomaru/game-patch-tools.git`
+  - `所持チェック.exe` は git に入っていません。Rust（https://rustup.rs）を入れておくと、`所持チェック.bat` から開いたときに組み立てて置きます。入れていなければ、Release の ZIP の `所持チェック.exe` をこのフォルダに置きます
 
-初めては `所持チェック.bat` をダブルクリックします。Edge の窓で画面が開きます。
+`所持チェック.exe` をダブルクリックします（git の場合は初めだけ `所持チェック.bat`）。Edge の窓で画面が開きます。
 
-- 初回は、窓を持たない起動用の `所持チェック.exe` をこのフォルダに作り、デスクトップに「所持チェック」のショートカットを置きます。**次からはそのショートカット（か `所持チェック.exe`）から開くと、ターミナルの窓が出ません**
-  - `.bat` から開くと、そのたびにターミナルの窓が一瞬出ます。以前の版は、既定のターミナルが Windows Terminal だと、動いている間ずっとターミナルが最小化で残っていました
-  - `所持チェック.exe` は、Windows に入っている .NET Framework のコンパイラで `owned-launcher.cs` から作ります（git には入りません）。更新で `owned-launcher.cs` が変わったときは、もう一度 `.bat` から開くと作り直します
+- 初めて開いたときは、デスクトップに「所持チェック」のショートカットを置きます。次からはそこから開けます。ショートカットを消しても、置き直しません（このフォルダの `所持チェック.exe` から開けます）
+- `所持チェック.exe` は窓を持たないので、ターミナルの窓は出ません（`.bat` から開くと、ターミナルの窓が一瞬出ます）
+- 以前の版（PowerShell で動く画面）から使っている人も、デスクトップのショートカットはそのまま使えます（同じ `所持チェック.exe` を開きます）
 
 - 窓を閉じると、少しして裏のサーバーも止まります（左下の「終了」でもすぐ止まります）。消す・名前を変えるなどの処理の途中なら、区切りまで進めてから止まります
 - 2 回起動しても 1 つだけ動きます（2 回目は、動いている画面を開きます）
@@ -44,8 +46,8 @@
 
 #### 更新
 
-- **git を使う場合**：`git pull`
-- **git を使わない場合**：新しいファイルで上書きします。設定や記録（下の「保存されるもの」）は ZIP に入っていないので、そのまま残ります
+- **ふつうは**：所持チェックを終了してから、新しい Release の ZIP を展開して上書きします（動いている間は `所持チェック.exe` を置き換えられません）。設定や記録（下の「保存されるもの」）は ZIP に入っていないので、そのまま残ります
+- **git を使う場合**：`git pull` のあと、一度 `所持チェック.bat` から開きます。Rust があれば、組み立て直して `所持チェック.exe` を置き換えます（デスクトップのショートカットから開くと、前の exe のまま開きます）。Rust がなければ、Release の ZIP の `所持チェック.exe` で置き換えます
 
 ### 最初に：設定
 
@@ -209,7 +211,7 @@ Steam・FANZA・BOOTH・Getchu・DiGiket など、DLsite 以外で買った作�
 
 ### 保存されるもの・安全のこと
 
-設定（`owned-gui-settings.json`）、確かめた対応（`owned-links.json`）、ブックマークのバックアップ（`bookmark-backups`）、フォルダ名を変えた記録（`rename-logs`）、重なった作品を消す前に退避したセーブ（`save-backups`）、DLsite の検索結果（`dlsite-search-cache.json`）、前回の AS の結果と集めた持っている作品（`as-results.json`）、ライブラリの目録（`owned-library.json`）と印・メモ・起動する exe・遊んだ時間（`owned-library-notes.json`）と表紙（`covers`）、Edge のブックマークを戻す処理の状態（`restore-status.json`）、起動できなかったときの理由（`owned-web-error.log`）は、このフォルダに保存されます。これらは `.gitignore` でリポジトリの対象から外しています。
+設定（`owned-gui-settings.json`）、確かめた対応（`owned-links.json`）、ブックマークのバックアップ（`bookmark-backups`）、フォルダ名を変えた記録（`rename-logs`）、重なった作品を消す前に退避したセーブ（`save-backups`）、DLsite の検索結果（`dlsite-search-cache.json`）、前回の AS の結果と集めた持っている作品（`as-results.json`）、ライブラリの目録（`owned-library.json`）と印・メモ・起動する exe・遊んだ時間（`owned-library-notes.json`）と表紙（`covers`）、Edge のブックマークを戻す処理の状態（`restore-status.json`）、起動できなかったときの理由（`owned-web-error.log`）、デスクトップにショートカットを置いたかの印（`owned-first-run.done`）は、このフォルダに保存されます。これらは `.gitignore` でリポジトリの対象から外しています。
 
 - 画面はこの PC の中（`http://127.0.0.1`）だけで開き、起動のたびに作る合言葉がない操作は断ります。ほかのサイトのページから操作されることはありません
 - フォルダを開けるのは、設定したゲームフォルダの中だけです
@@ -284,9 +286,10 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 
 | ファイル | 内容 |
 |---|---|
-| `所持チェック.bat` | 所持チェックの起動用（`owned-launcher.ps1` を呼ぶ） |
-| `owned-launcher.ps1`・`owned-launcher.cs` | 窓を持たない起動用の `所持チェック.exe` を組み立てて起動する（初回はデスクトップにショートカット）。exe は owned-web.ps1 を窓なしの PowerShell で起動する |
-| `owned-web.ps1` | 画面のサーバー（127.0.0.1・合言葉・二重起動の防止・起動の失敗の知らせ） |
+| `所持チェック.exe` | 画面のサーバー（`server/` を組み立てた物。窓を持たない）。Release の ZIP に入っている。git には入らない |
+| `所持チェック.bat` | git で入れたときの起動用（`owned-start.ps1` を呼ぶ。日本語の名前は .bat に書かない） |
+| `owned-start.ps1` | Rust があれば `server/` を組み立てて `所持チェック.exe` に置き、起動する。exe がなく作れもしないときは、PowerShell 版のサーバーで起動して、Release から exe を取るよう知らせる |
+| `owned-web.ps1` | 前の画面のサーバー（PowerShell 版。Rust 版に入れ替えた。exe がないときの予備として、段 8 後半まで残す） |
 | `owned-web-routes.ps1` | 画面の操作（設定・更新・新しい版の取り込み・照らし合わせ） |
 | `owned-web-tools.ps1` | 画面の操作（フォルダ名・重なった作品・ブックマーク） |
 | `owned-web-library.ps1` | 画面の操作（ライブラリ：集め直す・一覧・印とメモ・起動と遊んだ時間・表紙） |
@@ -307,7 +310,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `owned-library.ps1` | ライブラリの処理（目録・印とメモ・起動する exe の見つけ方・遊んだ時間の数え方・表紙の取得・名前を変えた・消したあとの目録と記録の直し方） |
 | `check-owned.ps1` | 所持チェックのコマンド版 |
 | `test.ps1` | テストをまとめて回す（node のテストと、Pester をファイルごとに同時に） |
-| `server/` | Rust 版のサーバー（作っている途中。`owned-web.ps1` と入れ替える。まだ使っていない）。今は土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んだ時間）・フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す（Edge のときは `owned-restore.ps1` を別プロセスで起動する）・フォルダやファイルを選ぶ窓（エクスプローラーと同じ形）まで。デスクトップのショートカットを作る部品と知らせの窓もある（使い始めるのは入れ替えのとき） |
+| `server/` | 画面のサーバー（Rust。`owned-web.ps1` から入れ替えた。組み立てた物を `所持チェック.exe` の名前で置く）。土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んだ時間）・フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す（Edge のときは `owned-restore.ps1` を別プロセスで起動する）・フォルダやファイルを選ぶ窓（エクスプローラーと同じ形）・初めてのときにデスクトップへ置くショートカット（置き場の `owned-first-run.done` で 1 回だけにする） |
 | `edge-extension/` | 同期がオンの Edge のブックマークを書き換える拡張機能（所持チェック ブックマーク係） |
 | `as-patch-finder.user.js` | AS Patch Finder |
 
@@ -343,7 +346,7 @@ JavaScript は Biome の lint でも確かめます（設定は `biome.json`。�
 npx --yes @biomejs/biome@2.6.10 lint
 ```
 
-Rust 版のサーバー（`server/`）は、PowerShell 版と同じ引数で起動し、同じ HTTP のテストで確かめます。`tests/owned-web-server*.Tests.ps1` は、環境変数 `OWNED_WEB_EXE` に exe のパスがあればそれを、なければ `owned-web.ps1` を起動します。Rust 版がもう通すテストの `Describe` には `-Tag 'rust'` を付けます（入れ替えまでに全部に付ける）。Rust は https://rustup.rs から入れます。
+Rust 版のサーバー（`server/`）は、PowerShell 版と同じ引数で起動し、同じ HTTP のテストで確かめます。`tests/owned-web-server*.Tests.ps1` は、環境変数 `OWNED_WEB_EXE` に exe のパスがあればそれを、なければ `owned-web.ps1` を起動します。サーバーのテストの `Describe` には、どれも `-Tag 'rust'` を付けます（Rust 版で回すもの。新しく足すときも付けます）。Rust は https://rustup.rs から入れます。
 
 作品名の整え・RJ 番号の式・似かたの計算は、`cargo test` が `powershell.exe` で `owned-core.ps1` を読み込み、同じ作品名（`tests/fixtures/normalize-titles.txt` と、部品を組み合わせて作った約 2,000 件）を両方に通して、答えが同じかを比べます。PowerShell 版の正規表現は `server/src/patterns.rs` に写してあり、`owned-core.ps1` の式を変えるとテストが落ちます。.NET Framework と Rust で文字の扱いがちがう所（小文字にする表・NFKC・正規表現の文字の組）は、PowerShell 5.1 で全部の文字を試して作った表（`server/src/dotnet_tables.rs`）で合わせています。
 照らし合わせも同じように比べます。テストの中で作り物の気になるリスト（テキスト・HTML・CSV・Session Buddy のような JSON・Bookmarks・UTF-16）とゲームフォルダ（開けないフォルダも含む）を作り、`Read-Wishlist`・`Get-GameCandidates`（深さ 1〜3）・`Compare-Owned`（確かめた対応のあり・なし）の答えを比べます。作品名の `&amp;` などを戻す表（`server/src/html_entities.rs`）は、.NET Framework の表から写したものです。
@@ -367,7 +370,8 @@ $env:OWNED_WEB_EXE = (Resolve-Path server\target\release\owned-web.exe).Path
 powershell.exe -NoProfile -Command "Invoke-Pester -Script (Get-ChildItem tests -Filter 'owned-web-server*.Tests.ps1').FullName -Tag rust -EnableExit"
 ```
 
-GitHub に push すると、CI（`.github/workflows/ci.yml`）で上の 3 つと、`*.ps1` の構文・文字コード（UTF-8 BOM 付きか）のチェックが走ります。Rust 版のサーバーは別のジョブ `rust` で、上の Rust のコマンドと `-Tag 'rust'` のテストを回します。JavaScript は Ubuntu、Pester は Windows のジョブ 4 つに分けて同時に回します（時間のかかるファイルの振り分けは ci.yml の `$shards`。書いていないファイルは `rest` で回ります）。
+GitHub に push すると、CI（`.github/workflows/ci.yml`）で上の 3 つと、`*.ps1` の構文・文字コード（UTF-8 BOM 付きか）のチェックが走ります。Rust 版のサーバーは別のジョブ `rust` で、上の Rust のコマンドと `-Tag 'rust'` のテストを回し、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめます。
+Release を作ると（`gh release create vX.Y.Z`）、`.github/workflows/release.yml` が exe を組み立てて `所持チェック.exe` にし、そのタグの中身と合わせた `game-patch-tools-vX.Y.Z.zip` を Release に付けます。JavaScript は Ubuntu、Pester は Windows のジョブ 4 つに分けて同時に回します（時間のかかるファイルの振り分けは ci.yml の `$shards`。書いていないファイルは `rest` で回ります）。
 
 ### AS Patch Finder の更新の出し方
 

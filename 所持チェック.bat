@@ -1,4 +1,5 @@
 @echo off
-rem Shoji check launcher. Builds the windowless launcher exe (first run / after an update) and starts it.
-rem Next time, open the exe (or the desktop shortcut) instead: no terminal window appears.
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0owned-launcher.ps1"
+rem Shoji Check: starts the windowless exe next to this file (see owned-start.ps1).
+rem For git installs it first builds the Rust server with cargo when cargo is available.
+rem Release ZIP installs can open the exe (or the desktop shortcut) directly instead.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0owned-start.ps1"

@@ -1,13 +1,14 @@
 // 所持チェック（Web の画面）のサーバー。今の owned-web.ps1 を Rust に置き換えていくもの（段 1：土台、段 2：作品名の整え・似かた・設定、
 // 段 3：照らし合わせ・ブックマークを消す、段 4：更新・新しい版の取り込み、段 5：ライブラリ・表紙・遊んだ時間、
 // 段 6：フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す、
-// 段 7：フォルダ・ファイルを選ぶ窓・ショートカット・知らせの窓）。
+// 段 7：フォルダ・ファイルを選ぶ窓・ショートカット・知らせの窓、段 8：入れ替え）。
 // この PC の中（http://127.0.0.1）だけで待ち受け、起動のたびに作る合言葉がない操作は断る。
 // 画面は Edge のアプリ窓で開く。画面からの合図が途絶えたら自分で終わる。
-// 起動の引数は owned-web.ps1 と同じ（args.rs）
+// 起動の引数は owned-web.ps1 と同じ（args.rs）。
+// 窓を持たない exe（ターミナルの窓を出さない）。この exe を「所持チェック.exe」の名前で置いて使う。
+// 初めてのときは、デスクトップに「所持チェック」のショートカットを置いて知らせる（shell::first_run_notice）
 
-// 裏の処理など、段 2 以降の道順で使う部品があるので、入れ替え（段 8）までは「使っていない」を警告しない
-#![allow(dead_code)]
+#![cfg_attr(not(test), windows_subsystem = "windows")]
 
 mod args;
 mod bookmark_file;
@@ -172,6 +173,14 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
     fsx::write_text_safely(&paths.lock, &lock_text).map_err(|e| format!("owned-web.lock を書けません: {e}"))?;
 
     let no_browser = a.no_browser;
+    // 初めてのときだけ、デスクトップにショートカットを置いて知らせる（閉じるのを待たずに画面を開く）
+    if !no_browser && let Ok(exe) = std::env::current_exe() {
+        let log_dir = paths.data_dir.clone();
+        let desktop = shell::desktop_dir();
+        if let Some(text) = shell::first_run_notice(&exe, &paths.data_dir, desktop.as_deref(), |e| fsx::write_log(&log_dir, e)) {
+            std::thread::spawn(move || shell::notice_box(&text));
+        }
+    }
     let lock_path = paths.lock.clone();
     let app = Arc::new(App::new(a, paths, port, token, started_at));
     let rt = tokio::runtime::Builder::new_multi_thread()

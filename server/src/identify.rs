@@ -833,9 +833,6 @@ impl SearchCache {
     pub fn get(&self, term: &str) -> Option<&SearchEntry> {
         self.items.get(&ci_key(term)).map(|(_, e)| e)
     }
-    pub fn contains(&self, term: &str) -> bool {
-        self.items.contains_key(&ci_key(term))
-    }
     /// $cache[$k] = 値（元の言葉は前のまま）
     pub fn set(&mut self, term: &str, e: SearchEntry) {
         match self.items.get_mut(&ci_key(term)) {
@@ -845,9 +842,11 @@ impl SearchCache {
             }
         }
     }
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.items.len()
     }
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
