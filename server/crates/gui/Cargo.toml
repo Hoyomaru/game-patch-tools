@@ -1,0 +1,13 @@
+[package]
+name = "owned-gui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "所持チェックの GPUI の画面（段 7 の途中。exe を -Gui で起動したときだけ開く）"
+publish.workspace = true
+
+[dependencies]
+# gpui-kit は版を上げると壊れやすいので、版を固定する（上げるときは別の PR にする。docs/gpui-migration-design.md）
+gpui-kit = "=0.13.0"
+owned-app = { path = "../app" }
+serde_json.workspace = true

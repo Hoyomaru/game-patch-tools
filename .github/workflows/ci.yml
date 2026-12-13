@@ -115,6 +115,26 @@ jobs:
       - name: Rust のテスト
         run: cargo test
 
+  # GPUI の画面（crates/gui。docs/gpui-migration-design.md の段 7 の途中）。ふだんの組み立て（default-members）には入れず、
+  # ここで exe を --features gui にして clippy とテストを回す。まっさらからの組み立ては約 10 分かかるので、キャッシュを分けて持つ。
+  # 必須のチェックではない（移し終わって標準にするときに必須にする）
+  gui:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+          key: gui
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: clippy（GPUI の画面と、--features gui の exe）
+        run: cargo clippy -p owned-gui -p owned-web --features gui --all-targets -- -D warnings
+      - name: GPUI の画面のテスト
+        run: cargo test -p owned-gui
+
   # Linux でも組み立てられ、Linux で回せるテストが通るか（OS の部品は server/crates/platform で、ほかの OS ではテスト用の代わりを使う）。
   # Windows の答えに頼るテスト（ごみ箱・並び・プロセスの見張り。core の中のテストはパスを Windows の形で書いたもの）は、理由つきで ignore になる。必須のチェックではない
   linux:
@@ -130,8 +150,9 @@ jobs:
         with:
           workspaces: server
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # GPUI の画面（crates/gui）は Linux では組み立てない（窓の部品のライブラリが要る。下の gui ジョブで Windows だけ見る）
       - name: clippy（Linux 用の cfg を見る）
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --exclude owned-gui --all-targets -- -D warnings
       - name: platform のテスト（ほかの OS の代わり）
         run: cargo test -p platform
       - name: core と net のテスト（リポジトリの形を含む）
