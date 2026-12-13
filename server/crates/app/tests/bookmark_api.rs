@@ -275,3 +275,40 @@ fn restore_refused_when_synced() {
     assert_eq!(r.status, 400);
     assert!(r.body["error"].as_str().unwrap().contains("同期"), "{}", r.body);
 }
+
+#[test]
+fn backups_same_second_newest_first() {
+    // Describe: バックアップの一覧：同じ秒に取った分
+    let t = temp_dir("bmw3");
+    let data = t.join("bmw3");
+    let bm = t.join("bmw3plain").join("Bookmarks");
+    new_test_bookmarks(&bm, false);
+    new_check_data(&data, &bm, &[&t.join("ゲーム9")], false);
+    let backups = data.join("bookmark-backups");
+    mkdirs(&[&backups]);
+    // 読む順に左右されないよう、後に取った分から作る
+    for n in [
+        "Bookmarks-Other-20260101-000000-10",
+        "Bookmarks-Other-20260101-000000-2",
+        "Bookmarks-Other-20260101-000000",
+    ] {
+        std::fs::copy(&bm, backups.join(n)).unwrap();
+    }
+    let srv = Srv::start(&data, |a| a.skip_browser_check = true);
+
+    // It: 名前の後ろの番号が大きい（後に取った）分から並べる
+    let names: Vec<String> = srv.get("/api/backups")["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Bookmarks-Other-20260101-000000-10",
+            "Bookmarks-Other-20260101-000000-2",
+            "Bookmarks-Other-20260101-000000"
+        ]
+    );
+}
