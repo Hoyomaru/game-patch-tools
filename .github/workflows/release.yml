@@ -1,15 +1,17 @@
-# Release を作ったら（gh release create vX.Y.Z）、Rust 版のサーバーを組み立てて「Ludifolio.exe」にし、
-# 全部入りの ZIP（そのタグの git の中身＋Ludifolio.exe）を、その Release に付ける。
+# タグ vX.Y.Z を push したら、Release を作る。順番は、下書きの Release を作る → ZIP を付ける → 公開する。
+# ZIP は使う人に要る物だけ（Ludifolio.exe・edge-extension・docs（docs/dev は除く）・README・CHANGELOG・LICENSE）。
+# 開発の物（server・tests・tools など）は入れない。ソース一式は GitHub が自動で付ける「Source code」にある。
+# Release の説明は CHANGELOG.md のその版の欄から作る。欄がない・版が manifest.json と違うときは止める。
 # 付け直したいときは、Actions の画面からタグを指定して動かす（同じ名前の ZIP は置き換える）
 name: Release
 
 on:
-  release:
-    types: [published]
+  push:
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'ZIP を付ける Release のタグ（例: v1.19.0）'
+        description: 'ZIP を付ける Release のタグ（例: v3.1.0）'
         required: true
 
 permissions:
@@ -19,7 +21,7 @@ jobs:
   zip:
     runs-on: windows-latest
     env:
-      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,21 +31,47 @@ jobs:
         working-directory: server
         run: cargo build --profile dist
       # Actions は run の中身を BOM なしの一時ファイルにして動かすので、日本語を含むこの段は PowerShell 7（pwsh）で動かす
-      - name: ZIP にまとめて Release に付ける
+      - name: ZIP にまとめて Release を出す
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = $env:TAG -replace '^v', ''
+          # タグと拡張機能の版がそろっているか（Ludifolio は manifest の版を見て、↻ し忘れを知らせる）
+          $mv = (Get-Content edge-extension/manifest.json -Raw -Encoding utf8 | ConvertFrom-Json).version
+          if ($mv -ne $ver) { Write-Host "::error::タグ $env:TAG と manifest.json の版 $mv がちがいます"; exit 1 }
+          # Release の説明：CHANGELOG.md の「## [X.Y.Z]」から次の「## 」の前まで
+          $lines = Get-Content CHANGELOG.md -Encoding utf8
+          $start = [array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($l) $l.StartsWith("## [$ver]") })
+          if ($start -lt 0) { Write-Host "::error::CHANGELOG.md に「## [$ver]」の欄がありません"; exit 1 }
+          $notes = New-Object System.Collections.Generic.List[string]
+          for ($i = $start + 1; $i -lt $lines.Count -and $lines[$i] -notmatch '^## |^\[[^\]]+\]: '; $i++) { $notes.Add($lines[$i]) }
+          $notesFile = Join-Path $env:RUNNER_TEMP 'notes.md'
+          # 説明の中の docs/ などへのリンクは、Release の画面ではリポジトリの外を指すので、タグの中を指すように直す
+          $base = "https://github.com/$env:GITHUB_REPOSITORY/blob/$env:TAG/"
+          ($notes -join "`n").Trim() -replace '\]\((?!https?:|#)', "]($base" | Set-Content $notesFile -Encoding utf8
           $exe = (Resolve-Path server/target/dist/owned-web.exe).Path
           # 窓を持たない exe（PE のサブシステムが Windows GUI = 2）か。コンソールの exe だと、開くたびにターミナルの窓が出る
           $b = [IO.File]::ReadAllBytes($exe)
           $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
           if ($sub -ne 2) { Write-Host "::error::窓を持たない exe ではありません（サブシステム $sub）"; exit 1 }
-          $zip = Join-Path $PWD "ludifolio-$env:TAG.zip"
-          git archive --format=zip --prefix=ludifolio/ -o $zip HEAD
+          $zip = Join-Path $PWD "Ludifolio-$ver-windows-x64.zip"
+          git archive --format=zip --prefix=ludifolio/ -o $zip HEAD -- README.md CHANGELOG.md LICENSE edge-extension docs ':(exclude)docs/dev'
           if ($LASTEXITCODE) { exit 1 }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $z = [IO.Compression.ZipFile]::Open($zip, 'Update')
           try { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $exe, 'ludifolio/Ludifolio.exe', 'Optimal') } finally { $z.Dispose() }
-          gh release upload $env:TAG $zip --clobber
+          # 同じ中身を、版の入らない名前でも付ける（README から releases/latest/download/Ludifolio-windows-x64.zip で取れる）
+          $latest = Join-Path $PWD 'Ludifolio-windows-x64.zip'
+          Copy-Item $zip $latest
+          # 下書きで作ってから ZIP を付け、最後に公開する（ZIP のない Release が見える時間をなくす）。もうあれば作らない
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE) {
+            gh release create $env:TAG --draft --verify-tag --title $env:TAG --notes-file $notesFile
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          gh release upload $env:TAG $zip $latest --clobber
+          if ($LASTEXITCODE) { exit 1 }
+          gh release edit $env:TAG --draft=false
           if ($LASTEXITCODE) { exit 1 }

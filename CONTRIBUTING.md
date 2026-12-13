@@ -9,7 +9,9 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | ファイル | 内容 |
 |---|---|
 | `README.md` | 入口（何のツールか・ダウンロード・はじめての 5 分・リンク） |
-| `CONTRIBUTING.md` | この手引き（ファイルの役割・文字コード・テスト・片付け） |
+| `CONTRIBUTING.md` | この手引き（ファイルの役割・文字コード・テスト・版を出す・片付け） |
+| `CHANGELOG.md` | 版ごとの変わったこと。Release の説明はここから作る（下の「版を出す」） |
+| `.github/workflows/release.yml` | タグ `vX.Y.Z` の push で、Release を出して ZIP を付ける（下の「版を出す」） |
 | `docs/` | 使い方のページ（作業ごと。目次は `docs/README.md`） |
 | `docs/dev/` | 開発の設計の記録（今は `gpui-migration-design.md`） |
 | `Ludifolio.exe` | Ludifolio の本体（`server/` を組み立てた物。GPUI の窓を開き、ターミナルの窓は出さない）。Release の ZIP に入っている。git には入らない |
@@ -84,7 +86,19 @@ cd ..
 組み立ての設定は 2 つあります（`server/Cargo.toml`）。ふだんの `--release`（`test.ps1`・`owned-start.ps1`・CI の Pester が使う）は LTO をかけず、ソースを変えたあとの組み立てが速い（約 10 秒）。配る exe は `--profile dist`（LTO あり。`server\target\dist\owned-web.exe`）で、Release のときだけ組み立てます（一から 1〜2 分かかり、exe は 1 割ほど小さい）。Rust のテストと clippy は debug で回します（数秒で終わり、数のあふれも調べる）。debug のデバッグ情報は行番号だけ（依存のクレートは持たない）にして、`server\target` を小さくしています（テストの組み立ては一から約 6.7 GB → 約 3.0 GB）。デバッガで変数を見たいときは、`server/Cargo.toml` の `[profile.dev]` の `debug` を外します。
 
 GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の node のテスト・lint・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめます。Rust の書き方とテスト（サーバーのテストは全部ここ）はジョブ `rust`、Linux で組み立てて Linux で回せるテストを回すのはジョブ `linux`（必須ではない）です。Pester はジョブ `pester` で、`*.ps1` の構文・文字コード（UTF-8 BOM 付きか）も確かめます。必須のチェックは `js`・`build`・`rust`・`pester` です。`build` と `rust` は、依存のクレートの組み立てをキャッシュします（`Swatinem/rust-cache`。保存は main のときだけ）。
-Release を作ると（`gh release create vX.Y.Z`）、`.github/workflows/release.yml` が配る exe（`--profile dist`）を組み立てて `Ludifolio.exe` にし、そのタグの中身と合わせた `ludifolio-vX.Y.Z.zip` を Release に付けます。
+
+## 版を出す
+
+1. `CHANGELOG.md` の「## [未リリース]」を「## [X.Y.Z] - 日付」に変え、上に空の「## [未リリース]」を作ります。下のリンクの行も足します。`edge-extension/manifest.json` の `version` が X.Y.Z になっているかも見ます。これを PR にしてマージします
+2. main で注釈付きのタグを付けて push します：`git tag -a vX.Y.Z -m vX.Y.Z` → `git push origin vX.Y.Z`
+3. `.github/workflows/release.yml` が、配る exe（`--profile dist`）を組み立てて `Ludifolio.exe` にし、次の順に Release を出します
+   - タグと manifest の版がちがう、または CHANGELOG にその版の欄がないときは、何も作らずに止まります
+   - 下書きの Release を作り、説明は CHANGELOG のその版の欄にします（`docs/…` などのリンクは、そのタグの中を指すように直します）
+   - ZIP を 2 つ付けます：`Ludifolio-X.Y.Z-windows-x64.zip` と、同じ中身の `Ludifolio-windows-x64.zip`（README から `releases/latest/download/` でいつも最新を取るため）
+   - 最後に公開します
+4. ZIP の中は `ludifolio/` フォルダで、使う人に要る物だけです（`Ludifolio.exe`・`edge-extension`・`docs`（`docs/dev` は除く）・`README.md`・`CHANGELOG.md`・`LICENSE`）。開発の物は、GitHub が自動で付ける「Source code」にあります。ZIP に入れる物を変えるときは、`release.yml` の `git archive` の行を直します
+
+付け直したいときは、Actions の画面で「Release」をタグを指定して動かします（ZIP は置き換え、説明はそのまま）。
 
 ## 片付け
 

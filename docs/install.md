@@ -8,7 +8,7 @@
 
 ## インストール
 
-- **ふつうは**：[Releases](https://github.com/Hoyomaru/ludifolio/releases/latest) から `ludifolio-<版>.zip` を取って、好きな場所に展開します
+- **ふつうは**：[Releases](https://github.com/Hoyomaru/ludifolio/releases/latest) から `Ludifolio-<版>-windows-x64.zip`（3.0.0 までは `ludifolio-v<版>.zip`）を取って、好きな場所に展開します。`Ludifolio-windows-x64.zip` も同じ中身です
   - 展開する前に、ZIP を右クリック →「プロパティ」→「許可する」にチェックを入れます。入れないと、起動するたびにセキュリティの警告が出ることがあります
   - GitHub の「Code」→「Download ZIP」や「Tags」の ZIP には、`Ludifolio.exe` が入っていません。Release の ZIP を使ってください
 - **git を使う場合**：`git clone https://github.com/Hoyomaru/ludifolio.git`
