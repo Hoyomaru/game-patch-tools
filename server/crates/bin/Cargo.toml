@@ -1,0 +1,24 @@
+[package]
+name = "owned-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "所持チェックのサーバー（前の PowerShell 版 owned-web.ps1 を書き直した Rust 版）"
+publish.workspace = true
+
+[dependencies]
+axum.workspace = true
+chrono.workspace = true
+fancy-regex.workspace = true
+getrandom.workspace = true
+httpdate.workspace = true
+md-5.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+unicode-normalization.workspace = true
+ureq.workspace = true
+windows.workspace = true
+windows-sys.workspace = true
+zip.workspace = true
