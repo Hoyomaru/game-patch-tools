@@ -548,6 +548,15 @@ pub fn open_app_window(url: &str) {
     }
 }
 
+/// 動いている所持チェック（pid）が、自分の窓を前に出せるようにする。2 つ目の起動が「窓を前に出して」と頼む前に呼ぶ
+/// （Windows は、前にいないプロセスが勝手に窓を前に出すのを止める。いま起動された自分は前に出してよいので、それを渡す）
+pub fn allow_foreground(pid: u32) {
+    // SAFETY: 引数は数だけ。失敗しても窓が前に出ないだけ
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid);
+    }
+}
+
 /// プロセスの名前（Get-Process の ProcessName。終わりの .exe は外す）。いなければ None
 pub fn process_name(pid: u32) -> Option<String> {
     if pid == 0 {

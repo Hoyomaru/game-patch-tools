@@ -8,7 +8,7 @@
 
 ## 所持チェック（Windows）
 
-ブラウザのブックマーク（気になる作品の DLsite の URL）と、手元のゲームフォルダを照らし合わせて、すでに持っている作品かどうかを判定します。持っている作品の新しい版探しや、フォルダの片付けもできます。画面はこの PC の中だけで開く Web の画面で、Edge の窓に出ます。
+ブラウザのブックマーク（気になる作品の DLsite の URL）と、手元のゲームフォルダを照らし合わせて、すでに持っている作品かどうかを判定します。持っている作品の新しい版探しや、フォルダの片付けもできます。画面は所持チェック自身の窓に出ます。
 
 - **ライブラリ**：持っている全作品（番号のない作品・アーカイブも）を一覧にし、探す・絞り込む・並べ替える・起動する・印とメモを付ける。AS の結果・版・大きさ・セーブ・表紙も出します
 - **更新**：持っている作品を AS Patch Finder に渡して新しい版を探し、手元より新しい版がある作品を並べます。落とした新しい版を取り込む（展開・セーブの引き継ぎ・古い版の片付け・フォルダ名の版をまとめて）ことも、フォルダ名の版だけを書き換えることもできます
@@ -22,7 +22,7 @@
 ### 必要なもの
 
 - Windows 10・11（64 ビット。追加のインストールは不要）
-- Edge（画面を開くため。Windows に最初から入っています）
+- Edge（AS のページを開くのと、拡張機能「Game Patch Tools」のため。Windows に最初から入っています）
 - Chrome か Edge のブックマーク
 
 ### インストール
@@ -33,15 +33,15 @@
 - **git を使う場合**：`git clone https://github.com/Hoyomaru/game-patch-tools.git`
   - `所持チェック.exe` は git に入っていません。Rust（https://rustup.rs）を入れておくと、`所持チェック.bat` から開いたときに組み立てて置きます。入れていなければ、Release の ZIP の `所持チェック.exe` をこのフォルダに置きます
 
-`所持チェック.exe` をダブルクリックします（git の場合は初めだけ `所持チェック.bat`）。Edge の窓で画面が開きます。
+`所持チェック.exe` をダブルクリックします（git の場合は初めだけ `所持チェック.bat`）。所持チェックの窓が開きます。
 
 - 初めて開いたときは、デスクトップに「所持チェック」のショートカットを置きます。次からはそこから開けます。ショートカットを消しても、置き直しません（このフォルダの `所持チェック.exe` から開けます）
 - `所持チェック.exe` は窓を持たないので、ターミナルの窓は出ません（`.bat` から開くと、ターミナルの窓が一瞬出ます）
 - 以前の版（PowerShell で動く画面）から使っている人も、デスクトップのショートカットはそのまま使えます（同じ `所持チェック.exe` を開きます）
 - 以前の版の `所持チェック.exe`（PowerShell の画面を起動するもの）は、PowerShell の画面がなくなったので使えません。新しい Release の ZIP で上書きします。git の場合は、Rust があれば `所持チェック.bat` が組み立てて置き換えます（なければ、置き換えるよう知らせます）
 
-- 窓を閉じると、少しして裏のサーバーも止まります（左下の「終了」でもすぐ止まります）。消す・名前を変えるなどの処理の途中なら、区切りまで進めてから止まります
-- 2 回起動しても 1 つだけ動きます（2 回目は、動いている画面を開きます）
+- 窓を閉じると終わります。消す・名前を変えるなどの処理の途中なら、窓が消えたあと、区切りまで進めてから止まります。遊んだ時間は、閉じたときまでを記録します
+- 2 回起動しても 1 つだけ動きます（2 回目は、開いている窓を前に出します）
 - 起動できなかったときや途中で止まったときは、知らせの窓が出て、このフォルダの `owned-web-error.log` に理由を書きます。操作が思わぬ理由で失敗したとき（プログラムの不具合）も、くわしい中身をここに書きます（大きくなったら `owned-web-error.1.log` に回します）
 - 設定などの保存ファイルが壊れて読めなかったときは、`<名前>.broken-<日時>` に写してから空の状態で続け、画面の帯で知らせます
 
@@ -193,7 +193,7 @@ Steam・FANZA・BOOTH・Getchu・DiGiket など、DLsite 以外で買った作�
 
 ### Edge のブックマークを書き換えるとき（拡張機能）
 
-画面が Edge で開いているので、Edge を終了してからブックマークのファイルを書き換えることができません。また、同期がオンだと、ファイルを書き換えても同期で元に戻されます。そこで、Edge のブックマークを消す・追加する・まとめるときは、Edge の拡張機能「Game Patch Tools」（前の名前は「所持チェック ブックマーク係」）のブックマーク係に書き換えてもらいます。
+Edge が動いている間は、ブックマークのファイルを書き換えられません（AS を見るのにも Edge を使います）。また、同期がオンだと、ファイルを書き換えても同期で元に戻されます。そこで、Edge のブックマークを消す・追加する・まとめるときは、Edge の拡張機能「Game Patch Tools」（前の名前は「所持チェック ブックマーク係」）のブックマーク係に書き換えてもらいます。
 
 拡張機能の入れ方（最初の 1 回だけ。必要になると画面にも出ます）：
 
@@ -303,7 +303,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `web/ui/common.js`・`web/ui/bookmark-ops.js` | ページで共通の部品（フォルダを開く・リンク・長い一覧・フォーカスを保つ描き直し）と、確認の欄・ブックマークを書き換える流れ |
 | `web/lib/` | DOM を触らない処理（表示の形・裏の処理の様子を聞き続ける `job.js`）。node のテストから読み込む |
 | `test.ps1` | テストをまとめて回す（node のテスト、サーバーの exe の組み立て、Pester をファイルごとに同時に） |
-| `server/` | 画面のサーバー（Rust。前の PowerShell 版を書き直したもの。組み立てた物を `所持チェック.exe` の名前で置く）。Cargo の Workspace で、根の `server/Cargo.toml` に依存の版と組み立ての設定をまとめ、中身は今は `server/crates/bin`（exe：起動と `-Restore`）、`server/crates/app`（App の状態と道順・後始末・終わり方）、`server/crates/http`（HTTP の受け口）、`server/crates/core`（判定などの中身）、`server/crates/net`（ネットから取る）、`server/crates/platform`（OS の部品）の 6 つと、移している途中の GPUI の画面 `server/crates/gui`（`docs/gpui-migration-design.md`）。土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んだ時間）・フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す（Edge のときは、自分の exe を `-Restore` 付きの別プロセスで起動し、Edge が終わるのを待って戻す。`server/crates/bin/src/restore.rs`）・フォルダやファイルを選ぶ窓（エクスプローラーと同じ形）・初めてのときにデスクトップへ置くショートカット（置き場の `owned-first-run.done` で 1 回だけにする） |
+| `server/` | 画面のサーバー（Rust。前の PowerShell 版を書き直したもの。組み立てた物を `所持チェック.exe` の名前で置く）。Cargo の Workspace で、根の `server/Cargo.toml` に依存の版と組み立ての設定をまとめ、中身は今は `server/crates/bin`（exe：起動と `-Restore`）、`server/crates/app`（App の状態と道順・後始末・終わり方）、`server/crates/http`（HTTP の受け口）、`server/crates/core`（判定などの中身）、`server/crates/net`（ネットから取る）、`server/crates/platform`（OS の部品）の 6 つと、GPUI の画面 `server/crates/gui`（`docs/gpui-migration-design.md`）。土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んだ時間）・フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す（Edge のときは、自分の exe を `-Restore` 付きの別プロセスで起動し、Edge が終わるのを待って戻す。`server/crates/bin/src/restore.rs`）・フォルダやファイルを選ぶ窓（エクスプローラーと同じ形）・初めてのときにデスクトップへ置くショートカット（置き場の `owned-first-run.done` で 1 回だけにする） |
 | `edge-extension/` | Edge の拡張機能「Game Patch Tools」。ブックマーク係（同期がオンの Edge のブックマークを書き換える。`ops.js`・`content.js`）と AS Patch Finder（`apf.js`）。`background.js` は両方の service worker |
 | `edge-extension/apf.js` | AS Patch Finder の本体（前の Tampermonkey 版 `as-patch-finder.user.js` から移したもの。「解析」と「表示」の印の間を tests/ が読み込む） |
 | `edge-extension/apf-shim.js` | Tampermonkey の `GM_getValue`・`GM_setValue`・`GM_xmlhttpRequest` の代わり（保存は `chrome.storage.local`、通信は `background.js` に頼む） |
@@ -320,7 +320,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `server/crates/core/` | サーバーの中身（作品名の整え・似かたの計算・気になるリストやブックマークの読み書き・手元の候補集め・ライブラリの目録・表紙・遊んだ時間・フォルダ名をそろえる・重なった作品・設定の読み込み・裏の処理の仕組みなど）。画面・HTTP・App の状態は持たない。Linux でもテストする（Windows の答えに頼るテストは Linux では ignore）。settings・library・updates は、App を使う所（道順）だけが `crates/app` の同じ名前のファイルにある |
 | `server/crates/net/` | ネットから取る部品（表紙・作品名。ureq）。Windows は TLS も証明書もプロキシも Windows のもの、ほかの OS は rustls |
 | `server/crates/platform/` | サーバーの OS の部品。`sys`（名前付き Mutex・プロセス・短い名前・文字コード・国の設定の並び・ごみ箱・ファイルを開く）と `ui`（選ぶ窓・ショートカット・知らせの窓）。Windows では Windows の API（`src/windows/`）、ほかの OS ではテストのための代わり（`src/portable/`）を使い、関数の名前と形は同じ。サーバーの `winsys.rs` は、ここを今までの名前で呼ぶためのもの |
-| `server/crates/gui/` | GPUI の画面（移している途中。今は「ライブラリ」（`library.rs`。絞り込み・並べ替えは `library_model.rs`）・「更新」（`updates.rs`。描かない計算は `updates_model.rs`）・「照らし合わせ」（`check.rs`。描かない計算は `check_model.rs`）・「フォルダ名」（`rename.rs`。描かない計算は `rename_model.rs`）・「重なった作品」（`dedupe.rs`。描かない計算は `dedupe_model.rs`）・「ブックマーク」（`bookmark_page.rs`。描かない計算は `bookmark_page_model.rs`。名前を bookmarks にすると .gitignore の `Bookmarks*` に当たる）・「設定」（`settings.rs`）で、Web 版の画面を全部移した。裏の処理の進み具合と「やめる」は `job.rs`、ブックマークを書き換える流れ（拡張機能の入れ方・Edge の手順）は `bookmark_ops.rs`）。ふだんの組み立てには入らない。`cargo build --release -p owned-web --features gui` で組み立て、exe を `-Gui` 付きで起動すると、Edge の代わりにこの窓が開く。画面からの操作は Web 版と同じ道順（`/api/…`）を、HTTP を通さずに同じプロセスの中で呼ぶ（`api.rs`）。Web 版と拡張機能のための待ち受けはそのまま動く |
+| `server/crates/gui/` | GPUI の画面（「ライブラリ」（`library.rs`。絞り込み・並べ替えは `library_model.rs`）・「更新」（`updates.rs`。描かない計算は `updates_model.rs`）・「照らし合わせ」（`check.rs`。描かない計算は `check_model.rs`）・「フォルダ名」（`rename.rs`。描かない計算は `rename_model.rs`）・「重なった作品」（`dedupe.rs`。描かない計算は `dedupe_model.rs`）・「ブックマーク」（`bookmark_page.rs`。描かない計算は `bookmark_page_model.rs`。名前を bookmarks にすると .gitignore の `Bookmarks*` に当たる）・「設定」（`settings.rs`）で、Web 版の画面を全部移した。裏の処理の進み具合と「やめる」は `job.rs`、ブックマークを書き換える流れ（拡張機能の入れ方・Edge の手順）は `bookmark_ops.rs`）。exe を起動するとこの窓が開き（`-NoBrowser` のときは開かない）、閉じると exe も終わる。2 つ目の起動は `POST /api/show` で、開いている窓を前に出す。Windows だけで組み立てる（Linux では `--exclude owned-gui`）。画面からの操作は Web 版と同じ道順（`/api/…`）を、HTTP を通さずに同じプロセスの中で呼ぶ（`api.rs`）。拡張機能のための待ち受けはそのまま動く |
 | `server/crates/spike-gpui/` | 画面を GPUI にするかを決めるための試作（入力欄・字体の見本・1,000 行の一覧・表紙の格子）。サーバーの Workspace には入れず、`所持チェック.exe` とは関係しない |
 | `.github/workflows/spike-gpui.yml` | 試作をまっさらから組み立てる時間と exe の大きさを、Windows の CI で計る（試作が変わったときと手で動かしたときだけ） |
 

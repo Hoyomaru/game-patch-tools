@@ -93,6 +93,8 @@ pub struct Life {
     pub running: bool,
     pub last_ping: Instant,
     pub ping_seen: bool,
+    /// 2 つ目の起動から「窓を前に出して」と頼まれた回数（POST /api/show。GPUI の窓が見張って、増えたら前に出す）
+    pub show_requests: u64,
 }
 
 /// 道順に渡すもの
@@ -203,6 +205,7 @@ impl App {
                 running: true,
                 last_ping: Instant::now(),
                 ping_seen: false,
+                show_requests: 0,
             }),
             serial: Mutex::new(()),
             finish_lock: Mutex::new(()),
@@ -547,10 +550,17 @@ fn register_core(app: &mut App) {
         }
         life.last_ping = Instant::now();
         life.ping_seen = true;
+        // 窓を前に出すよう頼まれた回数（exe のテストが 2 つ目の起動を確かめる）
+        let shown = life.show_requests;
         drop(life);
         // 起動してから、読めなかった保存ファイルを横に写したもの（画面が帯で知らせる）
         let broken = fsx::broken_copies(&app.paths.data_dir, app.started_at);
-        Ok(json!({ "ok": true, "broken": broken }).into())
+        Ok(json!({ "ok": true, "broken": broken, "shown": shown }).into())
+    });
+    // 2 つ目の起動が、開いている窓を前に出すよう頼む（窓は GPUI。-NoBrowser で窓がなければ数えるだけ）
+    app.route("POST", "/api/show", |app, _| {
+        app.life().show_requests += 1;
+        Ok(json!({ "ok": true }).into())
     });
     // 動いている処理があれば、区切りまで進むのを待ってから終わる（waiting が真）
     app.route("POST", "/api/quit", |app, _| {
@@ -665,6 +675,10 @@ mod tests {
         assert_eq!(body(&req(&a, "GET", "/api/jobs/current", "")), json!({ "job": null }));
         assert_eq!(req(&a, "POST", "/api/jobs/zzz/cancel", "").status, 404);
         assert_eq!(body(&req(&a, "POST", "/api/quit", "{ 壊れた"))["error"], "送られた中身を読めません");
+        // 窓を前に出す頼みは数える（GPUI の窓が見張る）
+        assert_eq!(body(&req(&a, "POST", "/api/show", "")), json!({ "ok": true }));
+        req(&a, "POST", "/api/show", "");
+        assert_eq!(a.life().show_requests, 2);
         let o = req(&a, "GET", "/", "");
         assert_eq!((o.status, o.content_type), (200, "text/html; charset=utf-8"));
     }

@@ -1,7 +1,8 @@
-// 所持チェック（Web の画面）のサーバー。前の PowerShell 版（owned-web.ps1 など）を Rust に書き直したもの（段 1〜8）。
-// 前の版のファイルは段 8 で消した（git の履歴にある）。コメントの「owned-core.ps1 の 〜」などは、元にした前の版の名前。
-// この PC の中（http://127.0.0.1）だけで待ち受け、起動のたびに作る合言葉がない操作は断る。
-// 画面は Edge のアプリ窓で開く。画面からの合図が途絶えたら自分で終わる。
+// 所持チェックの exe。前の PowerShell 版（owned-web.ps1 など）を Rust に書き直したもの。
+// 前の版のファイルは消した（git の履歴にある）。コメントの「owned-core.ps1 の 〜」などは、元にした前の版の名前。
+// 画面は GPUI の窓（crates/gui。Windows だけ）。窓を閉じたら終わる。2 つ目の起動は、開いている窓を前に出して終わる。
+// 拡張機能のために、この PC の中（http://127.0.0.1）だけで待ち受け、起動のたびに作る合言葉がない操作は断る。
+// -NoBrowser（テスト用）のときは窓を開かず、合図（/api/ping）が途絶えたら自分で終わる。
 // 起動の引数は前の版（owned-web.ps1）と同じ（args.rs）。
 // 窓を持たない exe（ターミナルの窓を出さない）。この exe を「所持チェック.exe」の名前で置いて使う。
 // 初めてのときは、デスクトップに「所持チェック」のショートカットを置いて知らせる（shell::first_run_notice）。
@@ -96,40 +97,54 @@ fn instance_mutex_name(dir: &Path) -> String {
     format!("Local\\owned-web-{}", web::hex(&Md5::digest(text.as_bytes())))
 }
 
-/// 動いている（pid が生きている）サーバーの lock の port と合言葉
-fn read_live_lock(path: &Path) -> Option<(u16, String)> {
+/// 動いている（pid が生きている）サーバーの lock の port と合言葉と pid
+fn read_live_lock(path: &Path) -> Option<(u16, String, u32)> {
     let text = std::fs::read_to_string(path).ok()?;
     let v: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
     let port = u16::try_from(v["port"].as_u64()?).ok().filter(|p| *p != 0)?;
     let token = v["token"].as_str().filter(|t| !t.is_empty())?.to_string();
     let pid = u32::try_from(v["pid"].as_u64()?).ok()?;
-    winsys::process_alive(pid).then_some((port, token))
+    winsys::process_alive(pid).then_some((port, token, pid))
+}
+
+/// 動いている所持チェックに「窓を前に出して」と頼む（POST /api/show）。答えが 200 なら true
+fn ask_show(port: u16, token: &str) -> bool {
+    use std::io::{Read, Write};
+    let Ok(mut s) = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(3))
+    else {
+        return false;
+    };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+    let req = format!(
+        "POST /api/show HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Owned-Token: {token}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    );
+    if s.write_all(req.as_bytes()).is_err() {
+        return false;
+    }
+    let mut head = [0u8; 12];
+    s.read_exact(&mut head).is_ok() && head.starts_with(b"HTTP/1.1 200")
 }
 
 fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::NaiveDateTime) -> Result<i32, String> {
     // ---------- 二重起動の防止 ----------
     // 置き場ごとの名前付き Mutex を、動いている間ずっと持つ（終わる途中になったら手放す）。
-    // 取れなければ、ほかが動いている（か起動している途中）なので、その lock ができるのを待って画面を開き、終わる
+    // 取れなければ、ほかが動いている（か起動している途中）なので、その lock ができるのを待って、そちらの窓を前に出してもらい、終わる
     let paths = Paths::new(app_root, data_dir);
     let mut mutex =
         InstanceMutex::try_acquire(&instance_mutex_name(&paths.data_dir)).map_err(|e| format!("二重起動を防ぐ印を作れません: {e}"))?;
     if !mutex.held() {
         let until = Instant::now() + Duration::from_secs(30);
         while Instant::now() < until {
-            if let Some((port, token)) = read_live_lock(&paths.lock) {
+            if let Some((port, token, pid)) = read_live_lock(&paths.lock) {
                 if !a.no_browser {
-                    winsys::open_app_window(&format!("http://127.0.0.1:{port}/#token={token}"));
+                    winsys::allow_foreground(pid);
+                    ask_show(port, &token);
                 }
                 break;
             }
             std::thread::sleep(Duration::from_millis(200));
         }
         return Ok(0);
-    }
-
-    // -Gui は --features gui で組み立てたときだけ使える（段 7 の途中）
-    if a.gui && !cfg!(feature = "gui") {
-        return Err("この exe は GPUI の画面なしで組み立てています（-Gui を使うには --features gui で組み立てる）".into());
     }
 
     // ---------- 待ち受け ----------
@@ -149,10 +164,10 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
     let lock_text = json!({ "port": port, "token": token, "pid": std::process::id() }).to_string();
     fsx::write_text_safely(&paths.lock, &lock_text).map_err(|e| format!("owned-web.lock を書けません: {e}"))?;
 
-    let gui = a.gui;
-    let no_browser = a.no_browser || gui;
     // 初めてのときだけ、デスクトップにショートカットを置いて知らせる（閉じるのを待たずに画面を開く）
-    if !no_browser && let Ok(exe) = std::env::current_exe() {
+    if !a.no_browser
+        && let Ok(exe) = std::env::current_exe()
+    {
         let log_dir = paths.data_dir.clone();
         let desktop = shell::desktop_dir();
         if let Some(text) = shell::first_run_notice(&exe, &paths.data_dir, desktop.as_deref(), |e| fsx::write_log(&log_dir, e)) {
@@ -160,28 +175,15 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
         }
     }
     let lock_path = paths.lock.clone();
+    // 窓は Windows だけ（GPUI の画面は Windows でだけ組み立てる。ほかの OS は待ち受けだけ）
+    let window = !a.no_browser && cfg!(windows);
     let app = Arc::new(App::new(a, paths, port, token, started_at));
-    let url = format!("http://127.0.0.1:{}/#token={}", app.port, app.token);
-    #[cfg(feature = "gui")]
-    if gui {
-        let result = serve_with_gui(app, listener);
-        mutex.release();
-        if read_lock_pid(&lock_path) == Some(std::process::id()) {
-            let _ = std::fs::remove_file(&lock_path);
-        }
-        return result.map(|_| 0);
-    }
-    // 待ち受けを始めたら画面を開く。終わる合図に気づいたら Mutex を手放す（2 つ目の起動が待ち受けられるように）
-    let result = owned_http::run(
-        app,
-        listener,
-        || {
-            if !no_browser {
-                winsys::open_app_window(&url);
-            }
-        },
-        || mutex.release(),
-    );
+    let result = if window {
+        serve_with_gui(app, listener, &mut mutex)
+    } else {
+        // 終わる合図に気づいたら Mutex を手放す（2 つ目の起動が待ち受けられるように）
+        owned_http::run(app, listener, || {}, || mutex.release())
+    };
     mutex.release();
     // 自分の lock なら消す
     if read_lock_pid(&lock_path) == Some(std::process::id()) {
@@ -190,15 +192,22 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
     result.map(|_| 0)
 }
 
-/// GPUI の画面（段 7 の途中）。待ち受けは別のスレッドで動かし、このスレッドで窓を動かす（GPUI は最初のスレッドで動かす）。
-/// 窓を閉じたあとは、Web 版の窓を閉じたときと同じく、待ち受けが終わる（合図が途絶える）まで待つ。
-/// 二重起動を防ぐ印は、取ったこのスレッドで、待ち受けが終わってから手放す
-#[cfg(feature = "gui")]
-fn serve_with_gui(app: Arc<App>, listener: std::net::TcpListener) -> Result<(), String> {
+/// GPUI の画面。待ち受けは別のスレッドで動かし、このスレッドで窓を動かす（GPUI は最初のスレッドで動かす）。
+/// 窓を閉じたら、すぐ終わる合図を出す（「終了」と同じ。動いている処理があれば区切りまで待ち、遊んでいる途中のものはそこまで記録する）。
+/// 二重起動を防ぐ印は、取ったこのスレッドで、窓を閉じたらすぐ手放す（処理の区切りを待つ間も、次の起動が待ち受けられるように）
+#[cfg(windows)]
+fn serve_with_gui(app: Arc<App>, listener: std::net::TcpListener, mutex: &mut InstanceMutex) -> Result<(), String> {
     let server_app = app.clone();
     let server = std::thread::spawn(move || owned_http::run(server_app, listener, || {}, || {}));
-    owned_gui::run(app);
+    owned_gui::run(app.clone());
+    app.life().running = false;
+    mutex.release();
     server.join().unwrap_or_else(|_| Err("待ち受けが止まりました".into()))
+}
+
+#[cfg(not(windows))]
+fn serve_with_gui(_app: Arc<App>, _listener: std::net::TcpListener, _mutex: &mut InstanceMutex) -> Result<(), String> {
+    unreachable!("窓は Windows だけ")
 }
 
 fn read_lock_pid(path: &Path) -> Option<u32> {
@@ -223,11 +232,32 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let p = d.join("owned-web.lock");
         std::fs::write(&p, json!({ "port": 8731, "token": "t", "pid": std::process::id() }).to_string()).unwrap();
-        assert_eq!(read_live_lock(&p), Some((8731, "t".to_string())));
+        assert_eq!(read_live_lock(&p), Some((8731, "t".to_string(), std::process::id())));
         std::fs::write(&p, json!({ "port": 8731, "token": "t", "pid": 0 }).to_string()).unwrap();
         assert_eq!(read_live_lock(&p), None);
         std::fs::write(&p, "{ 壊れた").unwrap();
         assert_eq!(read_live_lock(&p), None);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn ask_show_sends_token() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = l.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut buf = vec![0u8; 1024];
+            let n = s.read(&mut buf).unwrap();
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").unwrap();
+            String::from_utf8_lossy(&buf[..n]).to_string()
+        });
+        assert!(ask_show(port, "abc123"));
+        let req = server.join().unwrap();
+        assert!(req.starts_with("POST /api/show HTTP/1.1\r\n"), "{req}");
+        assert!(req.contains("X-Owned-Token: abc123\r\n"), "{req}");
+        // 待ち受けていなければ false（閉じた port）
+        let closed = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+        assert!(!ask_show(closed, "t"));
     }
 }

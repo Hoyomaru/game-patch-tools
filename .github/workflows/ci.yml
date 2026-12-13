@@ -1,7 +1,8 @@
 # push と pull request のたびに、次をチェックする。必須のチェックは js・build・rust・pester（ルールセット protect-main）。
 # - AS Patch Finder・拡張機能のテスト（node --test）・lint（Biome）・構文：Ubuntu（js）
-# - 所持チェックのサーバー（Rust。server\）の組み立てと、窓を持たない exe か（build）：Windows
-# - サーバーの書き方と Rust のテスト（rust）：Windows。サーバーのテストは全部ここ（HTTP の振る舞い・exe そのものの動きも）
+# - 所持チェックのサーバー（Rust。server\。GPUI の画面を含む）の組み立てと、ターミナルの窓を持たない exe か（build）：Windows
+# - サーバーの書き方と Rust のテスト（rust）：Windows。サーバーのテストは全部ここ（HTTP の振る舞い・exe そのものの動き・GPUI の画面の計算も）
+#   GPUI はまっさらからの組み立てに約 10 分かかるので、rust-cache を必ず使う
 # - サーバーが Linux でも組み立てられ、Linux で回せるテストが通るか（linux。必須ではない）：Ubuntu
 # - PowerShell の構文・文字コード（UTF-8 BOM 付き）と、起動（owned-start.ps1）の Pester（pester）：Windows
 #   テストは Windows に最初から入っている Pester 3.4 の書き方なので、Windows PowerShell 5.1 で 3.4 を使って回す
@@ -115,26 +116,6 @@ jobs:
       - name: Rust のテスト
         run: cargo test
 
-  # GPUI の画面（crates/gui。docs/gpui-migration-design.md の段 7 の途中）。ふだんの組み立て（default-members）には入れず、
-  # ここで exe を --features gui にして clippy とテストを回す。まっさらからの組み立ては約 10 分かかるので、キャッシュを分けて持つ。
-  # 必須のチェックではない（移し終わって標準にするときに必須にする）
-  gui:
-    runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: server
-    steps:
-      - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: server
-          key: gui
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: clippy（GPUI の画面と、--features gui の exe）
-        run: cargo clippy -p owned-gui -p owned-web --features gui --all-targets -- -D warnings
-      - name: GPUI の画面のテスト
-        run: cargo test -p owned-gui
-
   # Linux でも組み立てられ、Linux で回せるテストが通るか（OS の部品は server/crates/platform で、ほかの OS ではテスト用の代わりを使う）。
   # Windows の答えに頼るテスト（ごみ箱・並び・プロセスの見張り。core の中のテストはパスを Windows の形で書いたもの）は、理由つきで ignore になる。必須のチェックではない
   linux:
@@ -150,7 +131,7 @@ jobs:
         with:
           workspaces: server
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # GPUI の画面（crates/gui）は Linux では組み立てない（窓の部品のライブラリが要る。下の gui ジョブで Windows だけ見る）
+      # GPUI の画面（crates/gui）は Linux では組み立てない（窓の部品のライブラリが要る。exe も Windows のときだけ使う。Windows の build・rust で見る）
       - name: clippy（Linux 用の cfg を見る）
         run: cargo clippy --workspace --exclude owned-gui --all-targets -- -D warnings
       - name: platform のテスト（ほかの OS の代わり）
