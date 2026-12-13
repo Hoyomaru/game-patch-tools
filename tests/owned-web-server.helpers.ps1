@@ -98,25 +98,3 @@ function New-CheckData([string]$Dir, [string]$Bookmarks, [string[]]$GameDirs, [b
   [IO.File]::WriteAllText((Join-Path $Dir 'owned-gui-settings.json'), (ConvertTo-Json -InputObject $o), (New-Object Text.UTF8Encoding $false))
 }
 function Get-Row($Check, [string]$Code) { @($Check.rows | Where-Object { $_.code -eq $Code })[0] }
-
-# 遊んだ時間：-FakeLaunch -FakePlaySeconds N で、すぐ終わるランチャー（powershell）が N 秒動くもの（ping）を起動する（ランチャー型のゲームと同じ形）
-function New-PlayData([string]$Name) {
-  $data = Join-Path $TestDrive "play-$Name"
-  $games = Join-Path $TestDrive "ゲーム-play-$Name"
-  $work = Join-Path $games '[RJ01000070] 架空の遊び場'
-  New-Item -ItemType Directory -Force $work | Out-Null
-  Set-Content -LiteralPath (Join-Path $work 'Game.exe') 'x'
-  New-UpdatesData $data @($games)
-  @{ Data = $data; Work = $work }
-}
-function Get-PlayRow($Server) { @((Invoke-Api $Server 'GET' '/api/library').items | Where-Object { $_.code -eq 'RJ01000070' })[0] }
-function Read-PlayNote([string]$Data) {
-  $p = Join-Path $Data 'owned-library-notes.json'
-  if (-not (Test-Path -LiteralPath $p)) { return $null }
-  (Get-Content -LiteralPath $p -Raw -Encoding UTF8 | ConvertFrom-Json).items.RJ01000070
-}
-function Wait-Until([scriptblock]$Cond, [int]$Seconds = 30) {
-  $until = (Get-Date).AddSeconds($Seconds)
-  while ((Get-Date) -lt $until) { if (& $Cond) { return $true }; Start-Sleep -Milliseconds 300 }
-  return $false
-}

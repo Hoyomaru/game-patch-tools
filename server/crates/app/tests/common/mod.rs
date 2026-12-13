@@ -7,6 +7,8 @@ use owned_app::args::Args;
 use owned_app::server::{App, Incoming, Paths, dispatch};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// テストごとの一時フォルダ。CI の一時フォルダは短い名前（RUNNER~1）なので、長い名前に直したものを使う
@@ -26,7 +28,18 @@ pub fn repo_root() -> PathBuf {
 pub struct Res {
     pub status: u16,
     pub body: Value,
+    /// 中身そのもの（画像など）
+    pub raw: Vec<u8>,
     pub headers: Vec<(&'static str, String)>,
+}
+
+impl Res {
+    pub fn header(&self, name: &str) -> &str {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map_or("", |(_, v)| v.as_str())
+    }
 }
 
 /// 要求の細かい形（Send-Http の -NoToken・-Origin・-HostHeader・-Token）
@@ -60,8 +73,10 @@ impl Opt<'_> {
 }
 
 pub struct Srv {
-    pub app: App,
+    pub app: Arc<App>,
     pub data: PathBuf,
+    /// start_watching で見張りを回したとき、見張りが終わった（exe なら終わった）か
+    exited: Option<Arc<AtomicBool>>,
 }
 
 impl Srv {
@@ -72,15 +87,45 @@ impl Srv {
             data_dir: Some(data.to_path_buf()),
             port: PORT,
             no_browser: true,
+            idle_seconds: 30,
             ..Args::default()
         };
         args(&mut a);
         let paths = Paths::new(repo_root(), data.to_path_buf());
         let app = App::new(a, paths, PORT, TOKEN.to_string(), chrono::Local::now().naive_local());
         Srv {
-            app,
+            app: Arc::new(app),
             data: data.to_path_buf(),
+            exited: None,
         }
+    }
+
+    /// start と同じだが、exe と同じ見張り（crates/http の serve の loop：200 ミリ秒ごとの tick と quit_step、最後に finish）も
+    /// 別のスレッドで回す。遊んだ時間・合図が途絶えたら終わる・「終了」を確かめるとき
+    pub fn start_watching(data: &Path, args: impl FnOnce(&mut Args)) -> Srv {
+        let mut srv = Srv::start(data, args);
+        let exited = Arc::new(AtomicBool::new(false));
+        let (app, flag) = (srv.app.clone(), exited.clone());
+        std::thread::spawn(move || {
+            let mut w = owned_app::watch::Watch::default();
+            loop {
+                std::thread::sleep(owned_app::watch::TICK);
+                w.tick(&app);
+                if w.quit_step(&app, &mut || {}) {
+                    break;
+                }
+            }
+            owned_app::watch::finish(&app);
+            flag.store(true, Ordering::SeqCst);
+        });
+        srv.exited = Some(exited);
+        srv
+    }
+
+    /// 見張りが終わるまで待つ（Process.WaitForExit）。終われば true
+    pub fn wait_exit(&self, seconds: u64) -> bool {
+        let flag = self.exited.as_ref().expect("start_watching で始めたときだけ");
+        wait_until(seconds, || flag.load(Ordering::SeqCst))
     }
 
     pub fn send_with(&self, method: &str, path: &str, body: Option<&Value>, o: Opt) -> Res {
@@ -105,6 +150,7 @@ impl Srv {
         Res {
             status: out.status,
             body,
+            raw: out.body,
             headers: out.headers,
         }
     }

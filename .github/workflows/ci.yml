@@ -109,13 +109,15 @@ jobs:
           $shards = @{
             bookmarks = @('owned-web-server-bookmarks.Tests.ps1', 'owned-restore.Tests.ps1')
             folders   = @('owned-web-server-folders.Tests.ps1')
-            library   = @('owned-web-server-playtime.Tests.ps1')
+            library   = @()
           }
           $named = @($shards.Values | ForEach-Object { $_ })
           foreach ($n in $named) { if (-not (Test-Path -LiteralPath "tests/$n")) { Write-Host "::error::tests/$n is listed in a shard but does not exist"; exit 1 } }
           if ($shards.ContainsKey($env:SHARD)) { $files = $shards[$env:SHARD] }
           else { $files = @(Get-ChildItem tests -Filter *.Tests.ps1 | Where-Object { $named -notcontains $_.Name } | ForEach-Object Name) }
           Write-Host "shard $env:SHARD : $($files -join ', ')"
+          # A shard emptied by the move to Rust tests runs nothing and passes (the required check names are fixed at the end of step 6)
+          if (@($files).Count -eq 0) { Write-Host 'nothing to run in this shard (moved to Rust tests)'; exit 0 }
           if (-not (Get-Module -ListAvailable Pester | Where-Object Version -eq '3.4.0')) {
             Install-Module Pester -RequiredVersion 3.4.0 -Force -SkipPublisherCheck -Scope CurrentUser
           }
