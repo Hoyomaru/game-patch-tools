@@ -4,6 +4,7 @@
 
 use crate::fsx;
 use crate::owned::{self, Links, leaf};
+use crate::pathsep::SEP;
 use crate::rename::{join, safe_file_name, strip_prefix_ci};
 use crate::title::{ci_eq, ci_is_match};
 use crate::winsys;
@@ -242,7 +243,7 @@ pub fn save_target_rels(src_path: &str, rels: &[String], kept_path: &str) -> Vec
     let inner = |path: &str| {
         let root = game_root(path);
         if root.len() > path.len() {
-            format!("{}\\", &root[path.trim_end_matches('\\').len() + 1..])
+            format!("{}{SEP}", &root[path.trim_end_matches(SEP).len() + 1..])
         } else {
             String::new()
         }
@@ -685,12 +686,12 @@ pub fn remove_linked_units(units: Vec<crate::identify::WorkUnit>, game_dirs: &[S
     let roots: Vec<&str> = game_dirs
         .iter()
         .filter(|d| !d.is_empty())
-        .map(|d| d.trim_end_matches('\\'))
+        .map(|d| d.trim_end_matches(SEP))
         .collect();
     units
         .into_iter()
         .filter(|u| {
-            let p = u.path.trim_end_matches('\\');
+            let p = u.path.trim_end_matches(SEP);
             // いちばん長い（深い）ゲームフォルダ
             let Some(root) = roots
                 .iter()
@@ -728,7 +729,7 @@ pub struct DeleteResult {
 
 /// owned-links.json：消したところ（とその下）を指す same は残したほうへ付け替え、diff からは取り除く（大文字小文字は区別しない）
 pub fn update_links_after_delete(links: &mut Links, deleted: &str, kept: &str) {
-    let del = deleted.trim_end_matches('\\');
+    let del = deleted.trim_end_matches(SEP);
     let under_dir = format!("{del}\\");
     let under = |p: &str| ci_eq(p, del) || strip_prefix_ci(p, &under_dir).is_some();
     for (_, v) in links.same.iter_mut() {
@@ -859,7 +860,7 @@ pub fn dedupe_delete(
     }
     // 入れ子になったものがあっても困らないよう、深い方から消す
     crate::values::ps_sort(&mut todo, &|a, b| {
-        b.item.path.split('\\').count().cmp(&a.item.path.split('\\').count())
+        b.item.path.split(SEP).count().cmp(&a.item.path.split(SEP).count())
     });
     fs::create_dir_all(log_dir)?;
     let log = log_dir.join(format!("dedupe-{stamp}.json"));

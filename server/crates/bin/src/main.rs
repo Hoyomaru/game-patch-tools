@@ -15,6 +15,7 @@ mod restore;
 
 // restore.rs が今までどおり crate::fsx のように呼べるようにする
 use owned_app::{args, shell, web, winsys};
+use owned_core::pathsep::SEP;
 use owned_core::{bookmark_file, fsx, jobs, title, values};
 
 use chrono::Local;
@@ -91,7 +92,7 @@ fn data_dir_of(a: &args::Args, app_root: &Path) -> PathBuf {
 /// 置き場（DataDir）ごとの Mutex の名前。PowerShell 版と同じ名前にして、どちらが動いていても 2 つ目が待ち受けないようにする
 fn instance_mutex_name(dir: &Path) -> String {
     let full = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
-    let text = full.to_string_lossy().trim_end_matches('\\').to_lowercase();
+    let text = full.to_string_lossy().trim_end_matches(SEP).to_lowercase();
     format!("Local\\owned-web-{}", web::hex(&Md5::digest(text.as_bytes())))
 }
 

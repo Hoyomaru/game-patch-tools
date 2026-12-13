@@ -6,6 +6,7 @@
 // 60 秒を過ぎて生まれたフォルダの外の子（ゲームから開いたブラウザなど）は数えない。番号の使い回しは、作られた時刻で見分ける
 
 use crate::library::{self, Notes};
+use crate::pathsep::SEP;
 use crate::rename::strip_prefix_ci;
 use crate::winsys::ProcInfo;
 use chrono::{DateTime, Local, TimeDelta};
@@ -61,7 +62,7 @@ fn same_created(a: Option<DateTime<Local>>, b: Option<DateTime<Local>>) -> bool 
 pub fn add_session(s: &mut Sessions, key: &str, path: &str, process_id: u32, created: Option<DateTime<Local>>, now: DateTime<Local>) {
     let ses = s.entry(key.to_string()).or_insert_with(|| PlaySession {
         key: key.to_string(),
-        path: path.trim_end_matches('\\').to_string(),
+        path: path.trim_end_matches(SEP).to_string(),
         last_check: now,
         last_seen: now,
         pending: 0.0,
@@ -228,7 +229,7 @@ pub fn assert_not_playing(s: &Sessions, paths: &[String], what: &str) -> Result<
         }
         for p in paths.iter().filter(|p| !p.is_empty()) {
             if same_or_under(&ses.path, p) || same_or_under(p, &ses.path) {
-                let leaf = p.trim_end_matches('\\').rsplit('\\').next().unwrap_or(p);
+                let leaf = p.trim_end_matches(SEP).rsplit(SEP).next().unwrap_or(p);
                 return Err(format!("「{leaf}」を遊んでいる途中です。ゲームを終えてから{what}。"));
             }
         }

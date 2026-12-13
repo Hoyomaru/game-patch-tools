@@ -3,6 +3,7 @@
 
 use crate::dedupe::is_game_folder;
 use crate::owned::Candidate;
+use crate::pathsep::SEP;
 use crate::patterns;
 use crate::title::{NET_W, ci_capture1, ci_is_match, ci_key, ci_regex, ci_replace, find_code, lower_invariant, nfkc_dotnet};
 use serde_json::{Map, Value, json};
@@ -17,13 +18,13 @@ pub fn directory_name(p: &str) -> Option<String> {
     if p.len() <= root {
         return None;
     }
-    let cut = p.rfind('\\')?;
+    let cut = p.rfind(SEP)?;
     if cut < root {
         // 根のすぐ下（C:\a → C:\）
         return Some(p[..root].to_string());
     }
     // 区切りが続くとき（C:\a\\b）は、まとめて外す
-    let parent = p[..cut].trim_end_matches('\\');
+    let parent = p[..cut].trim_end_matches(SEP);
     if parent.len() < root {
         return Some(p[..root].to_string());
     }
@@ -40,7 +41,7 @@ fn root_len(p: &str) -> usize {
         // \\server\share
         let mut parts = 0;
         for (i, c) in rest.char_indices() {
-            if c == '\\' {
+            if c == SEP {
                 parts += 1;
                 if parts == 2 {
                     return 2 + i;
@@ -49,7 +50,7 @@ fn root_len(p: &str) -> usize {
         }
         return p.len();
     }
-    usize::from(b.first() == Some(&b'\\'))
+    usize::from(b.first() == Some(&(SEP as u8)))
 }
 
 /// パスの親を近い順に（自分は含まない。末尾の \ は外す）。OwnedMatch2.Ancestors
@@ -57,7 +58,7 @@ pub fn ancestors(path: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut p = directory_name(path);
     while let Some(d) = p {
-        out.push(d.trim_end_matches('\\').to_string());
+        out.push(d.trim_end_matches(SEP).to_string());
         p = directory_name(&d);
     }
     out
@@ -82,7 +83,7 @@ pub fn work_units(cands: &[Candidate], game_dirs: &[String]) -> Vec<WorkUnit> {
     let mut order: Vec<String> = Vec::new();
     let mut by_path: HashMap<String, (String, bool)> = HashMap::new();
     for c in cands {
-        let p = c.path.trim_end_matches('\\').to_string();
+        let p = c.path.trim_end_matches(SEP).to_string();
         let k = ci_key(&p);
         let is_dir = Path::new(&p).is_dir();
         if !by_path.contains_key(&k) {
@@ -178,7 +179,7 @@ pub fn work_units(cands: &[Candidate], game_dirs: &[String]) -> Vec<WorkUnit> {
     let work_set: HashSet<String> = works.iter().map(|w| w.0.clone()).collect();
     let mut blocked: HashSet<String> = HashSet::new();
     for r in game_dirs.iter().filter(|r| !r.is_empty()) {
-        let r = r.trim_end_matches('\\');
+        let r = r.trim_end_matches(SEP);
         blocked.insert(ci_key(r));
         blocked.extend(anc(r));
     }
@@ -186,7 +187,7 @@ pub fn work_units(cands: &[Candidate], game_dirs: &[String]) -> Vec<WorkUnit> {
         .into_iter()
         .filter(|(k, p, _)| !blocked.contains(k) && !anc(p).iter().any(|a| work_set.contains(a)))
         .map(|(_, p, archive)| WorkUnit {
-            name: p.rsplit('\\').next().unwrap_or(&p).to_string(),
+            name: p.rsplit(SEP).next().unwrap_or(&p).to_string(),
             path: p,
             is_archive: archive,
         })
@@ -236,7 +237,7 @@ fn store_code_of(lower: &str, orig: &str) -> String {
 pub fn unknown_works(cands: &[Candidate], exclude_paths: &[String], game_dirs: &[String]) -> Vec<WorkUnit> {
     let mut blocked: HashSet<String> = HashSet::new();
     for r in exclude_paths.iter().filter(|r| !r.is_empty()) {
-        let r = r.trim_end_matches('\\');
+        let r = r.trim_end_matches(SEP);
         blocked.insert(ci_key(r));
         blocked.extend(ancestors(r).iter().map(|a| ci_key(a)));
     }
@@ -579,7 +580,7 @@ pub fn readme_titles(path: &str, max: usize) -> Vec<String> {
                 })
                 .map(|e| e.path().to_string_lossy().into_owned())
                 .filter(|f| {
-                    let leaf = f.rsplit('\\').next().unwrap_or(f);
+                    let leaf = f.rsplit(SEP).next().unwrap_or(f);
                     let ext = extension_of_path(leaf);
                     ["", ".txt", ".md"].iter().any(|x| crate::title::ci_eq(x, ext)) && ci_is_match(&README_NAME_RE, name_without_ext(leaf))
                 })
@@ -957,7 +958,7 @@ mod tests {
     fn cand(p: &std::path::Path) -> Candidate {
         let s = p.to_string_lossy().into_owned();
         Candidate {
-            name: s.rsplit('\\').next().unwrap().to_string(),
+            name: s.rsplit(SEP).next().unwrap().to_string(),
             path: s,
             code: None,
         }

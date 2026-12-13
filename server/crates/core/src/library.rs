@@ -7,6 +7,7 @@ use crate::dedupe::{self, game_root};
 use crate::fsx;
 use crate::identify::work_units;
 use crate::owned::{Candidates, leaf};
+use crate::pathsep::SEP;
 use crate::patterns;
 use crate::playtime::Sessions;
 use crate::rename::{parent, strip_prefix_ci};
@@ -87,7 +88,7 @@ pub fn library_items(cands: &Candidates, game_dirs: &[String], owned: &[updates:
     // パス（小文字）→ 番号。後のものが勝つ（@{} に入れる順）
     let mut by_path: Vec<(String, String)> = Vec::new();
     for o in owned.iter().filter(|o| !o.code.is_empty() && !o.path.is_empty()) {
-        let k = ci_key(o.path.trim_end_matches('\\'));
+        let k = ci_key(o.path.trim_end_matches(SEP));
         let code = upper_invariant(&o.code);
         match by_path.iter_mut().find(|x| x.0 == k) {
             Some(x) => x.1 = code,
@@ -100,7 +101,7 @@ pub fn library_items(cands: &Candidates, game_dirs: &[String], owned: &[updates:
             let name = if u.is_archive { name_without_ext(&u.path) } else { u.name.clone() };
             let mut code = find_code(&name).unwrap_or_default();
             if code.is_empty() {
-                let p = ci_key(u.path.trim_end_matches('\\'));
+                let p = ci_key(u.path.trim_end_matches(SEP));
                 let under = format!("{p}\\");
                 code = by_path
                     .iter()
@@ -265,7 +266,7 @@ pub fn library_key(code: &str, path: &str) -> String {
     if !code.is_empty() {
         return upper_invariant(code);
     }
-    format!("path:{}", lower_invariant(path.trim_end_matches('\\')))
+    format!("path:{}", lower_invariant(path.trim_end_matches(SEP)))
 }
 
 /// 作品ごとの記録（印・メモ・起動する exe・変えた日時・遊んだ秒数の合計・最後に遊んだ日時・遊んだ回数）
@@ -443,10 +444,10 @@ pub fn game_exes(path: &str) -> Vec<String> {
         return Vec::new();
     }
     let root = game_root(path);
-    let base = path.trim_end_matches('\\');
-    let rt = root.trim_end_matches('\\');
+    let base = path.trim_end_matches(SEP);
+    let rt = root.trim_end_matches(SEP);
     let prefix = match rt.get(base.len() + 1..) {
-        Some(rest) if rt.len() > base.len() => format!("{rest}\\"),
+        Some(rest) if rt.len() > base.len() => format!("{rest}{SEP}"),
         _ => String::new(),
     };
     let mut names: Vec<String> = crate::winsys::find_names(&root, "*.exe", false)
@@ -497,7 +498,7 @@ pub fn resolve_launch_target(path: &str, exe: &str, saved: &str) -> Result<Launc
             choose: list,
         });
     };
-    let file = format!("{}\\{pick}", path.trim_end_matches('\\'));
+    let file = format!("{}{SEP}{pick}", path.trim_end_matches(SEP));
     Ok(LaunchTarget {
         dir: parent(&file),
         file: Some(file),
@@ -616,7 +617,7 @@ pub fn move_paths(c: &mut Catalog, notes: Option<&mut Notes>, moves: &[(String, 
     let mut changed = false;
     let mut pairs: Vec<(String, String)> = Vec::new();
     for (old, new) in moves {
-        let (old, new) = (old.trim_end_matches('\\'), new.trim_end_matches('\\'));
+        let (old, new) = (old.trim_end_matches(SEP), new.trim_end_matches(SEP));
         if old.is_empty() || new.is_empty() {
             continue;
         }
@@ -670,7 +671,7 @@ pub fn move_paths(c: &mut Catalog, notes: Option<&mut Notes>, moves: &[(String, 
 pub fn remove_paths(c: &mut Catalog, mut notes: Option<&mut Notes>, removed: &[(String, String)]) -> bool {
     let mut changed = false;
     for (del, kept) in removed {
-        let (del, kept) = (del.trim_end_matches('\\'), kept.trim_end_matches('\\'));
+        let (del, kept) = (del.trim_end_matches(SEP), kept.trim_end_matches(SEP));
         if del.is_empty() {
             continue;
         }
@@ -718,7 +719,7 @@ pub fn remove_gone(c: &mut Catalog, game_dirs: &[String]) -> usize {
         .iter()
         .filter(|d| !d.is_empty())
         .filter_map(|d| fsx::full_path(d))
-        .map(|b| b.trim_end_matches('\\').to_string())
+        .map(|b| b.trim_end_matches(SEP).to_string())
         .filter(|b| Path::new(b).is_dir())
         .map(|b| format!("{b}\\"))
         .collect();

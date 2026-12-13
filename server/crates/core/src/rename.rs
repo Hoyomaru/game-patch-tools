@@ -5,6 +5,7 @@
 
 use crate::fsx;
 use crate::owned::{self, Links, leaf};
+use crate::pathsep::SEP;
 use crate::settings::read_json;
 use crate::title::ci_eq;
 use crate::values::{fold_ordinal, get_ci, items, ps_string, set_ci, truthy};
@@ -52,7 +53,7 @@ pub fn join(dir: &str, name: &str) -> String {
 /// s が prefix で始まれば（大文字小文字を区別しない。StartsWith(…, OrdinalIgnoreCase)）、残りを返す
 /// path が base と同じか、その中か（大文字小文字は区別しない）
 pub fn same_or_under(path: &str, base: &str) -> bool {
-    let (p, b) = (path.trim_end_matches('\\'), base.trim_end_matches('\\'));
+    let (p, b) = (path.trim_end_matches(SEP), base.trim_end_matches(SEP));
     ci_eq(p, b) || strip_prefix_ci(p, &format!("{b}\\")).is_some()
 }
 
@@ -85,7 +86,7 @@ pub struct RenameResult {
 
 /// owned-links.json に覚えているパスのうち、old そのものと、その下にあるパスを new に書き換える（大文字小文字は区別しない）
 pub fn update_link_paths(links: &mut Links, old: &str, new: &str) {
-    let old = old.trim_end_matches('\\');
+    let old = old.trim_end_matches(SEP);
     let under = format!("{old}\\");
     let fix = |p: &mut String| {
         if ci_eq(p, old) {
@@ -149,7 +150,7 @@ pub fn invoke_folder_rename(targets: &[RenameTarget], log_dir: &Path, links_path
     // 入れ子になった別の作品があっても困らないよう、深い方から変える
     let mut todo: Vec<&RenameTarget> = targets.iter().collect();
     // Sort-Object -Descending（同じ深さのものの並びも 5.1 と同じにする）
-    crate::values::ps_sort(&mut todo, &|a, b| b.path.split('\\').count().cmp(&a.path.split('\\').count()));
+    crate::values::ps_sort(&mut todo, &|a, b| b.path.split(SEP).count().cmp(&a.path.split(SEP).count()));
     let mut out = RenameResult::default();
     if todo.is_empty() {
         return Ok(out);
@@ -293,7 +294,7 @@ pub fn new_rename_name(code: &str, title: &str, old_name: &str, is_archive: bool
     if t.is_empty() {
         return String::new();
     }
-    let p = net_len(parent_path.trim_end_matches('\\')) + 1;
+    let p = net_len(parent_path.trim_end_matches(SEP)) + 1;
     let name_max = (RENAME_MAX_PATH - p).min(259 - p - inner_len as i64).max(net_len(old_name));
     let head = if code.is_empty() {
         String::new()
@@ -411,7 +412,7 @@ pub fn rename_targets(
     let roots: Vec<String> = game_dirs
         .iter()
         .filter(|d| !d.is_empty())
-        .map(|d| d.trim_end_matches('\\').to_string())
+        .map(|d| d.trim_end_matches(SEP).to_string())
         .collect();
     // 候補のパス → (候補, 当たった作品)。入れた順
     let mut groups: Vec<(usize, Vec<crate::owned::CheckRow>)> = Vec::new();
@@ -431,7 +432,7 @@ pub fn rename_targets(
         {
             ci = pi;
         }
-        let cp = cands.list[ci].path.trim_end_matches('\\');
+        let cp = cands.list[ci].path.trim_end_matches(SEP);
         let under = format!("{cp}\\");
         if roots.iter().any(|r| ci_eq(r, cp) || strip_prefix_ci(r, &under).is_some()) {
             continue;

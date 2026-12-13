@@ -20,6 +20,7 @@ use crate::values::fold_ordinal;
 use crate::winsys;
 use chrono::{Local, TimeZone};
 use fancy_regex::Regex;
+use owned_core::pathsep::{SEP, SEP_STR};
 use platform::sys::HideWindow;
 use serde_json::{Value, json};
 use std::fs;
@@ -341,7 +342,7 @@ fn expand_zip(archive: &str, dest: &str, prog: &mut Prog) -> Result<(), JobError
         "{}\\",
         fsx::full_path(dest)
             .ok_or_else(|| JobError::Bug(format!("展開先が使えません: {dest}")))?
-            .trim_end_matches('\\')
+            .trim_end_matches(SEP)
     );
     let f = fs::File::open(archive).map_err(|e| JobError::User(fsx::error_text(&e)))?;
     let mut zip = zip::ZipArchive::new(BufReader::new(f)).map_err(zip_error)?;
@@ -364,12 +365,12 @@ fn expand_zip(archive: &str, dest: &str, prog: &mut Prog) -> Result<(), JobError
     let mut todo: Vec<(usize, String, bool)> = Vec::new();
     let root_fold = fold_ordinal(&root);
     for (i, name) in names.iter().enumerate() {
-        let rel = name.replace('/', "\\");
-        if rel.trim_matches('\\').is_empty() {
+        let rel = name.replace(['/', '\\'], SEP_STR);
+        if rel.trim_matches(SEP).is_empty() {
             continue;
         }
         // Path.Combine：rel がドライブや \ から始まれば rel のまま
-        let rooted = rel.starts_with('\\') || rel.chars().nth(1) == Some(':');
+        let rooted = rel.starts_with(SEP) || rel.chars().nth(1) == Some(':');
         let combined = if rooted { rel.clone() } else { format!("{root}{rel}") };
         let full = usable_entry_path(&combined)
             .then(|| fsx::full_path(&combined))
@@ -384,7 +385,7 @@ fn expand_zip(archive: &str, dest: &str, prog: &mut Prog) -> Result<(), JobError
                 "アーカイブの中に外へ書き出す名前（..\\ など）があるので、展開しませんでした。".into(),
             ));
         }
-        todo.push((i, full, rel.ends_with('\\')));
+        todo.push((i, full, rel.ends_with(SEP)));
     }
     prog.set_total(todo.len() as i64);
     fs::create_dir_all(dest).map_err(|e| JobError::User(fsx::error_text(&e)))?;
@@ -529,7 +530,7 @@ fn path_root(p: &str) -> String {
     for c in Path::new(p).components() {
         match c {
             Component::Prefix(x) => s.push_str(&x.as_os_str().to_string_lossy()),
-            Component::RootDir => s.push('\\'),
+            Component::RootDir => s.push(SEP),
             _ => break,
         }
     }
@@ -560,7 +561,7 @@ pub struct ImportPlan {
 
 /// 取り込みの計画。owned は持っている作品の 1 件。source は落としたアーカイブか、展開したフォルダ。だめなら Err（することがわかる文）
 pub fn import_plan(owned: &OwnedWork, source: &str, version: &str, game_dirs: &[String]) -> Result<ImportPlan, String> {
-    let old = owned.path.trim_end_matches('\\').to_string();
+    let old = owned.path.trim_end_matches(SEP).to_string();
     if old.is_empty() || !Path::new(&old).exists() {
         return Err("古い版が見つかりません。「AS で更新を調べる」をやり直してください。".into());
     }
@@ -573,7 +574,7 @@ pub fn import_plan(owned: &OwnedWork, source: &str, version: &str, game_dirs: &[
     }
     let source = fsx::full_path(source)
         .ok_or_else(|| format!("その場所は使えません: {source}"))?
-        .trim_end_matches('\\')
+        .trim_end_matches(SEP)
         .to_string();
     let is_file = Path::new(&source).is_file();
     if !is_file && !Path::new(&source).is_dir() {
@@ -901,7 +902,7 @@ fn finish_new_version(app: &App, _: Value, payload: Option<Payload>) -> Result<V
         .ok_or_else(|| ApiError::Bug("取り込みの結果がありません".into()))?;
     let r = &out.result;
     let mut st = updates::read_now(app);
-    for o in st.owned.iter_mut().filter(|o| ci_eq(o.path.trim_end_matches('\\'), &r.old_path)) {
+    for o in st.owned.iter_mut().filter(|o| ci_eq(o.path.trim_end_matches(SEP), &r.old_path)) {
         updates::set_owned_path(o, &r.new_path);
     }
     st.logs.retain(|(k, _)| !ci_eq(k, &out.code));

@@ -116,7 +116,7 @@ jobs:
         run: cargo test
 
   # Linux でも組み立てられ、Linux で回せるテストが通るか（OS の部品は server/crates/platform で、ほかの OS ではテスト用の代わりを使う）。
-  # Windows の答えに頼るテスト（パスの区切り \・ごみ箱・並び・名前付き Mutex・プロセスの見張り）は、理由つきで ignore になる。必須のチェックではない
+  # Windows の答えに頼るテスト（ごみ箱・並び・プロセスの見張り。core の中のテストはパスを Windows の形で書いたもの）は、理由つきで ignore になる。必須のチェックではない
   linux:
     runs-on: ubuntu-latest
     defaults:

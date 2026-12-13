@@ -14,6 +14,7 @@ pub mod ids;
 pub mod jobs;
 pub mod library;
 pub mod owned;
+pub mod pathsep;
 pub mod patterns;
 pub mod playtime;
 pub mod rename;

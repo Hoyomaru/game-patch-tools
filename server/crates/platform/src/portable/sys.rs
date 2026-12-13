@@ -1,6 +1,6 @@
 // ほかの OS（Linux など）での代わり。windows/sys.rs と関数の名前と形をそろえる。
 // テストを回すためのもので、配る物には使わない。答えが Windows と変わりうる所：
-// - Mutex は同じプロセスの中だけで効く
+// - 起動の Mutex（InstanceMutex）は一時フォルダのファイルの鍵（flock など）で代える。with_named_mutex は同じプロセスの中だけで効く
 // - 短い名前（8.3）はない。名前の型（*.exe）は短い名前に当たらない
 // - 並びは小文字にして比べるだけ（国の設定の並びではない）
 // - 文字コードは encoding_rs で読む。OEM は 932 とみなす
@@ -42,35 +42,35 @@ pub fn short_path(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
-/// 持っている名前（同じプロセスの中だけ）
-fn held_names() -> &'static Mutex<HashSet<String>> {
-    static HELD: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    HELD.get_or_init(Default::default)
-}
-
-/// 名前付き Mutex の代わり（同じプロセスの中だけで効く）
+/// 名前付き Mutex の代わり。一時フォルダの「<名前>.lock」に鍵をかける（ほかのプロセスとも効く。プロセスが終われば鍵は外れる）。
+/// ファイルは消さない（消すと、同時に開いたもう片方が別のファイルに鍵をかけてしまう）
 pub struct InstanceMutex {
-    name: String,
-    held: bool,
+    file: Option<std::fs::File>,
 }
 
 impl InstanceMutex {
     pub fn try_acquire(name: &str) -> std::io::Result<InstanceMutex> {
-        let held = held_names().lock().unwrap_or_else(|e| e.into_inner()).insert(name.to_string());
-        Ok(InstanceMutex {
-            name: name.to_string(),
-            held,
-        })
+        let safe: String = name
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+            .collect();
+        let path = std::env::temp_dir().join(format!("{safe}.lock"));
+        let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(path)?;
+        let file = match file.try_lock() {
+            Ok(()) => Some(file),
+            Err(std::fs::TryLockError::WouldBlock) => None,
+            Err(std::fs::TryLockError::Error(e)) => return Err(e),
+        };
+        Ok(InstanceMutex { file })
     }
 
     pub fn held(&self) -> bool {
-        self.held
+        self.file.is_some()
     }
 
     pub fn release(&mut self) {
-        if self.held {
-            held_names().lock().unwrap_or_else(|e| e.into_inner()).remove(&self.name);
-            self.held = false;
+        if let Some(f) = self.file.take() {
+            let _ = f.unlock();
         }
     }
 }
