@@ -1,0 +1,15 @@
+[package]
+name = "net"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "所持チェックのネットの部品（表紙・作品名を取る。ureq）"
+publish.workspace = true
+
+# Windows は TLS も証明書も Windows のもの、プロキシは Windows の設定
+[target.'cfg(windows)'.dependencies]
+ureq = { workspace = true, features = ["native-tls-no-default", "win-system-proxy"] }
+
+# ほかの OS（テスト用）は rustls と、ureq が持つ証明書の一覧
+[target.'cfg(not(windows))'.dependencies]
+ureq = { workspace = true, features = ["rustls"] }

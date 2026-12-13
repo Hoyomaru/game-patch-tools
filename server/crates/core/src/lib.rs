@@ -1,0 +1,30 @@
+// 所持チェックの中身（判定・ファイルの読み書き・名前をそろえる処理など）。
+// 画面・HTTP・App の状態は持たない（それは crates/bin）。Linux でもテストする（CI の core）。
+// 答えが Windows と変わりうるテスト（並び・短い名前・文字コード・ごみ箱・プロセス）は #[cfg(windows)] にしてある
+
+pub mod bookmark_file;
+pub mod covers;
+pub mod dedupe;
+pub mod dotnet_tables;
+pub mod error;
+pub mod fsx;
+pub mod html_entities;
+pub mod identify;
+pub mod ids;
+pub mod jobs;
+pub mod library;
+pub mod owned;
+pub mod patterns;
+pub mod playtime;
+pub mod rename;
+pub mod settings;
+pub mod stores;
+#[doc(hidden)]
+pub mod testutil;
+pub mod title;
+pub mod updates;
+pub mod values;
+pub mod wishlist;
+
+/// OS の部品（前の winsys.rs の呼び名のまま使う）
+pub use platform::sys as winsys;

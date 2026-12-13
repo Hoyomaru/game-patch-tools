@@ -50,6 +50,12 @@ pub fn join(dir: &str, name: &str) -> String {
 }
 
 /// s が prefix で始まれば（大文字小文字を区別しない。StartsWith(…, OrdinalIgnoreCase)）、残りを返す
+/// path が base と同じか、その中か（大文字小文字は区別しない）
+pub fn same_or_under(path: &str, base: &str) -> bool {
+    let (p, b) = (path.trim_end_matches('\\'), base.trim_end_matches('\\'));
+    ci_eq(p, b) || strip_prefix_ci(p, &format!("{b}\\")).is_some()
+}
+
 pub fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
     let n = prefix.chars().count();
     let end = s.char_indices().nth(n).map_or(s.len(), |(i, _)| i);
@@ -123,7 +129,7 @@ pub fn rename_case_safe(path: &str, new_name: &str) -> Result<(), String> {
     if ci_eq(new_name, &old) && new_name != old {
         let tmp = join(
             &dir,
-            &format!("{new_name}.renaming-{}", crate::web::hex(&crate::web::random_bytes::<4>())),
+            &format!("{new_name}.renaming-{}", crate::ids::hex(&crate::ids::random_bytes::<4>())),
         );
         mv(path, &tmp)?;
         if let Err(e) = mv(&tmp, &join(&dir, new_name)) {
@@ -741,6 +747,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "大文字小文字を区別しないファイルシステムと、パスの区切り \\ に頼る")]
     fn rename_and_undo() {
         let d = temp_dir("rename");
         let games = d.join("games");

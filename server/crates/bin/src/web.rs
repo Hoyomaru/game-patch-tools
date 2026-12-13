@@ -10,15 +10,7 @@ pub fn new_token() -> String {
     hex(&random_bytes::<32>())
 }
 
-pub fn random_bytes<const N: usize>() -> [u8; N] {
-    let mut b = [0u8; N];
-    getrandom::fill(&mut b).expect("乱数を作れません");
-    b
-}
-
-pub fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
+pub use owned_core::ids::{hex, random_bytes};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Rejection {

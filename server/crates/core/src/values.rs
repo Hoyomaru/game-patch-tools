@@ -1,7 +1,7 @@
 // JSON の値を PowerShell と同じように読む部品（真偽の見方・文字にする形・大文字小文字を区別しない項目名）と、
 // 要求の値を型どおりに読むもの（owned-web-core.ps1 の ConvertTo-StrictInt・ConvertTo-StrictBool）
 
-use crate::server::ApiError;
+use crate::error::ApiError;
 use serde_json::{Map, Value};
 
 /// PowerShell の if ($x) の見方：null・false・0・空の文字・空の並びは偽。並びが 1 つだけなら、その中身で決まる
