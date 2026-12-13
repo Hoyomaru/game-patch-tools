@@ -1,0 +1,45 @@
+# 変わったこと
+
+Ludifolio（Windows のアプリと Edge の拡張機能）の版ごとの変わったことです。形は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に合わせています。版の番号は拡張機能（`edge-extension/manifest.json`）の版です。
+
+Release の説明は、ここのその版の欄から作ります。出す前の変更は「未リリース」に書きます。
+
+## [未リリース]
+
+### 追加
+
+- 使い方を作業ごとのページに分けました（[docs/](docs/README.md)）。README は入口だけにしました
+- 「初めて開くときの警告（SmartScreen）」の説明を足しました（[入れ方](docs/install.md#初めて開くときの警告smartscreen)）
+- この `CHANGELOG.md` を始めました
+
+### 変更
+
+- 更新のしかたを 1 つに決めました：Ludifolio を終了して、新しい ZIP を**同じフォルダに上書きで展開**し、拡張機能の ↻ を押します（[更新](docs/install.md#更新)）
+- 拡張機能の ID を決めました（`kdgnakgbjhejkflgkjcnodfoloahhdjn`）。これからは、置いたフォルダで ID が変わりません
+- Release の ZIP を、使う人に要る物だけにしました（`Ludifolio.exe`・`edge-extension`・`docs`・`README.md`・`CHANGELOG.md`・`LICENSE`）。名前は `Ludifolio-<版>-windows-x64.zip` です。同じ物を `Ludifolio-windows-x64.zip` の名前でも付けるので、いつも最新の版を取れるリンクになります
+- 開発のための説明は [CONTRIBUTING.md](CONTRIBUTING.md) に移しました
+
+### 注意
+
+- **拡張機能は、↻ ではなく入れ直してください**。ID が変わるので、`edge://extensions` で「Ludifolio」を「削除」してから、「展開して読み込み」で `edge-extension` を選び直します。AS Patch Finder の保存（「確認済み」「見送り」の印・手元の版・自動検索の結果）は引き継がれません。2 つのリストは、Ludifolio の「照らし合わせ」「更新」から AS を開き直すと戻ります
+- 前の ZIP にあった `server`・`tests`・`tools` フォルダや `owned-start.ps1`・`Ludifolio.bat` などは、ZIP で使う人には要りません。上書きしても残るので、気になれば消してかまいません（`data` フォルダは消さないでください）
+
+## [3.0.0] - 2026-12-14
+
+### 変更
+
+- 名前を **Ludifolio** に変えました。Windows のアプリ（前は「所持チェック」）、Edge の拡張機能（前は「Game Patch Tools」）、リポジトリ（前は game-patch-tools）が、どれも Ludifolio になります。中身の動きは 2.2.0 と同じです
+- exe は `Ludifolio.exe`、git で入れた人の起動は `Ludifolio.bat` になりました。デスクトップの「所持チェック」のショートカットは、初めて開いたときに「Ludifolio」に置き換えます
+- 個人のデータを、exe の横の `data` フォルダにまとめました。前の置き場に残っている物は、起動のときに移します
+
+### 注意
+
+- ZIP の中のフォルダの名前が `ludifolio` に変わりました。くわしい更新の順番は [v3.0.0 の Release](https://github.com/Hoyomaru/ludifolio/releases/tag/v3.0.0) にあります
+- 拡張機能はフォルダの場所が変わるので入れ直します。拡張機能の保存は引き継がれません
+
+## それより前
+
+2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
+
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/Hoyomaru/ludifolio/releases/tag/v3.0.0

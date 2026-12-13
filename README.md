@@ -27,7 +27,9 @@ Ludifolio は、あなたの PC のファイルとブックマークを書き換
 
 ## ダウンロード
 
-[Releases](https://github.com/Hoyomaru/ludifolio/releases/latest) から `ludifolio-<版>.zip` を取ります。入手先はここだけです。
+**[最新の版をダウンロード（Ludifolio-windows-x64.zip）](https://github.com/Hoyomaru/ludifolio/releases/latest/download/Ludifolio-windows-x64.zip)**
+
+入手先は [GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) だけです。変わったことは [CHANGELOG.md](CHANGELOG.md) にあります。
 
 - GitHub の「Code」→「Download ZIP」や「Tags」の ZIP には、`Ludifolio.exe` が入っていません。Release の ZIP を使ってください
 - 必要なもの：Windows 10・11（64 ビット）、Edge、Chrome か Edge のブックマーク。追加のインストールは要りません
