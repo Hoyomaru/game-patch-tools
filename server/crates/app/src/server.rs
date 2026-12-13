@@ -34,7 +34,7 @@ pub struct Paths {
     pub save_backups: PathBuf,
     /// ライブラリの目録
     pub library: PathBuf,
-    /// ライブラリの印・メモ・起動する exe・遊んだ記録
+    /// ライブラリの印・メモ・起動する exe
     pub library_notes: PathBuf,
 }
 
@@ -78,7 +78,7 @@ impl Paths {
     }
 }
 
-/// 遊んだ時間を数えている途中のもの
+/// 遊んでいるもの
 pub struct PlayState {
     pub sessions: crate::playtime::Sessions,
     /// 前に確かめたとき
@@ -174,7 +174,7 @@ pub struct App {
     pub check: Mutex<crate::check::CheckState>,
     /// AS の途中結果（まとめて書く）
     pub updates: Mutex<crate::updates::UpdatesState>,
-    /// 遊んだ時間を数えている途中のもの
+    /// 遊んでいるもの
     pub play: Mutex<PlayState>,
     /// フォルダ名をそろえる一覧
     pub rename: Mutex<crate::tools::RenameState>,
@@ -240,9 +240,9 @@ impl App {
         crate::playtime::assert_not_playing(&self.play().sessions, paths, what).map_err(ApiError::User)
     }
 
-    /// 遊んでいるゲームを確かめ、終わったもの・1 分たまったものを記録に書く（owned-web.ps1 の Invoke-PlayTick）。
-    /// final_（終了のとき）は、そこまで数えて記録に書き、数えるのをやめる。道順と同じく serial を持ってから呼ぶ
-    pub fn play_tick(&self, final_: bool) {
+    /// 遊んでいるゲームを確かめ、終わったものを外す（owned-web.ps1 の Invoke-PlayTick から、時間の記録を外したもの）。
+    /// 道順と同じく serial を持ってから呼ぶ
+    pub fn play_tick(&self) {
         let mut ps = self.play();
         ps.checked_at = Instant::now();
         if ps.sessions.is_empty() {
@@ -252,16 +252,11 @@ impl App {
             Ok(p) => p,
             Err(e) => {
                 self.log(&format!("遊んでいるゲームを確かめられませんでした\n{e}"));
-                // その回は数えない（次に確かめ直す）
-                if !final_ {
-                    return;
-                }
-                Vec::new()
+                // その回は見ない（次に確かめ直す）
+                return;
             }
         };
-        if let Err(e) = crate::playtime::step(&mut ps.sessions, &self.paths.library_notes, &procs, chrono::Local::now(), final_) {
-            self.log(&format!("遊んだ時間を記録に書けませんでした（次の区切りで書き直します）\n{e}"));
-        }
+        crate::playtime::update_sessions(&mut ps.sessions, &procs);
     }
 
     pub fn rename(&self) -> MutexGuard<'_, crate::tools::RenameState> {

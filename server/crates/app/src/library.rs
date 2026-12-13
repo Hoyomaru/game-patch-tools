@@ -1,6 +1,6 @@
-// ライブラリ（持っている作品の一覧・起動・表紙・印とメモ・遊んだ時間）。owned-library.ps1 の目録・印とメモ・起動・画面に渡す形・
+// ライブラリ（持っている作品の一覧・起動・表紙・印とメモ）。owned-library.ps1 の目録・印とメモ・起動・画面に渡す形・
 // 名前を変えた・消したあとの書き換えと、owned-web-library.ps1 の道順。
-// 目録は owned-library.json、印とメモと起動する exe と遊んだ記録は owned-library-notes.json、表紙は covers\ に置く
+// 目録は owned-library.json、印とメモと起動する exe は owned-library-notes.json、表紙は covers\ に置く
 // 中身（App を使わない所）は crates/core の library.rs にある。ここは道順など App を使う所だけ
 
 pub use owned_core::library::*;
@@ -209,7 +209,7 @@ fn post_launch(app: &App, req: &Req) -> ApiResult {
     let Some(file) = t.file.clone() else {
         return Ok(json!({ "launched": false, "choose": t.choose }).into());
     };
-    // 起動したプロセス（分からなければ None）と、遊んだ時間を数えるか
+    // 起動したプロセス（分からなければ None）と、遊んでいる間を見張るか
     let (proc_info, track) = if app.args.fake_launch {
         write_fake_launch(app, &file).map_err(|e| ApiError::Bug(format!("fake-launch.txt を書けません: {e}")))?;
         if app.args.fake_play_seconds > 0 {
@@ -221,7 +221,7 @@ fn post_launch(app: &App, req: &Req) -> ApiResult {
     } else {
         (crate::winsys::shell_launch(&file, &t.dir).map_err(ApiError::Bug)?, true)
     };
-    // 遊んだ時間を数え始める。起動したプロセスが分からなくても、作品のフォルダの中の exe で見る
+    // 遊んでいる間を見張り始める（その間は消す・名前を変えるなどを断る）。起動したプロセスが分からなくても、作品のフォルダの中の exe で見る
     if track {
         let (pid, created) = proc_info.unwrap_or((0, None));
         playtime::add_session(&mut app.play().sessions, &key, &path, pid, created, Local::now());

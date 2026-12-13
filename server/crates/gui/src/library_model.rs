@@ -58,9 +58,6 @@ pub struct Item {
     pub cover_file: Option<PathBuf>,
     pub mark: String,
     pub memo: String,
-    pub play_seconds: i64,
-    pub play_count: i64,
-    pub last_played: Option<NaiveDateTime>,
     pub playing: bool,
 }
 
@@ -106,9 +103,6 @@ impl Item {
             cover_file: None,
             mark: text(&v["mark"]),
             memo: text(&v["memo"]),
-            play_seconds: v["playSeconds"].as_i64().unwrap_or(0),
-            play_count: v["playCount"].as_i64().unwrap_or(0),
-            last_played: date(&v["lastPlayed"]),
             playing: v["playing"].as_bool().unwrap_or(false),
         }
     }
@@ -308,17 +302,10 @@ pub const SHOWS: &[(&str, &str)] = &[
     ("asnone", "AS になし"),
     ("asunchecked", "AS 未検索"),
     ("saves", "セーブあり"),
-    ("played", "遊んだ記録あり"),
-    ("unplayed", "遊んだ記録なし"),
     ("nocode", "番号なし"),
     ("archive", "アーカイブ"),
     ("missing", "見つからない"),
 ];
-
-/// 遊んだ記録があるか（遊んでいる最中も「あり」）
-fn has_played(it: &Item) -> bool {
-    it.playing || it.play_count > 0 || it.play_seconds > 0
-}
 
 fn show_test(show: &str, it: &Item) -> bool {
     match show {
@@ -329,8 +316,6 @@ fn show_test(show: &str, it: &Item) -> bool {
         "asunchecked" => as_state(it).key == "unchecked",
         "nocode" => it.code.is_empty(),
         "saves" => it.saves.is_some(),
-        "played" => has_played(it),
-        "unplayed" => !has_played(it),
         "archive" => it.is_archive,
         "missing" => !it.exists,
         _ => true,
@@ -372,8 +357,6 @@ pub const SORTS: &[(&str, &str)] = &[
     ("code", "RJ 番号"),
     ("modified", "更新日（新しい順）"),
     ("save", "セーブ（新しい順）"),
-    ("played", "最後に遊んだ日（新しい順）"),
-    ("playtime", "遊んだ時間（長い順）"),
     ("size", "大きさ（大きい順）"),
     ("mark", "印"),
 ];
@@ -405,8 +388,6 @@ pub fn sort(items: &[Item], rows: &mut [usize], key: &str) {
         "size" => Box::new(desc(|it| it.size.max(-1))),
         "modified" => Box::new(desc(|it| it.modified)),
         "save" => Box::new(desc(|it| it.saves.as_ref().and_then(|s| s.latest))),
-        "played" => Box::new(desc(|it| it.last_played)),
-        "playtime" => Box::new(desc(|it| if has_played(it) { it.play_seconds } else { -1 })),
         "mark" => Box::new(|a: &Item, b: &Item| {
             let r = |x: &Item| MARK_ORDER.iter().position(|m| *m == x.mark).unwrap_or(MARK_ORDER.len());
             r(a).cmp(&r(b)).then_with(|| by_title(a, b))
@@ -422,63 +403,17 @@ pub fn sort(items: &[Item], rows: &mut [usize], key: &str) {
     rows.sort_by(|&a, &b| cmp(&items[a], &items[b]));
 }
 
-// ---------- 遊んだ記録 ----------
-
-/// 遊んだ時間：「3 時間 12 分」「1 時間」「45 分」「1 分未満」。0 は空
-pub fn play_time_text(seconds: i64) -> String {
-    let sec = seconds.max(0);
-    if sec == 0 {
-        return String::new();
-    }
-    if sec < 60 {
-        return "1 分未満".into();
-    }
-    let (h, m) = (sec / 3600, (sec % 3600) / 60);
-    match (h, m) {
-        (0, m) => format!("{m} 分"),
-        (h, 0) => format!("{h} 時間"),
-        (h, m) => format!("{h} 時間 {m} 分"),
-    }
-}
-
-/// 遊んだ記録の行：「遊んだ時間 2 時間（3 回）」「最後 12/1 22:00」。記録がなければ「遊んだ記録なし」だけ
-pub fn play_lines(it: &Item, now: NaiveDateTime) -> Vec<String> {
-    if !has_played(it) {
-        return vec!["遊んだ記録なし".into()];
-    }
-    let t = play_time_text(it.play_seconds);
-    let mut out = vec![format!(
-        "遊んだ時間 {}{}",
-        if t.is_empty() { "1 分未満".to_string() } else { t },
-        if it.play_count > 0 {
-            format!("（{} 回）", it.play_count)
-        } else {
-            String::new()
-        }
-    )];
-    let last = when_text(it.last_played, now);
-    if !last.is_empty() {
-        out.push(format!("最後 {last}"));
-    }
-    out
-}
-
-pub fn has_play_record(it: &Item) -> bool {
-    has_played(it)
-}
+// ---------- 遊んでいる作品 ----------
 
 pub fn any_playing(items: &[Item]) -> bool {
     items.iter().any(|it| it.playing)
 }
 
-/// 読み直した一覧（fresh）の遊んだ記録だけを、今の一覧に写す（印・メモなどは画面の値のまま）。
+/// 読み直した一覧（fresh）の「遊んでいる」だけを、今の一覧に写す（印・メモなどは画面の値のまま）。
 /// 戻り値: 読み直したほうに、遊んでいる最中のものがあるか
 pub fn merge_play(items: &mut [Item], fresh: &[Item]) -> bool {
     for it in items.iter_mut() {
         if let Some(f) = fresh.iter().find(|f| f.key == it.key) {
-            it.play_seconds = f.play_seconds;
-            it.play_count = f.play_count;
-            it.last_played = f.last_played;
             it.playing = f.playing;
         }
     }
@@ -539,7 +474,7 @@ mod tests {
                 "saves": { "count": 3, "bytes": 10, "latest": "2026-11-30T09:00:00" },
                 "as": { "found": true, "kind": "", "cmp": "新しい版あり", "latest": "1.10", "patch": true, "url": "https://example.com/" },
                 "cover": "/covers/RJ01000001.jpg?v=x", "mark": "later", "memo": "途中", "exe": "",
-                "playSeconds": 120, "playCount": 2, "lastPlayed": null, "playing": false,
+                "playing": false,
             }],
         }));
         assert_eq!(d.scanned_at, Some(at("2026-12-01T10:00:00")));
@@ -628,25 +563,11 @@ mod tests {
     }
 
     #[test]
-    fn play_texts() {
-        assert_eq!(play_time_text(0), "");
-        assert_eq!(play_time_text(30), "1 分未満");
-        assert_eq!(play_time_text(45 * 60), "45 分");
-        assert_eq!(play_time_text(3600), "1 時間");
-        assert_eq!(play_time_text(3 * 3600 + 12 * 60), "3 時間 12 分");
-        let now = at("2026-12-13T12:00:00");
-        assert_eq!(play_lines(&item(json!({})), now), vec!["遊んだ記録なし"]);
-        let it = item(json!({ "playSeconds": 7200, "playCount": 3, "lastPlayed": "2026-12-01T22:00:00" }));
-        assert_eq!(play_lines(&it, now), vec!["遊んだ時間 2 時間（3 回）", "最後 12/1 22:00"]);
-        assert_eq!(play_lines(&item(json!({ "playing": true })), now), vec!["遊んだ時間 1 分未満"]);
-    }
-
-    #[test]
     fn filter_count_sort() {
         let items = vec![
             item(json!({ "key": "a", "title": "ＢＥＴＡ", "code": "RJ02", "mark": "later", "size": 10, "exists": true })),
             item(json!({ "key": "b", "title": "alpha", "code": "", "memo": "翻訳待ち", "size": 30, "isArchive": true, "exists": true })),
-            item(json!({ "key": "c", "title": "gamma", "code": "RJ01", "playSeconds": 5, "exists": false })),
+            item(json!({ "key": "c", "title": "gamma", "code": "RJ01", "exists": false })),
         ];
         assert_eq!(filter(&items, "beta", "all", ""), vec![0]);
         assert_eq!(filter(&items, "翻訳", "all", ""), vec![1]);
@@ -656,7 +577,7 @@ mod tests {
         assert_eq!(filter(&items, "", "missing", ""), vec![2]);
         let n = counts(&items);
         let get = |k: &str| n[SHOWS.iter().position(|(x, _)| *x == k).unwrap()];
-        assert_eq!((get("all"), get("asunchecked"), get("played"), get("archive")), (3, 2, 1, 1));
+        assert_eq!((get("all"), get("asunchecked"), get("archive")), (3, 2, 1));
         let mut rows = vec![0, 1, 2];
         sort(&items, &mut rows, "title");
         assert_eq!(rows, vec![1, 0, 2]);
@@ -666,18 +587,13 @@ mod tests {
         assert_eq!(rows, vec![1, 0, 2]);
         sort(&items, &mut rows, "mark");
         assert_eq!(rows, vec![0, 1, 2]);
-        sort(&items, &mut rows, "playtime");
-        assert_eq!(rows, vec![2, 1, 0]);
     }
 
     #[test]
     fn merges_play_only() {
         let mut items = vec![item(json!({ "key": "a", "memo": "画面の値" }))];
-        let fresh = vec![item(json!({ "key": "a", "memo": "古い", "playSeconds": 60, "playing": true }))];
+        let fresh = vec![item(json!({ "key": "a", "memo": "古い", "playing": true }))];
         assert!(merge_play(&mut items, &fresh));
-        assert_eq!(
-            (items[0].play_seconds, items[0].playing, items[0].memo.as_str()),
-            (60, true, "画面の値")
-        );
+        assert_eq!((items[0].playing, items[0].memo.as_str()), (true, "画面の値"));
     }
 }

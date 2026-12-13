@@ -194,7 +194,7 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
 }
 
 /// GPUI の画面。待ち受けは別のスレッドで動かし、このスレッドで窓を動かす（GPUI は最初のスレッドで動かす）。
-/// 窓を閉じたら、すぐ終わる合図を出す（「終了」と同じ。動いている処理があれば区切りまで待ち、遊んでいる途中のものはそこまで記録する）。
+/// 窓を閉じたら、すぐ終わる合図を出す（「終了」と同じ。動いている処理があれば区切りまで待つ）。
 /// 二重起動を防ぐ印は、取ったこのスレッドで、窓を閉じたらすぐ手放す（処理の区切りを待つ間も、次の起動が待ち受けられるように）
 #[cfg(windows)]
 fn serve_with_gui(app: Arc<App>, listener: std::net::TcpListener, mutex: &mut InstanceMutex) -> Result<(), String> {

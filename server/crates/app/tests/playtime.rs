@@ -1,7 +1,7 @@
-// ライブラリの遊んだ時間と、表紙の画像の 304（前は tests/owned-web-server-playtime.Tests.ps1）。
+// ライブラリの「遊んでいる」の見張り（前は tests/owned-web-server-playtime.Tests.ps1）。遊んだ時間は記録しない。
 // Pester の Describe 1 つを #[test] 1 つにし、It は順に「// It: …」の区切りで書く（前の It の結果を次が使う）。
-// 遊んだ時間は -FakeLaunch -FakePlaySeconds N：すぐ終わるランチャー（powershell）が N 秒動くもの（ping）を起動する
-// （ランチャー型のゲームと同じ形）。数えるのは見張り（watch.rs）なので、Srv::start_watching で exe と同じ見張りを回す。
+// 遊んでいる作り物は -FakeLaunch -FakePlaySeconds N：すぐ終わるランチャー（powershell）が N 秒動くもの（ping）を起動する
+// （ランチャー型のゲームと同じ形）。終わったかを確かめるのは見張り（watch.rs）なので、Srv::start_watching で exe と同じ見張りを回す。
 // 作品名・パスはすべて架空のもの
 
 mod common;
@@ -42,11 +42,9 @@ fn play_row(srv: &Srv) -> Value {
     find(&srv.get("/api/library")["items"], "code", "RJ01000070").cloned().unwrap()
 }
 
-/// 記録に書いた RJ01000070（Read-PlayNote）
-fn play_note(data: &std::path::Path) -> Value {
-    let text = std::fs::read_to_string(data.join("owned-library-notes.json")).unwrap();
-    let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).unwrap();
-    v["items"]["RJ01000070"].clone()
+/// 記録（owned-library-notes.json）の中身。なければ空
+fn notes_text(data: &std::path::Path) -> String {
+    std::fs::read_to_string(data.join("owned-library-notes.json")).unwrap_or_default()
 }
 
 fn launch(srv: &Srv, path: &std::path::Path) -> Value {
@@ -58,50 +56,24 @@ fn launch(srv: &Srv, path: &std::path::Path) -> Value {
     not(windows),
     ignore = "遊んでいる作り物を powershell と ping で起動し、Windows のプロセスの一覧で見張る"
 )]
-fn play_time_is_counted() {
+fn playing_is_watched() {
     let d = new_play_data("a");
     let srv = start_play(&d, 4, |_| {});
 
-    // It: 起動する前は、遊んだ記録なし
+    // It: 起動する前は「遊んでいる」でない。遊んだ時間は返さない
     let r = play_row(&srv);
-    assert_eq!(r["playSeconds"], 0);
-    assert_eq!(r["playCount"], 0);
     assert_eq!(r["playing"], false);
+    assert_eq!(r.get("playSeconds"), None);
 
-    // It: 起動すると「遊んでいる」になり、ランチャーが終わっても子が動いている間は数え続ける
+    // It: 起動すると「遊んでいる」になり、ランチャーが終わっても子が動いている間は続く
     assert_eq!(launch(&srv, &d.work)["launched"], true);
     assert_eq!(play_row(&srv)["playing"], true);
-    assert!(wait_until(20, || play_row(&srv)["playSeconds"].as_i64().unwrap() >= 2));
+    std::thread::sleep(std::time::Duration::from_secs(2));
     assert_eq!(play_row(&srv)["playing"], true);
 
-    // It: 終わったら記録に書き、「遊んでいる」でなくなる
+    // It: 終わったら「遊んでいる」でなくなる。遊んだ時間は記録に書かない
     assert!(wait_until(30, || play_row(&srv)["playing"] == false));
-    let r = play_row(&srv);
-    let secs = r["playSeconds"].as_i64().unwrap();
-    assert!(secs > 1 && secs < 10, "{secs}");
-    assert_eq!(r["playCount"], 1);
-    assert!(
-        regex::Regex::new(r"^\d{4}-\d{2}-\d{2}T")
-            .unwrap()
-            .is_match(r["lastPlayed"].as_str().unwrap())
-    );
-    let n = play_note(&d.data);
-    assert_eq!(n["playSeconds"], secs);
-    assert_eq!(n["playCount"], 1);
-
-    // It: 印とメモを付けても、遊んだ記録は残る
-    srv.api(
-        "PUT",
-        "/api/library/note",
-        Some(&json!({ "key": "RJ01000070", "mark": "cleared", "memo": "" })),
-    );
-    srv.api(
-        "PUT",
-        "/api/library/note",
-        Some(&json!({ "key": "RJ01000070", "mark": "", "memo": "" })),
-    );
-    assert_eq!(play_row(&srv)["playCount"], 1);
-    assert_eq!(play_note(&d.data)["playCount"], 1);
+    assert!(!notes_text(&d.data).contains("playSeconds"));
 }
 
 #[test]
@@ -109,19 +81,17 @@ fn play_time_is_counted() {
     not(windows),
     ignore = "遊んでいる作り物を powershell と ping で起動し、Windows のプロセスの一覧で見張る"
 )]
-fn quit_while_playing_records_so_far() {
+fn quit_while_playing_ends_soon() {
     let d = new_play_data("b");
     let srv = start_play(&d, 20, |_| {});
 
-    // It: 「終了」を押したら、そこまで記録して終わる
+    // It: 「終了」を押したら、ゲームが動いていても待たずに終わる
     launch(&srv, &d.work);
-    assert!(wait_until(20, || play_row(&srv)["playSeconds"].as_i64().unwrap() >= 3));
+    assert_eq!(play_row(&srv)["playing"], true);
     let q = srv.api("POST", "/api/quit", None);
     assert_eq!(q["waiting"], false);
     assert!(srv.wait_exit(15));
-    let n = play_note(&d.data);
-    assert!(n["playSeconds"].as_i64().unwrap() > 2, "{n}");
-    assert_eq!(n["playCount"], 1);
+    assert!(!notes_text(&d.data).contains("playSeconds"));
 }
 
 #[test]
@@ -133,15 +103,12 @@ fn idle_does_not_stop_while_playing() {
     let d = new_play_data("c");
     let srv = start_play(&d, 8, |a| a.idle_seconds = 2);
 
-    // It: 合図が途絶えても遊んでいる間は動き、遊び終わったら記録して終わる
+    // It: 合図が途絶えても遊んでいる間は動き、遊び終わったら終わる
     srv.get("/api/ping");
     launch(&srv, &d.work);
     // ここから合図を送らない（画面を閉じたのと同じ）。合図の期限 2 秒を過ぎても終わらない
     assert!(!srv.wait_exit(5));
     assert!(srv.wait_exit(30));
-    let n = play_note(&d.data);
-    assert!(n["playSeconds"].as_i64().unwrap() > 4, "{n}");
-    assert_eq!(n["playCount"], 1);
 }
 
 #[test]

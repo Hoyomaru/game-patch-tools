@@ -43,7 +43,7 @@
 - ファイル：`owned-gui-settings.json`（知らない項目も残す・鍵の大文字小文字を区別しない・BOM と UTF-16 も読む）、`owned-links.json`、`as-results.json`、`owned-library.json`、`owned-library-notes.json`、`covers/`（`index.json` と jpg・png・webp）、`bookmark-backups/`（名前の頭のブラウザで戻し先を確かめる）、`rename-logs/`、`save-backups/`、`restore-status.json`・`.cancel`、`owned-web.lock`、`owned-first-run.done`、`owned-web-error.log`・`.1.log`、`*.broken-*`
 - Mutex の名前：`Local\owned-web-<小文字の絶対パスの MD5>`、`Local\owned-links-<hash>`
 - PowerShell 5.1 と同じ答え：`dotnet_tables`・`html_entities`、`ps_compact_json` の形、偶数への丸め、`CompareStringEx` の並び、`*.exe` が `x.exe_old` に当たること
-- 画面を閉じても、遊んでいるゲームがあれば終わらない。終了のときは遊んだ時間と AS の途中の結果を書き、裏の処理の区切りまで（最大 `QuitWaitSeconds`）待つ
+- 画面を閉じても、遊んでいるゲームがあれば終わらない。終了のときは AS の途中の結果を書き（遊んだ時間は段 8 のあとで記録しないことにした）、裏の処理の区切りまで（最大 `QuitWaitSeconds`）待つ
 - AS・DLsite のページは Edge で開く（拡張機能が Edge にあるため。決まったブラウザで開くのでは足りない）
 - 配るのは `所持チェック.exe` 1 つ。窓を持たない（PE のサブシステムが GUI）。ZIP には `edge-extension/` も入れる
 

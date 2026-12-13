@@ -47,7 +47,7 @@ impl Watch {
                 !ps.sessions.is_empty() && ps.checked_at.elapsed() >= Duration::from_secs(app.args.play_poll_seconds)
             };
             if due {
-                app.play_tick(false);
+                app.play_tick();
             }
         }
         let playing = !app.play().sessions.is_empty();
@@ -63,7 +63,7 @@ impl Watch {
         }
     }
 
-    /// 終わる合図のあとか。初めて気づいたときは、遊んでいる途中のものをそこまで記録し、AS の途中の結果を書き、
+    /// 終わる合図のあとか。初めて気づいたときは、AS の途中の結果を書き、
     /// 裏の処理に止まるよう頼み、on_quit を呼ぶ（二重起動を防ぐ印を手放す）。終わってよいなら true
     pub fn quit_step(&mut self, app: &App, on_quit: &mut dyn FnMut()) -> bool {
         if app.running() {
@@ -73,7 +73,6 @@ impl Watch {
         if self.stop_until.is_none() {
             {
                 let _g = app.serial.lock().unwrap_or_else(|e| e.into_inner());
-                app.play_tick(true);
                 updates::save_pending_logged(app, true);
             }
             self.stop_until = Some(now + Duration::from_secs(app.args.quit_wait_seconds));
@@ -84,12 +83,11 @@ impl Watch {
     }
 }
 
-/// 待ち受けを止めたあと：終わった処理の後始末と、遊んでいる途中のもの・AS の途中の結果を書けるだけ書く（途中で止まったときも）
+/// 待ち受けを止めたあと：終わった処理の後始末と、AS の途中の結果を書けるだけ書く（途中で止まったときも）
 pub fn finish(app: &App) {
     if let Ok(_g) = app.serial.try_lock() {
         app.complete_finished_jobs();
     }
     let _g = app.serial.lock().unwrap_or_else(|e| e.into_inner());
-    app.play_tick(true);
     updates::save_pending_logged(app, true);
 }
