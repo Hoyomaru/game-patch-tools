@@ -216,6 +216,15 @@ pub fn result_text(r: &Value) -> (String, bool) {
     (lines.join("\n"), !failed.is_empty() || !notes.is_empty())
 }
 
+/// パスを（上のフォルダ, 名前）に分ける
+pub fn split_path(path: &str) -> (String, String) {
+    let p = path.trim_end_matches(['\\', '/']);
+    match p.rfind(['\\', '/']) {
+        Some(i) => (p[..i].to_string(), p[i + 1..].to_string()),
+        None => (String::new(), p.to_string()),
+    }
+}
+
 /// 画面の道順の ?code=… を読む（%xx をもどす。壊れていれば空）
 pub fn route_code(route: &str) -> String {
     let Some(q) = route.split_once('?').map(|x| x.1) else {
@@ -248,7 +257,7 @@ fn percent_decode(s: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Data, can_mark, delete_ask, freed, hard_lines, result_text, route_code, save_cell};
+    use super::{Data, can_mark, delete_ask, freed, hard_lines, result_text, route_code, save_cell, split_path};
     use chrono::NaiveDateTime;
     use serde_json::json;
     use std::collections::BTreeSet;
@@ -340,6 +349,13 @@ mod tests {
         let (t, warn) = result_text(&json!({ "done": 0, "freed": 0, "log": "", "failed": [{ "name": "a", "reason": "使用中" }] }));
         assert!(warn);
         assert_eq!(t, "0 件を消しました（空いた容量 0 KB）。\n・a → 使用中");
+    }
+
+    #[test]
+    fn splits_path() {
+        assert_eq!(split_path("D:\\g\\作品 v1.0"), ("D:\\g".to_string(), "作品 v1.0".to_string()));
+        assert_eq!(split_path("D:\\g\\a.zip\\"), ("D:\\g".to_string(), "a.zip".to_string()));
+        assert_eq!(split_path("a"), (String::new(), "a".to_string()));
     }
 
     #[test]

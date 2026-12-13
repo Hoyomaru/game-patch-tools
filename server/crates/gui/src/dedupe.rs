@@ -436,19 +436,22 @@ impl DedupePage {
                                 .on_click(cx.listener(move |this, on: &bool, _, cx| this.toggle(gi, id.clone(), *on, cx))),
                         ),
                     )
-                    .child(
+                    // 長いパスは頭しか見えなくなるので、名前と、その上のフォルダを分けて出す
+                    .child({
+                        let (parent, leaf) = m::split_path(&it.path);
                         div()
                             .id(("path", ix0 + k))
                             .flex_1()
                             .min_w_0()
-                            .truncate()
+                            .flex()
+                            .flex_col()
                             .cursor_pointer()
-                            .text_color(ui::accent_strong())
-                            .child(it.path.clone())
+                            .child(div().truncate().text_color(ui::accent_strong()).child(leaf))
+                            .child(div().truncate().text_size(px(12.)).text_color(ui::faint_color()).child(parent))
                             .on_click(
                                 cx.listener(move |this, _, window, cx| this.post("/api/open-folder", json!({ "path": path }), window, cx)),
-                            ),
-                    )
+                            )
+                    })
                     .child(div().w(px(90.)).flex_none().truncate().child(it.version.clone()))
                     .child(div().w(px(80.)).flex_none().child(size_text(it.size)))
                     .child(
