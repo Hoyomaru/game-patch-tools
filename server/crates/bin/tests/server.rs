@@ -1,6 +1,7 @@
 // exe としてのサーバーの動き（前は tests/owned-web-server.Tests.ps1 の、プロセスを見る Describe）。
 // 起動・二重起動・終了・合図が途絶えたら終わる・port がふさがっている・起動し直し・本物の HTTP の頭（CSP・Host）を見る。
 // HTTP の振る舞いだけのもの（設定・照らし合わせなど）は crates/app/tests/server_api.rs にある。
+// ふだんの exe は HTTP で 3 本の道順しか受けないので、Server::start は -TestApi を付けて全部受けさせる（start_plain は付けない）。
 // Pester の Describe 1 つを #[test] 1 つにし、It は順に「// It: …」の区切りで書く（前の It の結果を次が使う）。
 // テストは同じプロセスの中で同時に動くので、port はテストごとに別にする（18820〜18829）。
 // 作品名・パスはすべて架空のもの
@@ -96,6 +97,50 @@ fn server_basics() {
     assert_eq!(srv.api("POST", "/api/quit", None)["ok"], true);
     assert!(wait_exit(&mut srv.process, 15));
     assert!(!data.join("owned-web.lock").exists());
+}
+
+#[test]
+fn http_only_three_paths() {
+    // Describe: サーバー：ふだん（-TestApi なし）の HTTP で受けるのは、拡張機能と 2 つ目の起動が使う道順だけ
+    let data = temp_dir("plain");
+    let mut srv = Server::start_plain(&data, 18829, 30, &[]);
+
+    // It: ping・show は受ける
+    assert_eq!(srv.api("GET", "/api/ping", None)["ok"], true);
+    assert_eq!(srv.api("POST", "/api/show", None)["ok"], true);
+    assert_eq!(srv.api("GET", "/api/ping", None)["shown"], 1);
+
+    // It: AS Patch Finder の結果（anime-sharing.com のページから、合言葉つき）は受ける
+    let o = Opt {
+        token: Some(&srv.token),
+        origin: Some("https://www.anime-sharing.com"),
+        host: None,
+    };
+    let r = srv.send_with("POST", "/api/as-results", Some(&json!({ "head": [], "rows": [] })), o);
+    assert!(r.status != 404 && r.status != 403, "{} {}", r.status, r.body);
+
+    // It: ほかの道順と画面のファイルは 404（合言葉があっても）
+    for (m, p) in [
+        ("GET", "/api/settings"),
+        ("POST", "/api/quit"),
+        ("GET", "/api/jobs/current"),
+        ("GET", "/api/as-results"),
+        ("GET", "/"),
+        ("GET", "/index.html"),
+    ] {
+        let r = srv.send(m, p, None);
+        assert_eq!(r.status, 404, "{m} {p}");
+        assert_eq!(r.body["error"], "その操作はありません", "{m} {p}");
+    }
+
+    // It: 受ける道順も、合言葉は今までどおり要る
+    let no_token = Opt {
+        token: None,
+        origin: None,
+        host: None,
+    };
+    assert_eq!(srv.send_with("GET", "/api/ping", None, no_token).status, 403);
+    kill(&mut srv.process);
 }
 
 #[test]
