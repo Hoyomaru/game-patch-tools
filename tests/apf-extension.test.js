@@ -1,4 +1,5 @@
-// 拡張機能「Game Patch Tools」の AS Patch Finder まわり（edge-extension/apf-shim.js と background.js の通信の受け口）のテスト。
+// 拡張機能「Game Patch Tools」の AS Patch Finder まわり（edge-extension/apf-shim.js と background.js の通信の受け口、
+// Tampermonkey からの引っ越し）のテスト。
 // chrome.* は作り物を渡す。作品コード・port・合言葉はすべて架空のものです。
 'use strict';
 const test = require('node:test');
@@ -167,4 +168,85 @@ test('background: AS Patch Finder の頼みでブックマーク係（plan・app
   const b = loadBackground();
   // #gpt-bookmarks= の中身を持っていても、AS のページからは答えない
   assert.equal(await b.send({ type: 'apply', hash: '#gpt-bookmarks=%7B%7D' }, AS), '（答えなし）');
+});
+
+// ---------- 引っ越し（apf-flag.js・apf-migrate.js と、ユーザースクリプト 2.1.0 の渡す側） ----------
+test('apf-flag: <html> に拡張機能の版の印を付ける', () => {
+  const attrs = {};
+  const ctx = { chrome: { runtime: { getManifest: () => ({ version: '9.9.9' }) } },
+    document: { documentElement: { setAttribute: (k, v) => { attrs[k] = v; } } } };
+  vm.runInNewContext(read('apf-flag.js'), ctx);
+  assert.deepEqual(attrs, { 'data-apf-ext': '9.9.9' });
+});
+
+function loadMigrate() {
+  const ctx = { console };
+  ctx.self = ctx;
+  vm.runInNewContext(read('apf-migrate.js'), ctx);
+  const m = ctx.GptApfMigrate;
+  return { parse: (d, n) => JSON.parse(JSON.stringify(m.parseHandover(d, n))), countsText: m.countsText };
+}
+const AUTO = JSON.stringify({ results: { RJ00000001: {}, RJ00000002: {} }, lists: { wish: ['RJ00000001'], owned: ['RJ00000002', 'RJ00000003'] }, queue: [] });
+const handover = (values, nonce = 'n1') => JSON.stringify({ nonce, from: '2.1.0', values });
+
+test('apf-migrate: 渡された保存を、JSON の文字列のまま受け取り、件数を数える', () => {
+  const { parse, countsText } = loadMigrate();
+  const values = { 'apf-auto': AUTO, 'apf-marks': '{"RJ00000001":{"s":"done"}}', 'apf-local': '{}', 'apf-rev': '{"RJ00000002":{"at":1}}', 'apf-other': '{}' };
+  const r = parse(handover(values), 'n1');
+  assert.deepEqual(Object.keys(r.values).sort(), ['apf-auto', 'apf-local', 'apf-marks', 'apf-rev']);   // 知らない種類は移さない
+  assert.equal(r.values['apf-auto'], AUTO);
+  assert.deepEqual(r.counts, { results: 2, wish: 1, owned: 2, marks: 1, local: 0, rev: 1 });
+  assert.equal(r.from, '2.1.0');
+  assert.match(countsText(r.counts), /自動検索の結果 2件/);
+});
+
+test('apf-migrate: 1.6.0 までの形（lists がない）は queue を「気になる」として数える', () => {
+  const { parse } = loadMigrate();
+  const r = parse(handover({ 'apf-auto': JSON.stringify({ queue: ['RJ00000001', 'RJ00000002'], results: {} }) }), 'n1');
+  assert.equal(r.counts.wish, 2);
+  assert.equal(r.counts.owned, 0);
+});
+
+test('apf-migrate: 形の違う中身・空の中身・ほかの頼みへの答えは移さない', () => {
+  const { parse } = loadMigrate();
+  assert.ok(parse(handover({ 'apf-auto': AUTO }, 'old'), 'n1').other);
+  for (const d of ['x', 'null', '[]', 5, handover({}), handover({ 'apf-auto': '[1]' }), handover({ 'apf-auto': 'こわれた' }), handover({ 'apf-auto': { a: 1 } }), JSON.stringify({ nonce: 'n1' })]) {
+    const r = parse(d, 'n1');
+    assert.ok(r.error && !r.values, String(d));
+  }
+});
+
+// ユーザースクリプト 2.1.0 を、拡張機能の印があるページの作り物の上で動かす
+function runUserScript({ host, gm }) {
+  const attrs = { 'data-apf-ext': '2.1.0' };
+  const listeners = {};
+  const dispatched = [];
+  const document = {
+    documentElement: { hasAttribute: (k) => k in attrs, setAttribute: (k, v) => { attrs[k] = v; } },
+    addEventListener: (t, fn) => { listeners[t] = fn; },
+    dispatchEvent: (e) => { dispatched.push({ type: e.type, detail: e.detail }); },
+  };
+  class CustomEvent { constructor(type, init) { this.type = type; this.detail = init && init.detail; } }
+  const ctx = { document, CustomEvent, location: { hostname: host }, GM_getValue: (k, d) => (k in gm ? gm[k] : d), console };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'as-patch-finder.user.js'), 'utf8'), ctx);
+  return { attrs, listeners, dispatched };
+}
+
+test('user.js 2.1.0: 拡張機能があれば止まり、頼まれたときだけ保存を渡す', () => {
+  const u = runUserScript({ host: 'www.anime-sharing.com', gm: { 'apf-auto': AUTO, 'apf-marks': { RJ00000001: { s: 'skip' } }, 'apf-auto-lock': 'x' } });
+  assert.equal(u.attrs['data-apf-userscript'], '2.1.0');
+  assert.deepEqual(Object.keys(u.listeners), ['apf-migrate-request']);
+  assert.equal(u.dispatched.length, 0);
+  u.listeners['apf-migrate-request']({ detail: 'n1' });
+  assert.equal(u.dispatched[0].type, 'apf-migrate-data');
+  // 拡張機能の受け取り側でそのまま読める（ロックは渡さない）
+  const r = loadMigrate().parse(u.dispatched[0].detail, 'n1');
+  assert.deepEqual(Object.keys(r.values).sort(), ['apf-auto', 'apf-marks']);
+  assert.equal(r.values['apf-marks'], '{"RJ00000001":{"s":"skip"}}');
+});
+
+test('user.js 2.1.0: DLsite のページでは、拡張機能があれば何もしない', () => {
+  const u = runUserScript({ host: 'www.dlsite.com', gm: {} });
+  assert.deepEqual(u.attrs, { 'data-apf-ext': '2.1.0' });
+  assert.deepEqual(Object.keys(u.listeners), []);
 });

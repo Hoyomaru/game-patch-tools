@@ -224,7 +224,13 @@ Steam・FANZA・BOOTH・Getchu・DiGiket など、DLsite 以外で買った作�
 
 `as-patch-finder.user.js`：フォーラムの検索結果で、タイトルからバージョン・日付・作品コードを抜き出し、作品ごとにまとめて最新版をハイライトします。
 
-> 拡張機能「Game Patch Tools」（`edge-extension/`）に移しているところです。拡張機能の 2.0.0 から、同じものが入っています。保存はまだ移せないので（拡張機能は空から始まります）、試すときは Tampermonkey のほうを止めてください（両方が動くとパネルが 2 つ出ます）。
+> 拡張機能「Game Patch Tools」（`edge-extension/`）に移しているところです。拡張機能の 2.0.0 から、同じものが入っています。
+>
+> 引っ越しのしかた（拡張機能 2.1.0・ユーザースクリプト 2.1.0 から）：
+> 1. Tampermonkey の AS Patch Finder を 2.1.0 にします（自動で更新されます。急ぐときは Tampermonkey の「更新を確認」）
+> 2. 拡張機能を入れた（↻ した）Edge で、AS の検索ページを開きます。ユーザースクリプトは拡張機能があると自分では動かず、ページの左下に「AS Patch Finder の引っ越し」が出ます
+> 3. 「中身を確かめる」で件数（自動検索の結果・リスト・印・手元の版）を見て、合っていれば「移す」を押します
+> 4. Tampermonkey の AS Patch Finder を消して、ページを読み込み直します
 
 ### 必要なもの
 
@@ -301,8 +307,10 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `edge-extension/` | Edge の拡張機能「Game Patch Tools」。ブックマーク係（同期がオンの Edge のブックマークを書き換える。`ops.js`・`content.js`）と AS Patch Finder（`apf.js`）。`background.js` は両方の service worker |
 | `edge-extension/apf.js` | AS Patch Finder の本体（`as-patch-finder.user.js` から移したもの。「解析」と「表示」の印の間を tests/ が読み込む） |
 | `edge-extension/apf-shim.js` | Tampermonkey の `GM_getValue`・`GM_setValue`・`GM_xmlhttpRequest` の代わり（保存は `chrome.storage.local`、通信は `background.js` に頼む） |
+| `edge-extension/apf-flag.js` | AS と DLsite の作品ページの `<html>` に `data-apf-ext`（拡張機能の版）を付ける。ユーザースクリプト 2.1.0 はこれを見て止まる |
+| `edge-extension/apf-migrate.js` | Tampermonkey の AS Patch Finder 2.1.0 から保存を受け取って移す（件数を見せ、「移す」を押したときだけ） |
 | `edge-extension/icons/` | 拡張機能のアイコン（16・32・48・128） |
-| `as-patch-finder.user.js` | AS Patch Finder |
+| `as-patch-finder.user.js` | AS Patch Finder（Tampermonkey 版。2.1.0 は、拡張機能があれば止まって保存を渡すだけ） |
 
 ### 文字コード
 

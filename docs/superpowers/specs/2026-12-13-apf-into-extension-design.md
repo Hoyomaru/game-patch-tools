@@ -111,3 +111,12 @@ edge-extension/
 - `background.js`：`apf-fetch` の頼みは、AS か DLsite の作品ページの content script からだけ受ける。GET は DLsite の fetchRevision だけ、POST は AS のページから `http://127.0.0.1:<port>/api/as-results` だけ（ヘッダーは `Content-Type`・`X-Owned-Token` だけ、cookie は送らない、転送はたどらない）。ブックマーク係の plan・apply とは受け口を分けた
 - テスト：`tests/as-patch-finder.test.js` は `edge-extension/apf.js` を読む。`tests/apf-extension.test.js` で写しと受け口を試す
 - `as-patch-finder.user.js` は変えていない（段 2 で 2.1.0 にする）。それまでは、試すときに Tampermonkey のほうを止める
+
+## 段 2 でしたこと（2026-12-13）
+
+- 拡張機能を 2.1.0、ユーザースクリプトを 2.1.0 にした
+- `apf-flag.js`（document_start）：AS と DLsite の作品ページの `<html>` に `data-apf-ext="<拡張機能の版>"` を付ける。ユーザースクリプトは document-idle に動くので、必ずこの印のあとになる
+- ユーザースクリプト 2.1.0：頭で印を見て、あれば止まる。AS のページでは `<html>` に `data-apf-userscript="2.1.0"` を付け、`apf-migrate-request`（detail は頼みごとの番号）が来たときだけ、`apf-migrate-data` の detail に `{ nonce, from, values }` を JSON の文字列で返す。`values` は `apf-auto`・`apf-marks`・`apf-local`・`apf-rev` を GM_getValue のまま（JSON の文字列）。ロック（`apf-auto-lock`）は渡さない。ページの localStorage にある `apf-state`（整理バーの設定）は、拡張機能からも同じものが読めるので渡さない
+- `apf-migrate.js`：AS のページで `data-apf-userscript` を見つけたら（あとから付くこともあるので MutationObserver で待つ）、閉じた shadow root の知らせを左下に出す。「中身を確かめる」（isTrusted）で頼み、届いた中身を確かめて（知らない種類は捨てる・どれも JSON の物であること）件数を見せる。「移す」（isTrusted）で `chrome.storage.local` に入れ、`gpt-apf-migrated` に移した時刻を残す。移したあともユーザースクリプトが残っていれば「消してください」と出す
+- 中身はページの DOM の出来事で受け渡すので、AS のページのスクリプトからも見える・偽れる。偽りは件数を見せてから押したときだけ移すことで防ぐ。見えるのは、頼んだ 1 回だけ（中身は作品コード・スレッドの URL・印・手元の版で、作品コードは自動検索で AS にもともと送っている）
+- 移したあと、開いているタブの apf.js は古い写しのままのことがあるので、読み込み直してもらう
