@@ -51,7 +51,7 @@ if (-not $NoBuild -and $cargo) {
 $pattern = if ($Filter) { "$Filter.Tests.ps1" } else { '*.Tests.ps1' }
 # 時間のかかるファイルを先に始める（最後に長いものが残って待つのを避ける）。別プロセス（サーバー・Edge の代わり）を
 # 動かして待つテストがいちばん長いので先に、ほかは大きいファイルから
-$slow = { [bool](Select-String -LiteralPath $_.FullName -Pattern 'Start-TestServer|New-FakeWaitExe' -Quiet) }
+$slow = { [bool](Select-String -LiteralPath $_.FullName -Pattern 'Start-TestServer' -Quiet) }
 $files = @(Get-ChildItem -LiteralPath tests -Filter $pattern -File | Sort-Object @{ Expression = $slow; Descending = $true }, @{ Expression = 'Length'; Descending = $true })
 if ($files.Count -eq 0) { Write-Host "テストのファイルがありません（$pattern）" -ForegroundColor Red; exit 1 }
 $Parallel = [Math]::Max(1, $Parallel)

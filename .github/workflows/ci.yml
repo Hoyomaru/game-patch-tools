@@ -107,7 +107,7 @@ jobs:
         run: |
           $env:OWNED_WEB_EXE = (Resolve-Path exe/owned-web.exe).Path
           $shards = @{
-            bookmarks = @('owned-web-server-bookmarks.Tests.ps1', 'owned-restore.Tests.ps1')
+            bookmarks = @()
             folders   = @()
             library   = @()
           }
