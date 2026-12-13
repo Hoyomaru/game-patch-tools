@@ -1,0 +1,34 @@
+# GPUI の試作（server/crates/spike-gpui。docs/gpui-migration-design.md の段 2）を、まっさらから組み立てる時間と exe の大きさを計る。
+# 試作が変わったときと、手で動かしたときだけ回す（キャッシュは使わない。必須のチェックではない）
+name: spike-gpui
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'server/crates/spike-gpui/**'
+      - '.github/workflows/spike-gpui.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Actions は run の中身を BOM なしの一時ファイルにして動かすので、日本語を含むこの段は PowerShell 7（pwsh）で動かす
+      - name: まっさらから組み立てて計る
+        shell: pwsh
+        run: |
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          cargo build --release --manifest-path server/crates/spike-gpui/Cargo.toml
+          if ($LASTEXITCODE) { exit 1 }
+          $secs = [math]::Round($sw.Elapsed.TotalSeconds)
+          $exe = Get-Item server/crates/spike-gpui/target/release/spike-gpui.exe
+          $mb = [math]::Round($exe.Length / 1MB, 1)
+          $b = [IO.File]::ReadAllBytes($exe.FullName)
+          $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
+          "| 組み立て（秒） | exe（MB） | サブシステム |`n|---|---|---|`n| $secs | $mb | $sub |" >> $env:GITHUB_STEP_SUMMARY
+          "組み立て $secs 秒、exe $mb MB、サブシステム $sub"
+          if ($sub -ne 2) { Write-Host "::error::窓を持たない exe ではありません（サブシステム $sub）"; exit 1 }
