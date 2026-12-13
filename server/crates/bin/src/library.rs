@@ -905,8 +905,7 @@ fn write_fake_launch(app: &App, file: &str) -> std::io::Result<()> {
 
 /// テスト用：ランチャー型のゲームの代わり。powershell（ランチャー）が ping（秒数ほど動く）を起動してすぐ終わる
 fn start_fake_launcher(seconds: u64) -> std::io::Result<(u32, Option<DateTime<Local>>)> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    use platform::sys::HideWindow;
     let child = std::process::Command::new("powershell.exe")
         .args([
             "-NoProfile",
@@ -919,7 +918,7 @@ fn start_fake_launcher(seconds: u64) -> std::io::Result<(u32, Option<DateTime<Lo
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
+        .hide_window()
         .spawn()?;
     let pid = child.id();
     Ok((pid, crate::winsys::process_created(pid)))

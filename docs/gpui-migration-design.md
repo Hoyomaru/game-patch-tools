@@ -56,7 +56,7 @@ server/Cargo.toml   [workspace]
 server/crates/
   core/      判定などの中身（title patterns values dotnet_tables html_entities wishlist owned check
              rename dedupe library playtime covers stores bookmark_file settings jobs fsx）。Linux でテストする
-  platform/  OS の部品の trait と実装（windows/ と portable/）
+  platform/  OS の部品（windows/ と portable/。段 3 で作った。trait ではなく、同じ名前と形の関数を cfg で切り替える）
   net/       ureq（Windows は native-tls と Windows のプロキシ、ほかは rustls）
   app/       App の状態と操作（今の道順の中身）・後始末・終わり方
   http/      axum（移る途中は全部、最後は as-results と show だけ）
@@ -79,7 +79,7 @@ server/crates/
 | 0 | この設計書を置く（済み・#52） | — |
 | 1 | Workspace の形にする（今のクレートを `crates/bin` へ。動きは変えない）（済み。依存の版は根の `[workspace.dependencies]` にまとめた） | 今の CI がそのまま通る |
 | 2 | 試作（`crates/spike-gpui`。ふだんの members に入れない）。下の合格ラインを確かめ、結果をこの設計書に書く（済み・#54。合格で GPUI に進む） | GPUI に進むか B 案かが決まる |
-| 3 | `platform` を切り出す（cfg と trait、target ごとの依存、ureq の TLS を分ける） | Windows の動きは同じ |
+| 3 | `platform` を切り出す（cfg と trait、target ごとの依存、ureq の TLS を分ける）（済み。winsys.rs と shell.rs の OS の所を `crates/platform` の `sys`・`ui` に移した。trait は `MetadataAttrs`・`HideWindow` の 2 つだけで、ほかは同じ名前と形の関数。Ubuntu の `linux` ジョブで、Workspace 全体の clippy と platform のテストを回す） | Windows の動きは同じ |
 | 4 | `core`・`net` を切り出し、Ubuntu のジョブ `core` を足す（最初は必須にしない） | Linux で中身のテストが通る |
 | 5 | `app` と `http` を分ける | — |
 | 6 | Pester を Rust のテストへ移す（ファイルごとに PR。各 PR に 1 対 1 の対応表）。shard を減らし、ルールセットの必須チェックを直す | Pester は owned-start と PS の構文だけ |

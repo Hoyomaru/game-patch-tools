@@ -4,10 +4,10 @@
 use crate::fsx;
 use crate::server::{ApiError, ApiResult, App};
 use crate::values::{fold_ordinal, get_ci, is_path_rooted, items, ps_string, set_ci, strict_bool, truthy};
+use platform::sys::MetadataAttrs;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
-use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 /// 「見る深さ」の範囲

@@ -20,10 +20,10 @@ use crate::values::fold_ordinal;
 use crate::winsys;
 use chrono::{Local, TimeZone};
 use fancy_regex::Regex;
+use platform::sys::HideWindow;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{BufReader, Read, Write};
-use std::os::windows::process::CommandExt;
 use std::path::{Component, Path};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
@@ -243,14 +243,13 @@ fn read_lines(mut r: impl Read, mut send: impl FnMut(String)) {
 /// 展開のコマンドを動かす。標準出力・標準エラーの行のうち progress（大文字小文字を区別しない頭）に当たるものを数えて進める。
 /// 「やめる」が頼まれたら止めて Err(Cancelled)
 fn run_extract(exe: &str, args: &[&str], prog: &mut Prog, progress: Option<&str>) -> Result<ExtractOut, JobError> {
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     // パスワードを聞かれても答えない（標準入力は空）
     let mut child = Command::new(exe)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .creation_flags(CREATE_NO_WINDOW)
+        .hide_window()
         .spawn()
         .map_err(|e| JobError::User(format!("展開のコマンドを動かせません（{}）。{OTHER_TOOL}", fsx::error_text(&e))))?;
     let (tx, rx) = mpsc::channel::<(usize, Option<String>)>();

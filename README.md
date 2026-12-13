@@ -303,7 +303,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `web/ui/common.js`・`web/ui/bookmark-ops.js` | ページで共通の部品（フォルダを開く・リンク・長い一覧・フォーカスを保つ描き直し）と、確認の欄・ブックマークを書き換える流れ |
 | `web/lib/` | DOM を触らない処理（表示の形・裏の処理の様子を聞き続ける `job.js`）。node のテストから読み込む |
 | `test.ps1` | テストをまとめて回す（node のテスト、サーバーの exe の組み立て、Pester をファイルごとに同時に） |
-| `server/` | 画面のサーバー（Rust。前の PowerShell 版を書き直したもの。組み立てた物を `所持チェック.exe` の名前で置く）。Cargo の Workspace で、根の `server/Cargo.toml` に依存の版と組み立ての設定をまとめ、中身は今は `server/crates/bin` の 1 つだけ（これから分ける。`docs/gpui-migration-design.md`）。土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んだ時間）・フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す（Edge のときは、自分の exe を `-Restore` 付きの別プロセスで起動し、Edge が終わるのを待って戻す。`server/crates/bin/src/restore.rs`）・フォルダやファイルを選ぶ窓（エクスプローラーと同じ形）・初めてのときにデスクトップへ置くショートカット（置き場の `owned-first-run.done` で 1 回だけにする） |
+| `server/` | 画面のサーバー（Rust。前の PowerShell 版を書き直したもの。組み立てた物を `所持チェック.exe` の名前で置く）。Cargo の Workspace で、根の `server/Cargo.toml` に依存の版と組み立ての設定をまとめ、中身は今は `server/crates/bin`（サーバーそのもの）と `server/crates/platform`（OS の部品）の 2 つ（これから分ける。`docs/gpui-migration-design.md`）。土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んだ時間）・フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す（Edge のときは、自分の exe を `-Restore` 付きの別プロセスで起動し、Edge が終わるのを待って戻す。`server/crates/bin/src/restore.rs`）・フォルダやファイルを選ぶ窓（エクスプローラーと同じ形）・初めてのときにデスクトップへ置くショートカット（置き場の `owned-first-run.done` で 1 回だけにする） |
 | `edge-extension/` | Edge の拡張機能「Game Patch Tools」。ブックマーク係（同期がオンの Edge のブックマークを書き換える。`ops.js`・`content.js`）と AS Patch Finder（`apf.js`）。`background.js` は両方の service worker |
 | `edge-extension/apf.js` | AS Patch Finder の本体（前の Tampermonkey 版 `as-patch-finder.user.js` から移したもの。「解析」と「表示」の印の間を tests/ が読み込む） |
 | `edge-extension/apf-shim.js` | Tampermonkey の `GM_getValue`・`GM_setValue`・`GM_xmlhttpRequest` の代わり（保存は `chrome.storage.local`、通信は `background.js` に頼む） |
@@ -312,6 +312,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `edge-extension/apf-migrate.js` | Tampermonkey の AS Patch Finder 2.1.0 から保存を受け取って移す（件数を見せ、「移す」を押したときだけ） |
 | `edge-extension/icons/` | 拡張機能のアイコン（16・32・48・128） |
 | `docs/gpui-migration-design.md` | これからの作り替えの設計（Rust の Workspace 化・Linux で回す CI・画面を GPUI にするかの試し方と段の順） |
+| `server/crates/platform/` | サーバーの OS の部品。`sys`（名前付き Mutex・プロセス・短い名前・文字コード・国の設定の並び・ごみ箱・ファイルを開く）と `ui`（選ぶ窓・ショートカット・知らせの窓）。Windows では Windows の API（`src/windows/`）、ほかの OS ではテストのための代わり（`src/portable/`）を使い、関数の名前と形は同じ。サーバーの `winsys.rs` は、ここを今までの名前で呼ぶためのもの |
 | `server/crates/spike-gpui/` | 画面を GPUI にするかを決めるための試作（入力欄・字体の見本・1,000 行の一覧・表紙の格子）。サーバーの Workspace には入れず、`所持チェック.exe` とは関係しない |
 | `.github/workflows/spike-gpui.yml` | 試作をまっさらから組み立てる時間と exe の大きさを、Windows の CI で計る（試作が変わったときと手で動かしたときだけ） |
 
