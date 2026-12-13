@@ -4,7 +4,6 @@ owned-links.json
 # 読めなかったときに横へ残す写しと、保存の途中の一時ファイル
 *.broken-*.json
 *.json.tmp
-owned-report.html
 bookmark-backups/
 rename-logs/
 # 重なった作品を消す前に退避したセーブ
@@ -21,7 +20,7 @@ dlsite-search-cache.json
 # ブレインストーミングの画面の見本（作業用）
 .superpowers/
 
-# Web の画面の状態（前回の AS の結果など）と、起動中の印
+# 前回の AS の結果と集めた持っている作品と、起動中の印
 as-results.json
 owned-web.lock
 # Edge のブックマークを戻す別プロセスの状態（パスが入る）と、「やめる」の印
@@ -38,5 +37,3 @@ fake-launch.txt
 owned-first-run.done
 # Rust 版のサーバー（server\）を組み立てた物
 /server/target/
-# GPUI の試作（自分だけの Workspace なので、組み立てた物も別の場所）
-/server/crates/spike-gpui/target/

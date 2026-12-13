@@ -100,7 +100,7 @@ B 案のときは 3〜6 だけをして、7・8 はしない。
 
 ### 試作（段 2）の結果
 
-試作は `server/crates/spike-gpui`（自分だけの Workspace。サーバーの組み立てと `Cargo.lock` には混ざらない）。gpui-kit 0.13.0（gpui-pre 0.3.16 と gpui-component 0.13.0 をまとめたもの）を使った。
+試作は `server/crates/spike-gpui`（自分だけの Workspace。サーバーの組み立てと `Cargo.lock` には混ざらない。段 8 の後に、計る CI の `spike-gpui.yml` といっしょに消した。git の履歴にある）。gpui-kit 0.13.0（gpui-pre 0.3.16 と gpui-component 0.13.0 をまとめたもの）を使った。
 入力欄 2 つ・字体の見本・1,000 行の一覧・表紙の格子を 1 つの窓に入れ、`--bench <json>` を付けると一覧と表紙を自動でスクロールして計る。
 手元の PC（20 コア、GPU あり）で 2026-12-13 に計った。表紙は作り物 500 枚（jpg 200・png 150・webp 150、560x420）。
 
