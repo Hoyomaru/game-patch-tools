@@ -1,0 +1,596 @@
+// 「重なった作品」の画面（web/pages/dedupe.js と同じ中身）：同じ作品のフォルダ・アーカイブが 2 つ以上あるものを片付ける（組の中で 1 つは必ず残す）。
+// web 版との違い：
+// - 確かめる欄（セーブをどうするか・ごみ箱が使えないものも消すか）は、画面の下（「消す」の帯の所）に出す
+// - 知らせ（web のトーストと帯）は、画面の上に出す
+
+use crate::api::{Api, encode};
+use crate::dedupe_model::{self as m, Data, Group};
+use crate::job::{self, Job, JobPage};
+use crate::library_model::size_text;
+use crate::ui;
+use chrono::Local;
+use gpui_kit::component::button::*;
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::{Disableable, Sizable};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+/// 一度に描く組の数（web の GROUP_LIMIT と同じ。残りは「残りも表示」で出す）
+const GROUP_LIMIT: usize = 100;
+
+/// 確かめる欄のボタンで決めること
+#[derive(Clone, Copy)]
+enum Answer {
+    /// セーブ：'copy'（退避して残すほうへ写す）か 'backup'（退避だけ）
+    Saves(&'static str),
+    /// ごみ箱が使えないものも消すか（セーブの決め方, 消すか）
+    Hard(&'static str, bool),
+    Cancel,
+}
+
+struct Asking {
+    title: String,
+    lines: Vec<String>,
+    /// （ボタンの文字, 決めること, 先に選ぶボタンか）
+    choices: Vec<(&'static str, Answer, bool)>,
+    /// 消すもの（id）
+    ids: Vec<String>,
+}
+
+/// 消したあとの知らせ
+struct Notice {
+    text: String,
+    warn: bool,
+    /// セーブの退避先（開くボタンを出す）
+    backup_dir: String,
+}
+
+pub struct DedupePage {
+    api: Api,
+    data: Option<Data>,
+    load_error: Option<String>,
+    /// この番号の組だけを出す（ライブラリ・更新の画面から来たとき）
+    code: String,
+    /// 消すほうにチェックしたもの（id）
+    marked: BTreeSet<String>,
+    limit: usize,
+    job: Option<Job>,
+    asking: Option<Asking>,
+    /// トーストに当たる知らせ（文, うまくいったか）
+    status: Option<(String, bool)>,
+    notice: Option<Notice>,
+}
+
+impl JobPage for DedupePage {
+    fn api(&self) -> &Api {
+        &self.api
+    }
+    fn job(&mut self) -> &mut Option<Job> {
+        &mut self.job
+    }
+}
+
+impl DedupePage {
+    pub fn new(api: Api, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut page = DedupePage {
+            api,
+            data: None,
+            load_error: None,
+            code: String::new(),
+            marked: BTreeSet::new(),
+            limit: GROUP_LIMIT,
+            job: None,
+            asking: None,
+            status: None,
+            notice: None,
+        };
+        page.load(window, cx);
+        page
+    }
+
+    /// 画面を開く（code が空でなければ、その番号の組だけを出す）
+    pub fn open(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
+        if code != self.code {
+            self.limit = GROUP_LIMIT;
+        }
+        self.code = code;
+        self.asking = None;
+        self.load(window, cx);
+    }
+
+    // ---------- 読む ----------
+
+    pub fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_error = None;
+        let api = self.api.clone();
+        let path = if self.code.is_empty() {
+            "/api/dedupe".to_string()
+        } else {
+            format!("/api/dedupe?code={}", encode(&self.code))
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let r = cx.background_executor().spawn(async move { api.get(&path) }).await;
+            let _ = this.update_in(cx, |this, _, cx| {
+                match r {
+                    Ok(v) => {
+                        let d = Data::from_value(&v);
+                        this.marked = d.initial_marked();
+                        this.data = Some(d);
+                    }
+                    Err(e) => this.load_error = Some(e),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn post(&mut self, path: &'static str, body: Value, window: &mut Window, cx: &mut Context<Self>) {
+        let api = self.api.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let r = cx
+                .background_executor()
+                .spawn(async move { api.call("POST", path, Some(&body)) })
+                .await;
+            if let Err(e) = r {
+                let _ = this.update(cx, |this, cx| {
+                    this.status = Some((e, false));
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    // ---------- 探す ----------
+
+    fn collect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.status = None;
+        self.asking = None;
+        job::start(
+            self,
+            "/api/dedupe/collect",
+            json!({}),
+            "重なった作品を探しています…",
+            window,
+            cx,
+            |this, r, window, cx| {
+                if let Err(e) = r {
+                    this.status = Some((e, false));
+                }
+                this.load(window, cx);
+            },
+        );
+    }
+
+    // ---------- 消す ----------
+
+    fn toggle(&mut self, g: usize, id: String, on: bool, cx: &mut Context<Self>) {
+        if on {
+            let ok = self
+                .data
+                .as_ref()
+                .and_then(|d| d.groups.get(g))
+                .is_some_and(|g| m::can_mark(g, &self.marked, &id));
+            if !ok {
+                self.status = Some((
+                    "組の中で 1 つは残します。ほかのものを残したいときは、先にそちらのチェックを外してください。".into(),
+                    false,
+                ));
+                cx.notify();
+                return;
+            }
+            self.marked.insert(id);
+        } else {
+            self.marked.remove(&id);
+        }
+        cx.notify();
+    }
+
+    fn confirm_delete(&mut self, cx: &mut Context<Self>) {
+        let Some(d) = self.data.as_ref() else { return };
+        let sel = d.selected(self.limit, &self.marked);
+        if sel.is_empty() {
+            return;
+        }
+        let (title, lines, saves) = m::delete_ask(&sel);
+        // セーブのないときは「消す / やめる」
+        let choices = if saves {
+            vec![
+                ("写してから消す", Answer::Saves("copy"), true),
+                ("退避だけして消す", Answer::Saves("backup"), false),
+                ("やめる", Answer::Cancel, false),
+            ]
+        } else {
+            vec![("消す", Answer::Saves("copy"), true), ("やめる", Answer::Cancel, false)]
+        };
+        let ids = sel.iter().map(|it| it.id.clone()).collect();
+        self.status = None;
+        self.asking = Some(Asking {
+            title,
+            lines,
+            choices,
+            ids,
+        });
+        cx.notify();
+    }
+
+    fn answer(&mut self, a: Answer, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(asking) = self.asking.take() else { return };
+        match a {
+            Answer::Cancel => {}
+            Answer::Saves(mode) => {
+                let hard: Vec<String> = {
+                    let Some(d) = self.data.as_ref() else { return };
+                    let sel = d.selected(self.limit, &self.marked);
+                    let sel: Vec<_> = sel.into_iter().filter(|it| asking.ids.contains(&it.id)).collect();
+                    m::hard_lines(&sel)
+                };
+                if hard.is_empty() {
+                    self.delete(asking.ids, mode, true, window, cx);
+                } else {
+                    let n = asking.ids.iter().filter(|id| self.item_hard(id)).count();
+                    self.asking = Some(Asking {
+                        title: format!("次の {n} 件はごみ箱が使えない場所にあるので、消すと元に戻せません"),
+                        lines: vec![hard.join("\n")],
+                        choices: vec![
+                            ("これらも消す", Answer::Hard(mode, true), false),
+                            ("これらは消さず、ほかだけ消す", Answer::Hard(mode, false), true),
+                            ("やめる", Answer::Cancel, false),
+                        ],
+                        ids: asking.ids,
+                    });
+                }
+            }
+            Answer::Hard(mode, hard) => self.delete(asking.ids, mode, hard, window, cx),
+        }
+        cx.notify();
+    }
+
+    fn item_hard(&self, id: &str) -> bool {
+        self.data
+            .as_ref()
+            .and_then(|d| d.groups.iter().flat_map(|g| g.items.iter()).find(|it| it.id == id))
+            .is_some_and(|it| !it.can_recycle)
+    }
+
+    fn delete(&mut self, ids: Vec<String>, mode: &'static str, hard: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let body = json!({
+            "deletes": ids,
+            "hard": if hard { "yes" } else { "no" },
+            "gen": self.data.as_ref().map(|d| d.generation.clone()).unwrap_or_default(),
+            "saves": mode,
+        });
+        job::start(
+            self,
+            "/api/dedupe/delete",
+            body,
+            "消しています…",
+            window,
+            cx,
+            |this, r, window, cx| {
+                match r {
+                    Ok(r) => {
+                        let (text, warn) = m::result_text(&r);
+                        this.notice = Some(Notice {
+                            text,
+                            warn,
+                            backup_dir: crate::library_model::text(&r["saveBackupDir"]),
+                        });
+                    }
+                    Err(e) => this.status = Some((e, false)),
+                }
+                this.load(window, cx);
+            },
+        );
+    }
+
+    // ---------- 描く ----------
+
+    fn collect_button(&self, id: &'static str, collected: bool, cx: &mut Context<Self>) -> Button {
+        Button::new(id)
+            .label(if collected { "探し直す" } else { "探す" })
+            .primary()
+            .disabled(self.job.is_some())
+            .on_click(cx.listener(|this, _, window, cx| this.collect(window, cx)))
+    }
+
+    fn head(&self, d: &Data, cx: &mut Context<Self>) -> Div {
+        let meta = if d.collected {
+            format!("{} 組", d.groups.len())
+        } else {
+            String::new()
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(ui::page_head("重なった作品", meta))
+            .child(div().flex_1())
+            .child(self.collect_button("collect", d.collected, cx))
+    }
+
+    fn intro(&self, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(ui::faint(
+                "同じ作品のフォルダ・アーカイブが 2 つ以上あるものです（番号が同じか、作品名が完全に同じもの。翻訳パッチなどは入れていません）。最初は、版が新しいもの（同じならフォルダ、更新日時が新しいもの）を 1 つ残すように選んであります。セーブのあるものは、消す前にセーブを退避し、残すほうにセーブがなければ写します。",
+            ))
+            .when(!self.code.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(ui::faint(format!("いまは {} の組だけを出しています。", self.code)))
+                        .child(
+                            Button::new("show-all")
+                                .label("全部を見る")
+                                .xsmall()
+                                .ghost()
+                                .on_click(cx.listener(|this, _, window, cx| this.open(String::new(), window, cx))),
+                        ),
+                )
+            })
+    }
+
+    fn notice_box(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let n = self.notice.as_ref()?;
+        let dir = n.backup_dir.clone();
+        let mut buttons = ui::buttons();
+        if !dir.is_empty() {
+            buttons = buttons.child(Button::new("open-backup").label("退避先を開く").xsmall().on_click(
+                cx.listener(move |this, _, window, cx| this.post("/api/save-backups/open-folder", json!({ "dir": dir }), window, cx)),
+            ));
+        }
+        buttons = buttons.child(
+            Button::new("notice-close")
+                .label("閉じる")
+                .xsmall()
+                .ghost()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.notice = None;
+                    cx.notify();
+                })),
+        );
+        Some(ui::notice(n.text.clone(), n.warn).child(div().mt_1().child(buttons)))
+    }
+
+    fn empty_box() -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_4()
+            .rounded_lg()
+            .border_1()
+            .border_color(ui::line())
+    }
+
+    fn table_head() -> Div {
+        div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .px_2()
+            .py_1()
+            .border_b_1()
+            .border_color(ui::line_strong())
+            .text_size(px(12.))
+            .text_color(ui::muted())
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(div().w(px(36.)).flex_none().child("消す"))
+            .child(div().flex_1().child("場所"))
+            .child(div().w(px(90.)).flex_none().child("版"))
+            .child(div().w(px(80.)).flex_none().child("大きさ"))
+            .child(div().w(px(150.)).flex_none().child("セーブ"))
+            .child(div().w(px(100.)).flex_none())
+    }
+
+    /// 組の 1 つ（ix0：画面の中で通しの番号の始まり。チェックの id に使う）
+    fn group_card(&self, gi: usize, g: &Group, ix0: usize, cx: &mut Context<Self>) -> Div {
+        let now = Local::now().naive_local();
+        let busy = self.job.is_some();
+        let how = g.items.first().map(|it| it.how.clone()).unwrap_or_default();
+        let mut card = div()
+            .flex()
+            .flex_col()
+            .p_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(ui::line())
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap_2()
+                    .mb_2()
+                    .child(div().font_weight(FontWeight::BOLD).child(g.title()))
+                    .child(div().text_size(px(13.)).text_color(ui::faint_color()).child(how)),
+            )
+            .child(Self::table_head());
+        for (k, it) in g.items.iter().enumerate() {
+            let marked = self.marked.contains(&it.id);
+            let id = it.id.clone();
+            let path = it.path.clone();
+            let too_big = it.saves.as_ref().is_some_and(|s| s.too_big);
+            card = card.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .px_2()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(ui::line())
+                    .when(marked, |d| d.bg(ui::warn_soft()))
+                    .child(
+                        div().w(px(36.)).flex_none().child(
+                            Checkbox::new(("chk", ix0 + k))
+                                .checked(marked)
+                                .disabled(busy)
+                                .on_click(cx.listener(move |this, on: &bool, _, cx| this.toggle(gi, id.clone(), *on, cx))),
+                        ),
+                    )
+                    // 長いパスは頭しか見えなくなるので、名前と、その上のフォルダを分けて出す
+                    .child({
+                        let (parent, leaf) = m::split_path(&it.path);
+                        div()
+                            .id(("path", ix0 + k))
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .cursor_pointer()
+                            .child(div().truncate().text_color(ui::accent_strong()).child(leaf))
+                            .child(div().truncate().text_size(px(12.)).text_color(ui::faint_color()).child(parent))
+                            .on_click(
+                                cx.listener(move |this, _, window, cx| this.post("/api/open-folder", json!({ "path": path }), window, cx)),
+                            )
+                    })
+                    .child(div().w(px(90.)).flex_none().truncate().child(it.version.clone()))
+                    .child(div().w(px(80.)).flex_none().child(size_text(it.size)))
+                    .child(
+                        div()
+                            .w(px(150.))
+                            .flex_none()
+                            .when(too_big, |d| d.text_color(ui::warn()))
+                            .child(m::save_cell(it.saves.as_ref(), now)),
+                    )
+                    .child(
+                        div()
+                            .w(px(100.))
+                            .flex_none()
+                            .text_size(px(12.))
+                            .text_color(ui::faint_color())
+                            .child(if it.can_recycle { "" } else { "（ごみ箱なし）" }),
+                    ),
+            );
+        }
+        card
+    }
+
+    fn list(&self, d: &Data, cx: &mut Context<Self>) -> Div {
+        let shown = d.groups.len().min(self.limit);
+        let rest = d.groups.len() - shown;
+        let mut list = div().flex().flex_col().gap_3();
+        let mut ix = 0;
+        for (gi, g) in d.groups.iter().take(shown).enumerate() {
+            list = list.child(self.group_card(gi, g, ix, cx));
+            ix += g.items.len();
+        }
+        list.when(rest > 0, |l| {
+            l.child(
+                div().child(
+                    Button::new("more")
+                        .label(format!("残り {rest} 件も表示"))
+                        .small()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.limit += GROUP_LIMIT;
+                            cx.notify();
+                        })),
+                ),
+            )
+        })
+    }
+
+    /// 画面の下：確かめる欄か、「消す」の帯
+    fn dock(&self, d: &Data, cx: &mut Context<Self>) -> Option<Div> {
+        if let Some(a) = &self.asking {
+            let mut b = ui::buttons();
+            for (i, &(label, ans, primary)) in a.choices.iter().enumerate() {
+                b = b.child(
+                    Button::new(("ask", i))
+                        .label(label)
+                        .small()
+                        .when(primary, |b| b.primary())
+                        .disabled(self.job.is_some() && !matches!(ans, Answer::Cancel))
+                        .on_click(cx.listener(move |this, _, window, cx| this.answer(ans, window, cx))),
+                );
+            }
+            return Some(ui::confirm_box(a.title.clone(), &a.lines).child(b));
+        }
+        if !d.collected || d.groups.is_empty() {
+            return None;
+        }
+        let sel = d.selected(self.limit, &self.marked);
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .px_3()
+                .py_2()
+                .rounded_md()
+                .border_1()
+                .border_color(ui::line_strong())
+                .bg(ui::surface2())
+                .child(format!("消す {} 件　・　空く容量 {}", sel.len(), size_text(m::freed(&sel))))
+                .child(div().flex_1())
+                .child(
+                    Button::new("delete")
+                        .label("消す…")
+                        .primary()
+                        .disabled(sel.is_empty() || self.job.is_some())
+                        .on_click(cx.listener(|this, _, _, cx| this.confirm_delete(cx))),
+                ),
+        )
+    }
+}
+
+impl Render for DedupePage {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let root = div().size_full().flex().flex_col().gap_3();
+        let Some(d) = self.data.as_ref() else {
+            return root
+                .child(ui::page_head("重なった作品", ""))
+                .map(|r| match &self.load_error {
+                    Some(e) => r.child(ui::error_text(e.clone())).child(
+                        div().child(
+                            Button::new("reload")
+                                .label("読み直す")
+                                .on_click(cx.listener(|this, _, window, cx| this.load(window, cx))),
+                        ),
+                    ),
+                    None => r.child(ui::faint("読み込んでいます…")),
+                })
+                .into_any_element();
+        };
+        let body = div()
+            .id("dedupe-body")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(self.head(d, cx))
+            .child(self.intro(cx))
+            .children(self.job.as_ref().map(|j| job::bar(j, cx)))
+            .when_some(self.status.clone(), |r, (t, ok)| r.child(ui::status_line(t, ok)))
+            .children(self.notice_box(cx))
+            .map(|r| {
+                if !d.collected {
+                    r.child(
+                        Self::empty_box()
+                            .child(ui::help("「探す」を押すと、ゲームフォルダの中で重なっている作品を探します。"))
+                            .child(div().child(self.collect_button("collect-empty", false, cx))),
+                    )
+                } else if d.groups.is_empty() {
+                    let msg = if self.code.is_empty() {
+                        "重なっている作品はありません。".to_string()
+                    } else {
+                        format!("{} の重なりはありません（「探し直す」で新しく探せます）。", self.code)
+                    };
+                    r.child(Self::empty_box().child(ui::help(msg)))
+                } else {
+                    r.child(self.list(d, cx))
+                }
+            });
+        root.child(body).children(self.dock(d, cx)).into_any_element()
+    }
+}

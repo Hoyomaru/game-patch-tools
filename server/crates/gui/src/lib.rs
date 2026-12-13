@@ -9,6 +9,8 @@ mod api;
 mod bookmark_ops;
 mod check;
 mod check_model;
+mod dedupe;
+mod dedupe_model;
 mod job;
 mod library;
 mod library_model;
@@ -21,6 +23,7 @@ mod updates_model;
 
 pub use api::Api;
 use check::CheckPage;
+use dedupe::DedupePage;
 use gpui_kit::component::button::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -38,7 +41,7 @@ const PAGES: &[(&str, &str, bool)] = &[
     ("更新", "updates", true),
     ("照らし合わせ", "check", true),
     ("フォルダ名", "rename", true),
-    ("重なった作品", "dedupe", false),
+    ("重なった作品", "dedupe", true),
     ("ブックマーク", "bookmarks", false),
     ("設定", "settings", true),
 ];
@@ -72,6 +75,7 @@ struct Shell {
     updates: Entity<UpdatesPage>,
     check: Entity<CheckPage>,
     rename: Entity<RenamePage>,
+    dedupe: Entity<DedupePage>,
     settings: Entity<SettingsPage>,
     _subs: Vec<Subscription>,
 }
@@ -82,6 +86,7 @@ impl Shell {
         let updates = cx.new(|cx| UpdatesPage::new(api.clone(), window, cx));
         let check = cx.new(|cx| CheckPage::new(api.clone(), window, cx));
         let rename = cx.new(|cx| RenamePage::new(api.clone(), window, cx));
+        let dedupe = cx.new(|cx| DedupePage::new(api.clone(), window, cx));
         let settings = cx.new(|cx| SettingsPage::new(api.clone(), window, cx));
         let subs = vec![
             cx.subscribe_in(&library, window, |this, _, ev: &Navigate, window, cx| this.go(&ev.0, window, cx)),
@@ -117,6 +122,7 @@ impl Shell {
             updates,
             check,
             rename,
+            dedupe,
             settings,
             _subs: subs,
         }
@@ -126,18 +132,27 @@ impl Shell {
     fn go(&mut self, route: &str, window: &mut Window, cx: &mut Context<Self>) {
         let name = route.split('?').next().unwrap_or(route);
         match PAGES.iter().find(|p| p.1 == name) {
+            // 重なった作品は ?code=… の番号の組だけを出す
+            Some(&(_, "dedupe", true)) => {
+                let code = dedupe_model::route_code(route);
+                self.dedupe.update(cx, |p, cx| p.open(code, window, cx));
+                self.page = "dedupe";
+                cx.notify();
+            }
             Some(&(_, r, true)) => self.show(r, window, cx),
             _ => self.open_web(Some(route)),
         }
     }
 
-    /// GPUI の画面を出す。更新・照らし合わせ・フォルダ名は開くたびに読み直す（Web 版で画面を開いたときと同じ。ライブラリで集め直したあとなど）
+    /// GPUI の画面を出す。更新・照らし合わせ・フォルダ名・重なった作品は開くたびに読み直す（Web 版で画面を開いたときと同じ。ライブラリで集め直したあとなど）。
+    /// 重なった作品はメニューから開くと全部の組を出す（いま開いていても）
     fn show(&mut self, route: &'static str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.page != route {
+        if self.page != route || route == "dedupe" {
             match route {
                 "updates" => self.updates.update(cx, |p, cx| p.load(window, cx)),
                 "check" => self.check.update(cx, |p, cx| p.load(true, window, cx)),
                 "rename" => self.rename.update(cx, |p, cx| p.load(true, window, cx)),
+                "dedupe" => self.dedupe.update(cx, |p, cx| p.open(String::new(), window, cx)),
                 _ => {}
             }
         }
@@ -219,6 +234,7 @@ impl Render for Shell {
                 // 照らし合わせは「消す」の帯を下に置いたまま、一覧だけがスクロールする
                 ("check", true) => d.child(content.flex().flex_col().child(self.check.clone())),
                 ("rename", true) => d.child(content.flex().flex_col().child(self.rename.clone())),
+                ("dedupe", true) => d.child(content.flex().flex_col().child(self.dedupe.clone())),
                 ("updates", true) => d.child(content.id("content").overflow_y_scroll().child(self.updates.clone())),
                 (_, true) => d.child(content.id("content").overflow_y_scroll().child(self.settings.clone())),
                 _ => d.child(content.child(self.not_yet(label, route, cx))),
