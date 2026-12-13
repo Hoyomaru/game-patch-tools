@@ -1,12 +1,18 @@
-[package]
-name = "owned-web"
+# 所持チェックのサーバー（Rust）の Workspace。分け方と順番は docs/gpui-migration-design.md
+# - crates/bin：今のサーバー（exe の owned-web）。これから core・platform・net などに分けていく
+# 組み立てた物の置き場は今までどおり server\target（server\target\release\owned-web.exe など）
+[workspace]
+members = ["crates/bin"]
+resolver = "3"
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
-description = "所持チェックのサーバー（前の PowerShell 版 owned-web.ps1 を書き直した Rust 版）"
 publish = false
 
-[dependencies]
+# 依存のクレートの版と機能は、ここにまとめて書く（各クレートは `名前.workspace = true` で使う）
+[workspace.dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 fancy-regex = "0.21.0"
@@ -25,6 +31,7 @@ windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Storage_
 windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Security"] }
 zip = { version = "9.7.3", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
+# 組み立ての設定は Workspace の根にだけ書ける（各クレートの Cargo.toml に書いても効かない）
 [profile.release]
 # ふだんの組み立て（test.ps1・owned-start.ps1・CI の Pester で使う exe）。LTO はかけず、組み立てを速くする
 # （ソースを 1 つ変えたあとの組み立てが、LTO ありの約 65 秒から約 10 秒になる）

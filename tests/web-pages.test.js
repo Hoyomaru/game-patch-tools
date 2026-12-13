@@ -49,13 +49,13 @@ test('更新の画面：版を書き換えるのは、下見して確かめた�
   assert.ok(/addEventListener\('input',\s*\(\)\s*=>\s*\{\s*invalidate\(\)/.test(src), 'updates.js: 打ち込んだらすぐ「名前を変える」を押せなくする');
 });
 
-test('403 の合言葉の理由は、サーバー（server/src/web.rs）と画面（app.js）で同じ文', () => {
+test('403 の合言葉の理由は、サーバー（server/crates/bin/src/web.rs）と画面（app.js）で同じ文', () => {
   // 画面は理由の文で「起動し直して」を出すかを決める。片方だけ変えると、合言葉が古いときに案内が出なくなる
   const root = path.join(__dirname, '..');
-  const server = fs.readFileSync(path.join(root, 'server', 'src', 'web.rs'), 'utf8');
+  const server = fs.readFileSync(path.join(root, 'server', 'crates', 'bin', 'src', 'web.rs'), 'utf8');
   const app = fs.readFileSync(path.join(root, 'web', 'app.js'), 'utf8');
   const m = server.match(/status: 403,\s*reason: "([^"]*合言葉[^"]*)"/);
-  assert.ok(m, 'server/src/web.rs に合言葉の 403 の理由がありません');
+  assert.ok(m, 'server/crates/bin/src/web.rs に合言葉の 403 の理由がありません');
   assert.ok(app.includes(`data?.error === '${m[1]}'`), `app.js が「${m[1]}」で見分けていません`);
 });
 

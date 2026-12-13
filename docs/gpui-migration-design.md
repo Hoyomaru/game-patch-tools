@@ -12,7 +12,7 @@
 
 ## 今の形（2026-12-13 に調べたこと）
 
-- サーバー（`server/src/`、32 モジュール、Rust のテスト 108 件）。HTTP の道順は 56 本、裏の処理の後始末は 11 種類
+- サーバー（`server/src/`。段 1 で `server/crates/bin/src/` に移した。32 モジュール、Rust のテスト 108 件）。HTTP の道順は 56 本、裏の処理の後始末は 11 種類
 - `windows`・`windows-sys` を直接使い、`cfg(windows)` での分けは 0。Windows に頼る所：
   - `winsys.rs`：Mutex、プロセス（Toolhelp・作られた時刻・セッション・窓のあるプロセス・止める）、8.3 の短い名前を長くする、`MoveFileExW`（置き換えない名前の変更）、`MultiByteToWideChar`（CP932・OEM）、`CompareStringEx`（国の設定の並び）、`FindFirstFileExW`（短い名前にも当たる）、ごみ箱、ドライブの種類、ファイルの実体の印、ShellExecute(Ex)、MessageBox
   - `shell.rs`（COM）：選ぶ窓（IFileOpenDialog）、ショートカット（IShellLinkW）、デスクトップの場所、知らせの窓
@@ -75,8 +75,8 @@ server/crates/
 
 | 段 | すること | 終わったとき |
 |---|---|---|
-| 0 | この設計書を置く | — |
-| 1 | Workspace の形にする（今のクレートを `crates/bin` へ。動きは変えない） | 今の CI がそのまま通る |
+| 0 | この設計書を置く（済み・#52） | — |
+| 1 | Workspace の形にする（今のクレートを `crates/bin` へ。動きは変えない）（済み。依存の版は根の `[workspace.dependencies]` にまとめた） | 今の CI がそのまま通る |
 | 2 | 試作（`crates/spike-gpui`。ふだんの members に入れない）。下の合格ラインを確かめ、結果をこの設計書に書く | GPUI に進むか B 案かが決まる |
 | 3 | `platform` を切り出す（cfg と trait、target ごとの依存、ureq の TLS を分ける） | Windows の動きは同じ |
 | 4 | `core`・`net` を切り出し、Ubuntu のジョブ `core` を足す（最初は必須にしない） | Linux で中身のテストが通る |
