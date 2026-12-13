@@ -317,8 +317,6 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `server/crates/net/` | ネットから取る部品（表紙・作品名。ureq）。Windows は TLS も証明書もプロキシも Windows のもの、ほかの OS は rustls |
 | `server/crates/platform/` | サーバーの OS の部品。`sys`（名前付き Mutex・プロセス・短い名前・文字コード・国の設定の並び・ごみ箱・ファイルを開く）と `ui`（選ぶ窓・ショートカット・知らせの窓）。Windows では Windows の API（`src/windows/`）、ほかの OS ではテストのための代わり（`src/portable/`）を使い、関数の名前と形は同じ。サーバーの `winsys.rs` は、ここを今までの名前で呼ぶためのもの |
 | `server/crates/gui/` | GPUI の画面（「ライブラリ」（`library.rs`。絞り込み・並べ替えは `library_model.rs`）・「更新」（`updates.rs`。描かない計算は `updates_model.rs`）・「照らし合わせ」（`check.rs`。描かない計算は `check_model.rs`）・「フォルダ名」（`rename.rs`。描かない計算は `rename_model.rs`）・「重なった作品」（`dedupe.rs`。描かない計算は `dedupe_model.rs`）・「ブックマーク」（`bookmark_page.rs`。描かない計算は `bookmark_page_model.rs`。名前を bookmarks にすると .gitignore の `Bookmarks*` に当たる）・「設定」（`settings.rs`）で、前の Web 版（ブラウザの画面。段 8 で消した）の画面を全部移した。表紙は目録の欄から `owned_app::web::resolve_cover_file` で置き場のファイルにたどって描く。裏の処理の進み具合と「やめる」は `job.rs`、ブックマークを書き換える流れ（拡張機能の入れ方・Edge の手順）は `bookmark_ops.rs`）。exe を起動するとこの窓が開き（`-NoBrowser` のときは開かない）、閉じると exe も終わる。2 つ目の起動は `POST /api/show` で、開いている窓を前に出す。Windows だけで組み立てる（Linux では `--exclude owned-gui`）。画面からの操作は道順（`/api/…`）を、HTTP を通さずに同じプロセスの中で呼ぶ（`api.rs`）。拡張機能のための待ち受けはそのまま動く |
-| `server/crates/spike-gpui/` | 画面を GPUI にするかを決めるための試作（入力欄・字体の見本・1,000 行の一覧・表紙の格子）。サーバーの Workspace には入れず、`所持チェック.exe` とは関係しない |
-| `.github/workflows/spike-gpui.yml` | 試作をまっさらから組み立てる時間と exe の大きさを、Windows の CI で計る（試作が変わったときと手で動かしたときだけ） |
 
 ### 文字コード
 
