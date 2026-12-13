@@ -6,7 +6,8 @@
 // 画面は Edge のアプリ窓で開く。画面からの合図が途絶えたら自分で終わる。
 // 起動の引数は owned-web.ps1 と同じ（args.rs）。
 // 窓を持たない exe（ターミナルの窓を出さない）。この exe を「所持チェック.exe」の名前で置いて使う。
-// 初めてのときは、デスクトップに「所持チェック」のショートカットを置いて知らせる（shell::first_run_notice）
+// 初めてのときは、デスクトップに「所持チェック」のショートカットを置いて知らせる（shell::first_run_notice）。
+// 引数が「-Restore」で始まるときは、Edge のブックマークを戻す別プロセスとして動く（restore.rs）
 
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
@@ -28,6 +29,7 @@ mod owned;
 mod patterns;
 mod playtime;
 mod rename;
+mod restore;
 mod server;
 mod settings;
 mod shell;
@@ -67,6 +69,10 @@ fn main() {
     let started_at = Local::now().naive_local();
     let app_root = find_app_root();
     let raw: Vec<String> = std::env::args().skip(1).collect();
+    // 「-Restore」で始まれば、Edge のブックマークを戻す別プロセスとして動く（サーバーが自分の exe を起動する）
+    if restore::is_restore(&raw) {
+        std::process::exit(restore::main(&raw));
+    }
     let parsed = args::parse(raw);
     // 引数を読めないときも、記録はいつもの置き場に書く
     let (data_dir, no_browser) = match &parsed {

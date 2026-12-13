@@ -27,8 +27,6 @@ pub struct Paths {
     pub backups: PathBuf,
     /// Edge の拡張機能「所持チェック ブックマーク係」
     pub extension: PathBuf,
-    /// Edge のブックマークを、Edge が終わるのを待って戻す別プロセス（PowerShell）
-    pub restore_script: PathBuf,
     /// 更新の状態（AS の結果・持っている作品・版を直した記録）
     pub state: PathBuf,
     /// フォルダ名を変えた記録（戻すのに使う）
@@ -46,7 +44,6 @@ impl Paths {
         Paths {
             web_root: app_root.join("web"),
             extension: app_root.join("edge-extension"),
-            restore_script: app_root.join("owned-restore.ps1"),
             lock: data_dir.join("owned-web.lock"),
             covers: data_dir.join("covers"),
             settings: data_dir.join("owned-gui-settings.json"),

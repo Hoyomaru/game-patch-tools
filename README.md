@@ -295,7 +295,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `owned-web-library.ps1` | 画面の操作（ライブラリ：集め直す・一覧・印とメモ・起動と遊んだ時間・表紙） |
 | `owned-web-core.ps1` | 画面のための判定（要求の確かめ・画面のファイルの場所・状態ファイル） |
 | `owned-jobs.ps1` | 画面の裏の処理（進み具合・やめる） |
-| `owned-restore.ps1` | Edge が終わるのを待って、Edge のブックマークをバックアップで戻す別プロセス |
+| `owned-restore.ps1` | Edge が終わるのを待って、Edge のブックマークをバックアップで戻す別プロセス（PowerShell 版のサーバーが使う。Rust 版は `所持チェック.exe -Restore …` で同じことをする。PowerShell 版と一緒に段 8 後半で消す） |
 | `web/` | 画面の HTML・CSS・JavaScript（ビルドなし） |
 | `web/app.js` | 画面の骨組み：API・知らせ・裏の処理の進み具合・ページの寿命（`mount(root, ctx)`。閉じると通信・待ち・帯・確認の欄が止まる）・メニュー |
 | `web/ui/common.js`・`web/ui/bookmark-ops.js` | ページで共通の部品（フォルダを開く・リンク・長い一覧・フォーカスを保つ描き直し）と、確認の欄・ブックマークを書き換える流れ |
@@ -310,7 +310,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `owned-library.ps1` | ライブラリの処理（目録・印とメモ・起動する exe の見つけ方・遊んだ時間の数え方・表紙の取得・名前を変えた・消したあとの目録と記録の直し方） |
 | `check-owned.ps1` | 所持チェックのコマンド版 |
 | `test.ps1` | テストをまとめて回す（node のテストと、Pester をファイルごとに同時に） |
-| `server/` | 画面のサーバー（Rust。`owned-web.ps1` から入れ替えた。組み立てた物を `所持チェック.exe` の名前で置く）。土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んだ時間）・フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す（Edge のときは `owned-restore.ps1` を別プロセスで起動する）・フォルダやファイルを選ぶ窓（エクスプローラーと同じ形）・初めてのときにデスクトップへ置くショートカット（置き場の `owned-first-run.done` で 1 回だけにする） |
+| `server/` | 画面のサーバー（Rust。`owned-web.ps1` から入れ替えた。組み立てた物を `所持チェック.exe` の名前で置く）。土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んだ時間）・フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す（Edge のときは、自分の exe を `-Restore` 付きの別プロセスで起動し、Edge が終わるのを待って戻す。`server/src/restore.rs`）・フォルダやファイルを選ぶ窓（エクスプローラーと同じ形）・初めてのときにデスクトップへ置くショートカット（置き場の `owned-first-run.done` で 1 回だけにする） |
 | `edge-extension/` | 同期がオンの Edge のブックマークを書き換える拡張機能（所持チェック ブックマーク係） |
 | `as-patch-finder.user.js` | AS Patch Finder |
 
@@ -346,7 +346,7 @@ JavaScript は Biome の lint でも確かめます（設定は `biome.json`。�
 npx --yes @biomejs/biome@2.6.10 lint
 ```
 
-Rust 版のサーバー（`server/`）は、PowerShell 版と同じ引数で起動し、同じ HTTP のテストで確かめます。`tests/owned-web-server*.Tests.ps1` は、環境変数 `OWNED_WEB_EXE` に exe のパスがあればそれを、なければ `owned-web.ps1` を起動します。サーバーのテストの `Describe` には、どれも `-Tag 'rust'` を付けます（Rust 版で回すもの。新しく足すときも付けます）。Rust は https://rustup.rs から入れます。
+Rust 版のサーバー（`server/`）は、PowerShell 版と同じ引数で起動し、同じ HTTP のテストで確かめます。`tests/owned-web-server*.Tests.ps1` は、環境変数 `OWNED_WEB_EXE` に exe のパスがあればそれを、なければ `owned-web.ps1` を起動します。Edge のブックマークを戻す別プロセスのテスト（`tests/owned-restore.Tests.ps1`）も同じく、`OWNED_WEB_EXE` があれば `exe -Restore …` を動かします。サーバーのテストの `Describe` には、どれも `-Tag 'rust'` を付けます（Rust 版で回すもの。新しく足すときも付けます）。Rust は https://rustup.rs から入れます。
 
 作品名の整え・RJ 番号の式・似かたの計算は、`cargo test` が `powershell.exe` で `owned-core.ps1` を読み込み、同じ作品名（`tests/fixtures/normalize-titles.txt` と、部品を組み合わせて作った約 2,000 件）を両方に通して、答えが同じかを比べます。PowerShell 版の正規表現は `server/src/patterns.rs` に写してあり、`owned-core.ps1` の式を変えるとテストが落ちます。.NET Framework と Rust で文字の扱いがちがう所（小文字にする表・NFKC・正規表現の文字の組）は、PowerShell 5.1 で全部の文字を試して作った表（`server/src/dotnet_tables.rs`）で合わせています。
 照らし合わせも同じように比べます。テストの中で作り物の気になるリスト（テキスト・HTML・CSV・Session Buddy のような JSON・Bookmarks・UTF-16）とゲームフォルダ（開けないフォルダも含む）を作り、`Read-Wishlist`・`Get-GameCandidates`（深さ 1〜3）・`Compare-Owned`（確かめた対応のあり・なし）の答えを比べます。作品名の `&amp;` などを戻す表（`server/src/html_entities.rs`）は、.NET Framework の表から写したものです。
@@ -367,7 +367,7 @@ cargo test --release
 cargo build --release
 cd ..
 $env:OWNED_WEB_EXE = (Resolve-Path server\target\release\owned-web.exe).Path
-powershell.exe -NoProfile -Command "Invoke-Pester -Script (Get-ChildItem tests -Filter 'owned-web-server*.Tests.ps1').FullName -Tag rust -EnableExit"
+powershell.exe -NoProfile -Command "Invoke-Pester -Script ((Get-ChildItem tests -Filter 'owned-web-server*.Tests.ps1').FullName + 'tests\owned-restore.Tests.ps1') -Tag rust -EnableExit"
 ```
 
 GitHub に push すると、CI（`.github/workflows/ci.yml`）で上の 3 つと、`*.ps1` の構文・文字コード（UTF-8 BOM 付きか）のチェックが走ります。Rust 版のサーバーは別のジョブ `rust` で、上の Rust のコマンドと `-Tag 'rust'` のテストを回し、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめます。

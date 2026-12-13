@@ -24,9 +24,9 @@ use windows::Win32::UI::Shell::{
     SIGDN_FILESYSPATH, ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetSystemMetrics, LWA_ALPHA, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW,
-    SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, SetForegroundWindow, SetLayeredWindowAttributes, ShowWindow, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DestroyWindow, GetSystemMetrics, IDYES, LWA_ALPHA, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING,
+    MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, MessageBoxW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW,
+    SetForegroundWindow, SetLayeredWindowAttributes, ShowWindow, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{HRESULT, HSTRING, Interface, PCWSTR, PWSTR};
 
@@ -359,11 +359,39 @@ pub fn first_run_notice(exe: &Path, data_dir: &Path, desktop: Option<&Path>, log
     notice
 }
 
-/// 知らせの窓（いちばん前に出す。ほかの窓の後ろに隠れると気づかれない）
-pub fn notice_box(text: &str) {
+/// 知らせの窓の印
+#[derive(Debug, Clone, Copy)]
+pub enum BoxIcon {
+    Information,
+    Warning,
+    Error,
+}
+
+/// 窓を出して、押されたボタンを返す（いちばん前に出す。ほかの窓の後ろに隠れると気づかれない）
+fn message_box(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     let (t, c) = (HSTRING::from(text), HSTRING::from(LAUNCHER_NAME));
     // SAFETY: 文字は呼び出しの間ずっと生きている
-    unsafe { MessageBoxW(None, &t, &c, MB_OK | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND) };
+    unsafe { MessageBoxW(None, &t, &c, style | MB_TOPMOST | MB_SETFOREGROUND) }
+}
+
+/// 知らせの窓（OK だけ）
+pub fn note_box(text: &str, icon: BoxIcon) {
+    let icon = match icon {
+        BoxIcon::Information => MB_ICONINFORMATION,
+        BoxIcon::Warning => MB_ICONWARNING,
+        BoxIcon::Error => MB_ICONERROR,
+    };
+    message_box(text, MB_OK | icon);
+}
+
+/// 知らせの窓（情報の印）
+pub fn notice_box(text: &str) {
+    note_box(text, BoxIcon::Information);
+}
+
+/// 「はい」「いいえ」で聞く窓。「はい」なら真
+pub fn ask_box(text: &str) -> bool {
+    message_box(text, MB_YESNO | MB_ICONQUESTION) == IDYES
 }
 
 #[cfg(test)]

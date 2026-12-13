@@ -202,10 +202,19 @@ Describe 'バックアップから戻す：Edge（別プロセスで待って戻
     }
     return (Invoke-Api $srv 'GET' '/api/backups').restore
   }
-  # 本物の別プロセスを、Edge の代わり（$fake）が終わるまで待つ形で起動する（サーバーの代わりに）
+  # 別プロセスのプロセス名（Rust 版はサーバーと同じ exe を -Restore 付きで、PowerShell 版は owned-restore.ps1 を powershell で動かす）
+  if ($script:ServerExe) { $helperName = [IO.Path]::GetFileName($script:ServerExe) } else { $helperName = 'powershell.exe' }
+  # 本物の別プロセスを起動する（サーバーの代わりに）。$RestoreArgs は owned-restore.ps1 の引数
+  function Start-HelperProcess([string[]]$RestoreArgs) {
+    if ($script:ServerExe) { Start-Process $script:ServerExe -PassThru -WindowStyle Hidden -ArgumentList (@('-Restore') + $RestoreArgs) }
+    else {
+      Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList (@(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $root 'owned-restore.ps1')`"") + $RestoreArgs)
+    }
+  }
+  # 本物の別プロセスを、Edge の代わり（$fake）が終わるまで待つ形で起動する
   function Start-WaitingHelper {
-    $p = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList @(
-      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $root 'owned-restore.ps1')`"",
+    $p = Start-HelperProcess @(
       '-Source', "`"$(Join-Path $bkDir $name)`"", '-Target', "`"$edge`"", '-BackupDir', "`"$bkDir`"",
       '-StatusPath', "`"$status`"", '-WaitProcess', $fake.Name, '-TimeoutSeconds', '60', '-NoUI')
     [void](Wait-RestoreState 'waiting')
@@ -222,7 +231,7 @@ Describe 'バックアップから戻す：Edge（別プロセスで待って戻
     # テスト（-NoBrowser）では知らせの窓を出さないので、別プロセスはすぐ終わる
     $until = (Get-Date).AddSeconds(8); $left = 1
     while ((Get-Date) -lt $until -and $left) {
-      $left = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($status) }).Count
+      $left = @(Get-CimInstance Win32_Process -Filter "Name='$helperName'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($status) }).Count
       if ($left) { Start-Sleep -Milliseconds 300 }
     }
     $left | Should Be 0
@@ -244,8 +253,19 @@ Describe 'バックアップから戻す：Edge（別プロセスで待って戻
     (Invoke-Api $srv 'GET' '/api/backups').restore.state | Should Be 'cancelled'
     [IO.File]::ReadAllText($edge) | Should Match 'RJ01999999'
   }
-  It '状態の pid が後から起動した別の PowerShell なら（使い回し）、待っているとみなさず、やめても止めない' {
-    $other = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60'
+  It '状態の pid が後から起動した同じ名前のプロセスなら（使い回し）、待っているとみなさず、やめても止めない' {
+    # 別プロセスと同じ名前のプロセスを、状態の時刻より後に起動しておく（Rust 版は別の状態ファイルで待つ別プロセス）
+    $ping2 = $null
+    if ($script:ServerExe) {
+      $ping2 = Start-FakeWait $fake 60
+      $d2 = Join-Path $TestDrive 'reuse'
+      New-Item -ItemType Directory -Force $d2 | Out-Null
+      $other = Start-HelperProcess @(
+        '-Source', "`"$(Join-Path $bkDir $name)`"", '-Target', "`"$(Join-Path $d2 'Bookmarks')`"", '-BackupDir', "`"$d2`"",
+        '-StatusPath', "`"$(Join-Path $d2 'status.json')`"", '-WaitProcess', $fake.Name, '-TimeoutSeconds', '60', '-NoUI')
+    } else {
+      $other = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60'
+    }
     try {
       $at = (Get-Date).AddHours(-1).ToString('s')
       [IO.File]::WriteAllText($status, "{`"state`":`"waiting`",`"pid`":$($other.Id),`"source`":`"x`",`"target`":`"x`",`"before`":`"`",`"at`":`"$at`",`"message`":`"`"}", (New-Object Text.UTF8Encoding $false))
@@ -253,7 +273,7 @@ Describe 'バックアップから戻す：Edge（別プロセスで待って戻
       [void](Invoke-Api $srv 'POST' '/api/backups/restore-cancel')
       Start-Sleep -Milliseconds 500
       $other.HasExited | Should Be $false
-    } finally { Stop-Process -Id $other.Id -ErrorAction SilentlyContinue }
+    } finally { Stop-Process -Id $other.Id -ErrorAction SilentlyContinue; if ($ping2) { Stop-Process -Id $ping2.Id -ErrorAction SilentlyContinue } }
   }
   It '起動した直後（starting）に「やめる」を押しても、やめたことになる' {
     [IO.File]::WriteAllText($status, "{`"state`":`"starting`",`"pid`":0,`"source`":`"x`",`"target`":`"x`",`"before`":`"`",`"at`":`"$((Get-Date).ToString('s'))`",`"message`":`"`"}", (New-Object Text.UTF8Encoding $false))
