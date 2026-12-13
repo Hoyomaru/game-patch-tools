@@ -11,11 +11,12 @@ const store = {
 };
 let token = '';
 {
-  const m = location.hash.match(/^#token=([0-9a-f]+)/);
+  // &go=/画面 があれば、その画面を開く（GPUI の画面から、まだ移していない画面を開くとき）
+  const m = location.hash.match(/^#token=([0-9a-f]+)(?:&go=(\/[\w?=&%.-]*)$)?/);
   if (m) {
     token = m[1];
     store.set(TOKEN_KEY, token);
-    history.replaceState(null, '', location.pathname + '#/library');
+    history.replaceState(null, '', location.pathname + '#' + (m[2] || '/library'));
   } else {
     token = store.get(TOKEN_KEY) || '';
   }
