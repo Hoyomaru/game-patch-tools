@@ -400,11 +400,9 @@ mod tests {
     use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, IDCANCEL, IDOK, PostMessageW, WM_COMMAND};
 
+    /// 一時フォルダ（長い名前。CI の一時フォルダは RUNNER~1 のような短い名前で、ショートカットの行き先は長い名前で読めるので、そろえる）
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("owned-web-shell-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+        crate::testutil::long_temp_dir(&format!("shell-{name}"))
     }
 
     #[test]
