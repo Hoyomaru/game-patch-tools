@@ -373,3 +373,15 @@ fn busy_port_writes_log_and_exits_1() {
     let log = std::fs::read_to_string(data.join("owned-web-error.log")).unwrap();
     assert!(log.contains("port"), "{log}");
 }
+
+#[test]
+fn gui_needs_gui_feature() {
+    // GPUI の画面なしで組み立てた exe（cargo test の exe）に -Gui を付けると、理由をログに書いて 1 で終わる（待ち受けない）
+    let data = temp_dir("guifeature");
+    let mut p = spawn(&args(&["-DataDir", &s(&data), "-Gui", "-NoBrowser"]));
+    assert!(wait_exit(&mut p, 30));
+    assert_eq!(p.wait().unwrap().code(), Some(1));
+    let log = std::fs::read_to_string(data.join("owned-web-error.log")).unwrap();
+    assert!(log.contains("--features gui"), "{log}");
+    assert!(!data.join("owned-web.lock").exists());
+}

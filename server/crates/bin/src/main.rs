@@ -127,6 +127,11 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
         return Ok(0);
     }
 
+    // -Gui は --features gui で組み立てたときだけ使える（段 7 の途中）
+    if a.gui && !cfg!(feature = "gui") {
+        return Err("この exe は GPUI の画面なしで組み立てています（-Gui を使うには --features gui で組み立てる）".into());
+    }
+
     // ---------- 待ち受け ----------
     let candidates: Vec<u16> = if a.port != 0 { vec![a.port] } else { (8731..=8740).collect() };
     let (listener, port) = candidates
@@ -144,7 +149,8 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
     let lock_text = json!({ "port": port, "token": token, "pid": std::process::id() }).to_string();
     fsx::write_text_safely(&paths.lock, &lock_text).map_err(|e| format!("owned-web.lock を書けません: {e}"))?;
 
-    let no_browser = a.no_browser;
+    let gui = a.gui;
+    let no_browser = a.no_browser || gui;
     // 初めてのときだけ、デスクトップにショートカットを置いて知らせる（閉じるのを待たずに画面を開く）
     if !no_browser && let Ok(exe) = std::env::current_exe() {
         let log_dir = paths.data_dir.clone();
@@ -156,6 +162,15 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
     let lock_path = paths.lock.clone();
     let app = Arc::new(App::new(a, paths, port, token, started_at));
     let url = format!("http://127.0.0.1:{}/#token={}", app.port, app.token);
+    #[cfg(feature = "gui")]
+    if gui {
+        let result = serve_with_gui(app, listener);
+        mutex.release();
+        if read_lock_pid(&lock_path) == Some(std::process::id()) {
+            let _ = std::fs::remove_file(&lock_path);
+        }
+        return result.map(|_| 0);
+    }
     // 待ち受けを始めたら画面を開く。終わる合図に気づいたら Mutex を手放す（2 つ目の起動が待ち受けられるように）
     let result = owned_http::run(
         app,
@@ -173,6 +188,17 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
         let _ = std::fs::remove_file(&lock_path);
     }
     result.map(|_| 0)
+}
+
+/// GPUI の画面（段 7 の途中）。待ち受けは別のスレッドで動かし、このスレッドで窓を動かす（GPUI は最初のスレッドで動かす）。
+/// 窓を閉じたあとは、Web 版の窓を閉じたときと同じく、待ち受けが終わる（合図が途絶える）まで待つ。
+/// 二重起動を防ぐ印は、取ったこのスレッドで、待ち受けが終わってから手放す
+#[cfg(feature = "gui")]
+fn serve_with_gui(app: Arc<App>, listener: std::net::TcpListener) -> Result<(), String> {
+    let server_app = app.clone();
+    let server = std::thread::spawn(move || owned_http::run(server_app, listener, || {}, || {}));
+    owned_gui::run(app);
+    server.join().unwrap_or_else(|_| Err("待ち受けが止まりました".into()))
 }
 
 fn read_lock_pid(path: &Path) -> Option<u32> {

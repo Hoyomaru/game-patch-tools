@@ -14,6 +14,12 @@ serde_json.workspace = true
 owned-app = { path = "../app" }
 owned-core = { path = "../core" }
 owned-http = { path = "../http" }
+# GPUI の画面（段 7 の途中。--features gui のときだけ）
+owned-gui = { path = "../gui", optional = true }
+
+[features]
+# -Gui で GPUI の画面を開けるようにする
+gui = ["dep:owned-gui"]
 
 [dev-dependencies]
 # exe を起動するテスト（tests/）で答えの形を見る
