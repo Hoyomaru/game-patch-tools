@@ -3,7 +3,7 @@
 ゲームの翻訳パッチ探しと、気になる作品の管理を楽にするための個人用ツール集です。
 
 - **所持チェック**（Windows）：ブラウザのブックマークと手元のゲームフォルダを照らし合わせて、すでに持っている作品かどうかを判定します
-- **AS Patch Finder**（Tampermonkey）：フォーラムの検索結果を作品ごとにまとめて、最新版をハイライトします
+- **AS Patch Finder**（Edge の拡張機能「Game Patch Tools」。前は Tampermonkey）：フォーラムの検索結果を作品ごとにまとめて、最新版をハイライトします
 - 2つを組み合わせると、持っていない作品のスレッド探しと、持っている作品の新しい版探しを AS でまとめて行えます。結果は所持チェックの画面に直接届きます
 
 ## 所持チェック（Windows）
@@ -201,7 +201,7 @@ Steam・FANZA・BOOTH・Getchu・DiGiket など、DLsite 以外で買った作�
 2. 左の「開発者モード」をオンにします
 3. 「展開して読み込み」を押し、このフォルダの中の `edge-extension` フォルダを選びます
 
-所持チェックを更新したら、`edge://extensions` で「Game Patch Tools」の再読み込み（↻）を押します（拡張機能は自動では新しくなりません）。
+所持チェックを更新したら、`edge://extensions` で「Game Patch Tools」の再読み込み（↻）を押します（拡張機能は自動では新しくなりません）。押し忘れていると、所持チェックから AS や DLsite を開いたときに、ページの上に「拡張機能が古いままです」と出ます（所持チェックが開く URL の `#` の後ろに、所持チェックの中にある拡張機能の版を付けて渡し、拡張機能が自分の版と比べます。拡張機能 2.1.0 から）。
 
 使い方：消す・追加・まとめるのボタンを押すと、所持チェックが Edge で DLsite のページを開き、ページの右下に「お気に入り「…」から N 件を消します」のような内容と「実行する」ボタンが出ます。確かめて「実行する」を押し、結果が出たら所持チェックの画面に戻って「済んだ」を押します。件数が多いときは、何回かに分けて開きます。
 
@@ -220,27 +220,26 @@ Steam・FANZA・BOOTH・Getchu・DiGiket など、DLsite 以外で買った作�
 - 新しい版の取り込みで新しいフォルダを置くのは、設定したゲームフォルダの中の、古い版と同じフォルダだけです。zip は展開する前に全部の名前を確かめ、`..` やドライブ名で外へ書き出す名前が 1 つでもあれば何も展開しません（7-Zip・`tar.exe` もそういう名前は外へ書き出しません）
 - 表紙は所持チェックが取ってこのフォルダに置き、画面はそこから出します（画面が DLsite やほかのお店に直接つながることはありません）
 
-## AS Patch Finder（Tampermonkey）
+## AS Patch Finder（拡張機能「Game Patch Tools」）
 
-`as-patch-finder.user.js`：フォーラムの検索結果で、タイトルからバージョン・日付・作品コードを抜き出し、作品ごとにまとめて最新版をハイライトします。
+フォーラムの検索結果で、タイトルからバージョン・日付・作品コードを抜き出し、作品ごとにまとめて最新版をハイライトします。2.0.0 から、ブックマーク係と同じ Edge の拡張機能「Game Patch Tools」（`edge-extension/`）に入っています。前は Tampermonkey のユーザースクリプト（`as-patch-finder.user.js`）でした。
 
-> 拡張機能「Game Patch Tools」（`edge-extension/`）に移しているところです。拡張機能の 2.0.0 から、同じものが入っています。
->
-> 引っ越しのしかた（拡張機能 2.1.0・ユーザースクリプト 2.1.0 から）：
-> 1. Tampermonkey の AS Patch Finder を 2.1.0 にします（自動で更新されます。急ぐときは Tampermonkey の「更新を確認」）
-> 2. 拡張機能を入れた（↻ した）Edge で、AS の検索ページを開きます。ユーザースクリプトは拡張機能があると自分では動かず、ページの左下に「AS Patch Finder の引っ越し」が出ます
-> 3. 「中身を確かめる」で件数（自動検索の結果・リスト・印・手元の版）を見て、合っていれば「移す」を押します
-> 4. Tampermonkey の AS Patch Finder を消して、ページを読み込み直します
+### インストール・更新
 
-### 必要なもの
+- 上の「Edge のブックマークを書き換えるとき（拡張機能）」と同じ拡張機能です。入れ方（`edge://extensions` →「開発者モード」→「展開して読み込み」で `edge-extension` フォルダ）もそこにあります
+- 所持チェックと一緒に新しくなります。所持チェックを更新したら、`edge://extensions` で ↻ を押します
+- 保存（自動検索の結果・リスト・印・手元の版・DLsite の更新情報）は、拡張機能の保存領域（`chrome.storage.local`）に置きます
 
-- Tampermonkey を入れたブラウザ
+### Tampermonkey 版からの引っ越し
 
-### インストール
+1. Tampermonkey の AS Patch Finder を 2.1.0 にします（自動で更新されます。急ぐときは Tampermonkey の「更新を確認」）
+2. 拡張機能を入れた（↻ した）Edge で、AS の検索ページを開きます。ユーザースクリプト 2.1.0 は拡張機能があると自分では動かず、ページの左下に「AS Patch Finder の引っ越し」が出ます
+3. 「中身を確かめる」で件数（自動検索の結果・リスト・印・手元の版）を見て、合っていれば「移す」を押します。押したときだけ移します（ページのスクリプトから押されても動きません）
+4. Tampermonkey の AS Patch Finder を消して、ページを読み込み直します
 
-次のURLを開いてインストールします。以降は Tampermonkey が自動で更新します。
+検索結果の整理の設定（リクエストを隠すなど）は AS のページの保存領域にあるので、移さなくてもそのまま使えます。
 
-https://raw.githubusercontent.com/Hoyomaru/game-patch-tools/main/as-patch-finder.user.js
+以下の節の「（1.7.0〜）」などは、Tampermonkey 版のときの版です。
 
 ### 検索結果の整理
 
@@ -270,7 +269,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
   - RJ番号で見つからなかった作品は、あとから作品名を読み込むと30日を待たずに検索し直します
 - 結果は、URLのコピー（最新だけ／すべて。RJ番号・URL・タイトルのタブ区切り）か、TSVファイル（見つけ方・最新・バージョン・パッチ/翻訳・新着/更新の列つき）で保存できます
 - リストを入れ替えても前の結果は残ります。溜まってきたら「今のリストにない作品の結果を消す」で、今の検索対象に入っていない作品の結果と作品名を消せます（1.5.3〜）
-- 検索結果と作品名はそのブラウザの Tampermonkey の中にだけ保存されます（1.6.0 までは AS のページの保存領域でした。1.7.0 で初めて AS の検索ページを開いたときに移します）。RJ番号のリストはURLの `#` より後ろで渡すので、検索するとき以外はASに送られません（作品名検索では、その作品名の前の方がASに送られます）
+- 検索結果と作品名はそのブラウザの拡張機能の中にだけ保存されます（Tampermonkey 版では Tampermonkey の中、1.6.0 までは AS のページの保存領域でした。AS のページの保存領域にだけ残っているものは、初めて AS の検索ページを開いたときに移します）。RJ番号のリストはURLの `#` より後ろで渡すので、検索するとき以外はASに送られません（作品名検索では、その作品名の前の方がASに送られます）
 
 ### 2つのリスト・確認済みの印・手元の版（1.7.0〜）
 
@@ -308,6 +307,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `edge-extension/apf.js` | AS Patch Finder の本体（`as-patch-finder.user.js` から移したもの。「解析」と「表示」の印の間を tests/ が読み込む） |
 | `edge-extension/apf-shim.js` | Tampermonkey の `GM_getValue`・`GM_setValue`・`GM_xmlhttpRequest` の代わり（保存は `chrome.storage.local`、通信は `background.js` に頼む） |
 | `edge-extension/apf-flag.js` | AS と DLsite の作品ページの `<html>` に `data-apf-ext`（拡張機能の版）を付ける。ユーザースクリプト 2.1.0 はこれを見て止まる |
+| `edge-extension/ext-version.js` | 所持チェックが URL に付けた `&gpt-ext=<版>` を、ページが読む前に外し、拡張機能のほうが古ければ「↻ を押してください」と出す |
 | `edge-extension/apf-migrate.js` | Tampermonkey の AS Patch Finder 2.1.0 から保存を受け取って移す（件数を見せ、「移す」を押したときだけ） |
 | `edge-extension/icons/` | 拡張機能のアイコン（16・32・48・128） |
 | `as-patch-finder.user.js` | AS Patch Finder（Tampermonkey 版。2.1.0 は、拡張機能があれば止まって保存を渡すだけ） |
@@ -361,9 +361,10 @@ cd ..
 GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の node のテスト・lint・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で 1 回だけ組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめて、Pester のジョブに渡します。Pester は Windows のジョブ 4 つ（`pester (rest)` など）に分けて同時に回し、`rest` では `*.ps1` の構文・文字コード（UTF-8 BOM 付きか）も確かめます（時間のかかるファイルの振り分けは ci.yml の `$shards`。書いていないファイルは `rest` で回ります）。Rust の書き方とテストはジョブ `rust` です。
 Release を作ると（`gh release create vX.Y.Z`）、`.github/workflows/release.yml` が exe を組み立てて `所持チェック.exe` にし、そのタグの中身と合わせた `game-patch-tools-vX.Y.Z.zip` を Release に付けます。
 
-### AS Patch Finder の更新の出し方
+### 拡張機能（AS Patch Finder・ブックマーク係）の更新の出し方
 
-スクリプトの `@version` を上げてから push すると、Tampermonkey が自動で取り込みます。
+- `edge-extension/manifest.json` の `version` を上げます。所持チェックはこの版を AS・DLsite を開く URL に付けるので、↻ を押し忘れた拡張機能は「古いままです」と知らせます
+- AS Patch Finder の本体は `edge-extension/apf.js` です。`as-patch-finder.user.js` は引っ越し用の 2.1.0 で止めていて、そのうち消します（直さない）
 
 ## ライセンス
 

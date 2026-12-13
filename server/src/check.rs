@@ -235,6 +235,8 @@ fn check_dto(app: &App) -> ApiResult {
         "rows": rows, "bookmarkFolder": s.bookmark_folder, "gameDirCount": s.game_dirs.len(), "threshold": num(s.threshold),
         "canDelete": can_delete,
         "deleteNote": if can_delete { "" } else { DELETE_NOTE },
+        // AS を開く URL に付ける（拡張機能が古ければ知らせるため）
+        "extensionVersion": app.paths.extension_version(),
     })
     .into())
 }
@@ -416,7 +418,7 @@ fn post_op_open(app: &App, req: &Req) -> ApiResult {
     // 開く前の更新日時を覚える（前の回の書き出しを、この回の分と取り違えないように）
     let before = bookmark_file::modified(&op.file).ok_or_else(|| ApiError::User(format!("見つかりません: {}", op.file.display())))?;
     op.before.insert(i, before);
-    let url = op.urls[i].clone();
+    let url = app.paths.with_extension_version(&op.urls[i]);
     if !app.args.no_browser {
         winsys::shell_open("msedge.exe", Some(&format!("--profile-directory=\"{}\" {url}", op.profile)));
     }

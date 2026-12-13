@@ -120,3 +120,12 @@ edge-extension/
 - `apf-migrate.js`：AS のページで `data-apf-userscript` を見つけたら（あとから付くこともあるので MutationObserver で待つ）、閉じた shadow root の知らせを左下に出す。「中身を確かめる」（isTrusted）で頼み、届いた中身を確かめて（知らない種類は捨てる・どれも JSON の物であること）件数を見せる。「移す」（isTrusted）で `chrome.storage.local` に入れ、`gpt-apf-migrated` に移した時刻を残す。移したあともユーザースクリプトが残っていれば「消してください」と出す
 - 中身はページの DOM の出来事で受け渡すので、AS のページのスクリプトからも見える・偽れる。偽りは件数を見せてから押したときだけ移すことで防ぐ。見えるのは、頼んだ 1 回だけ（中身は作品コード・スレッドの URL・印・手元の版で、作品コードは自動検索で AS にもともと送っている）
 - 移したあと、開いているタブの apf.js は古い写しのままのことがあるので、読み込み直してもらう
+
+## 段 3 でしたこと（2026-12-13）
+
+- 版の受け渡しは、URL の `#` の**最後**に `&gpt-ext=<版>` を付ける形にした。`#apf-owned=…&apf-return=<port>.<合言葉>` の後ろ・`#gpt-bookmarks=<JSON を %xx にしたもの>` の後ろ（JSON の中の `&` は `%26` になっているので取り違えない）・`#apf-auto=…` の後ろ
+  - サーバー：`Paths::extension_version`（`edge-extension/manifest.json` の version。数字と `.` だけ）と `with_extension_version`。付けるのは「AS で更新を調べる」の URL（`updates.rs`）と、ブックマーク係を開く URL（`check.rs` の `post_op_open`。照らし合わせとブックマークの画面の両方がここを通る）。`GET /api/check` に `extensionVersion` を足し、照らし合わせの「持っていない作品を AS で検索」（`web/pages/check.js`）も付ける
+  - 拡張機能：`ext-version.js`（document_start。AS の search と DLsite の maniax）が、ページ（`apf.js`・`content.js`）が `#` を読む前に外し（`history.replaceState`）、自分の版より新しければページの上に知らせる
+  - ユーザースクリプト 2.1.0 も、拡張機能がないときは読む前に外す（`apf-return` の形を確かめるところで、後ろに何か付いていると送り先なしになるため）
+  - ↻ していない 2.0.0 より前の拡張機能（ブックマーク係だけのもの）は `&gpt-ext=` を知らないので、`#gpt-bookmarks=` を読めずに何も出さない。今回の更新では、どのみち ↻ が要る（README に書いた）
+- README：AS Patch Finder の節を拡張機能の節にした（入れ方はブックマーク係の節と共通、引っ越しの手順、更新の出し方）。CLAUDE.md の「`@version` を上げる」を「manifest の version を上げる」にした

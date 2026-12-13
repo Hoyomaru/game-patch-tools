@@ -43,6 +43,15 @@
       ],
       "js": ["apf-flag.js"],
       "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.anime-sharing.com/search/*",
+        "https://anime-sharing.com/search/*",
+        "https://www.dlsite.com/maniax/*"
+      ],
+      "js": ["ext-version.js"],
+      "run_at": "document_start"
     }
   ]
 }

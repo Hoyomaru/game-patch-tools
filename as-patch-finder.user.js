@@ -45,6 +45,11 @@
     }
     return;
   }
+  // 所持チェックが # の後ろに付ける「&gpt-ext=<版>」は拡張機能のためのものなので、読む前に外す
+  {
+    const m = location.hash.match(/&gpt-ext=[\d.]+$/);
+    if (m) history.replaceState(history.state, '', location.pathname + location.search + location.hash.slice(0, m.index));
+  }
 
   const MAX_EXTRA_PAGES = 5;      // 「残りのページも読み込む」で追加取得する最大ページ数
   const PAGE_DELAY_MS = 1200;     // ページ取得の間隔（サイトに負荷をかけないため）

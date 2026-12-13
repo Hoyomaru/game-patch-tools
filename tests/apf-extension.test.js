@@ -216,6 +216,46 @@ test('apf-migrate: 形の違う中身・空の中身・ほかの頼みへの答�
   }
 });
 
+// ---------- 版の受け渡し（ext-version.js） ----------
+function loadExtVersion({ hash, have } = {}) {
+  const ctx = { console };
+  ctx.self = ctx;
+  const replaced = [];
+  const shown = [];
+  if (hash !== undefined) {
+    const el = () => ({ attachShadow: () => ({ appendChild: (x) => shown.push(x) }), setAttribute() {}, append() {}, addEventListener() {}, remove() {} });
+    Object.assign(ctx, {
+      location: { hash, pathname: '/search/', search: '' },
+      history: { state: null, replaceState: (_s, _t, u) => replaced.push(u) },
+      chrome: { runtime: { getManifest: () => ({ version: have }) } },
+      document: { body: {}, createElement: el, documentElement: { appendChild() {} }, addEventListener() {} },
+    });
+  }
+  vm.runInNewContext(read('ext-version.js'), ctx);
+  return { api: ctx.GptExtVersion, replaced, shown };
+}
+
+test('ext-version: 版の比べ方と、# の後ろの版の取り出し', () => {
+  const { api } = loadExtVersion();
+  assert.equal(api.compareVersions('2.10.0', '2.9.1'), 1);
+  assert.equal(api.compareVersions('2.1', '2.1.0'), 0);
+  assert.equal(api.compareVersions('2.0.9', '2.1.0'), -1);
+  assert.deepEqual({ ...api.splitExt('#apf-owned=RJ00000001~1.0&apf-return=18999.abc&gpt-ext=2.1.0') }, { hash: '#apf-owned=RJ00000001~1.0&apf-return=18999.abc', want: '2.1.0' });
+  assert.deepEqual({ ...api.splitExt('#apf-auto=RJ00000001') }, { hash: '#apf-auto=RJ00000001', want: null });
+  assert.equal(api.splitExt('#a&gpt-ext=2.1.0x').want, null);
+});
+
+test('ext-version: 付いた版はページが読む前に外し、自分より新しいときだけ知らせる', () => {
+  const older = loadExtVersion({ hash: '#apf-auto=RJ00000001&gpt-ext=2.2.0', have: '2.1.0' });
+  assert.deepEqual(older.replaced, ['/search/#apf-auto=RJ00000001']);
+  assert.equal(older.shown.length, 1);
+  const same = loadExtVersion({ hash: '#apf-auto=RJ00000001&gpt-ext=2.1.0', have: '2.1.0' });
+  assert.deepEqual(same.replaced, ['/search/#apf-auto=RJ00000001']);
+  assert.equal(same.shown.length, 0);
+  const none = loadExtVersion({ hash: '#apf-auto=RJ00000001', have: '2.1.0' });
+  assert.deepEqual(none.replaced, []);
+});
+
 // ユーザースクリプト 2.1.0 を、拡張機能の印があるページの作り物の上で動かす
 function runUserScript({ host, gm }) {
   const attrs = { 'data-apf-ext': '2.1.0' };

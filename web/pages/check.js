@@ -63,7 +63,9 @@ export function mountCheck(root, ctx) {
     try {
       await navigator.clipboard.writeText(rows.map(r => (r.title && r.title !== '(タイトル不明)') ? `${r.code}\t${r.title.replace(/[\t\r\n]+/g, ' ')}` : r.code).join('\r\n'));
     } catch { copied = false; }
-    const w = window.open(`https://www.anime-sharing.com/search/#apf-auto=${rows.map(r => r.code).join(',')}`, '_blank');
+    // 後ろの &gpt-ext=<版> は、拡張機能が自分の版と比べて古ければ知らせるためのもの（ページが読む前に拡張機能が外す）
+    const ext = /^\d+(\.\d+){0,3}$/.test(s.data.extensionVersion || '') ? `&gpt-ext=${s.data.extensionVersion}` : '';
+    const w = window.open(`https://www.anime-sharing.com/search/#apf-auto=${rows.map(r => r.code).join(',')}${ext}`, '_blank');
     if (w) w.opener = null;
     ctx.banner(`「持っていない」${rows.length} 作品を AS で順番に検索します。開いた AS のページの上に出る「自動検索」の「開始」を押してください。` +
       (copied ? '\nRJ番号で見つからない作品を作品名でも探すときは、開始の前に「RJ番号を貼り付け…」を押して Ctrl+V で貼り付け、「このリストにする」を押してください（作品名をクリップボードにコピーしてあります）。' : '\n（作品名をクリップボードにコピーできませんでした。RJ番号だけで検索します）') +
