@@ -3,7 +3,6 @@
 
   node --test のあと、サーバーの exe（Rust。server\）を組み立ててから、Pester のテストをファイルごとに別の Windows PowerShell で同時に回します。
   サーバーのテストは Rust に移しました（server\ で cargo test）。exe は owned-start.ps1 が使う物を新しくするために組み立てます。
-  1 本ずつだと約 3 分かかるところが、8 本同時で約 40 秒になります。
 
   使い方:
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1
@@ -11,7 +10,7 @@
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Parallel 4          # 同時に回す数
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -NoBuild             # exe を組み立て直さない
 
-  CI（.github/workflows/ci.yml）はこれを使わず、Pester を 4 つのジョブに分けて回します。
+  CI（.github/workflows/ci.yml）はこれを使わず、Pester をジョブ pester で回します。サーバーのテスト（cargo test）はジョブ rust です。
 #>
 [CmdletBinding()]
 param(

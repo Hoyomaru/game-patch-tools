@@ -1,8 +1,9 @@
-# push と pull request のたびに、次をチェックする。時間のかかる Pester は Windows のジョブ 4 つに分けて同時に回す。
-# - AS Patch Finder・拡張機能のテスト（node --test）・lint（Biome）・構文：Ubuntu
-# - 所持チェックのサーバー（Rust。server\）の組み立て（build）と、書き方・Rust のテスト（rust）：Windows
-# - サーバーが Linux でも組み立てられるか（linux。必須ではない）：Ubuntu
-# - PowerShell の構文・文字コード（UTF-8 BOM 付き）と、Pester のテスト（build で作った exe を使う）：Windows
+# push と pull request のたびに、次をチェックする。必須のチェックは js・build・rust・pester（ルールセット protect-main）。
+# - AS Patch Finder・拡張機能のテスト（node --test）・lint（Biome）・構文：Ubuntu（js）
+# - 所持チェックのサーバー（Rust。server\）の組み立てと、窓を持たない exe か（build）：Windows
+# - サーバーの書き方と Rust のテスト（rust）：Windows。サーバーのテストは全部ここ（HTTP の振る舞い・exe そのものの動きも）
+# - サーバーが Linux でも組み立てられ、Linux で回せるテストが通るか（linux。必須ではない）：Ubuntu
+# - PowerShell の構文・文字コード（UTF-8 BOM 付き）と、起動（owned-start.ps1）の Pester（pester）：Windows
 #   テストは Windows に最初から入っている Pester 3.4 の書き方なので、Windows PowerShell 5.1 で 3.4 を使って回す
 name: CI
 
@@ -34,7 +35,7 @@ jobs:
       - name: JavaScript の構文
         run: for f in edge-extension/*.js web/*.js web/lib/*.js web/pages/*.js web/ui/*.js; do node --check "$f"; done
 
-  # サーバーの exe（server\target\release\owned-web.exe。所持チェック.exe の名前で置くもの）を 1 回だけ組み立て、pester のジョブに渡す
+  # サーバーの exe（server\target\release\owned-web.exe。所持チェック.exe の名前で置くもの）を、ふだんと同じ release で組み立てる
   build:
     runs-on: windows-latest
     steps:
@@ -56,35 +57,16 @@ jobs:
           $b = [IO.File]::ReadAllBytes((Resolve-Path server/target/release/owned-web.exe).Path)
           $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
           if ($sub -ne 2) { Write-Host "::error::owned-web.exe is not a GUI subsystem exe (subsystem $sub)"; exit 1 }
-      - uses: actions/upload-artifact@v7
-        with:
-          name: owned-web-exe
-          path: server/target/release/owned-web.exe
-          retention-days: 1
-          if-no-files-found: error
 
+  # PowerShell（owned-start.ps1・test.ps1・テスト）の構文と文字コード、起動（owned-start.ps1）の Pester。
+  # サーバーのテストは Rust に移した（docs/gpui-migration-design.md の段 6）。owned-start のテストは本物の exe を使わないので、build を待たない
   pester:
-    needs: build
-    # build が失敗しても飛ばさずに動かし、exe を取れずに落ちるようにする（飛ばされたジョブは、必須のチェックでは通った扱いになる）
-    if: ${{ !cancelled() }}
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # 時間のかかるファイルを名前で振り分ける。どこにも書いていないファイルは rest で回る（新しいテストを足しても漏れない）
-        # 振り分けを変えたら、下の「Pester のテスト」の $shards も同じにする
-        shard: [rest, bookmarks, folders, library]
-    name: pester (${{ matrix.shard }})
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: owned-web-exe
-          path: exe
       # Actions は run の中身を BOM なしの一時ファイルにして動かすので、日本語を含むこの段は PowerShell 7（pwsh）で動かす。
       # 構文は、所持チェックを実際に動かす Windows PowerShell 5.1 で調べる（渡すコマンドは ASCII だけにする）
       - name: PowerShell の構文と文字コード
-        if: matrix.shard == 'rest'
         shell: pwsh
         run: |
           $bad = 0
@@ -102,30 +84,19 @@ jobs:
       # この段は Windows PowerShell 5.1 で動くので、中身は ASCII だけにする
       - name: Pester のテスト
         shell: powershell
-        env:
-          SHARD: ${{ matrix.shard }}
         run: |
-          $env:OWNED_WEB_EXE = (Resolve-Path exe/owned-web.exe).Path
-          $shards = @{
-            bookmarks = @()
-            folders   = @()
-            library   = @()
-          }
-          $named = @($shards.Values | ForEach-Object { $_ })
-          foreach ($n in $named) { if (-not (Test-Path -LiteralPath "tests/$n")) { Write-Host "::error::tests/$n is listed in a shard but does not exist"; exit 1 } }
-          if ($shards.ContainsKey($env:SHARD)) { $files = $shards[$env:SHARD] }
-          else { $files = @(Get-ChildItem tests -Filter *.Tests.ps1 | Where-Object { $named -notcontains $_.Name } | ForEach-Object Name) }
-          Write-Host "shard $env:SHARD : $($files -join ', ')"
-          # A shard emptied by the move to Rust tests runs nothing and passes (the required check names are fixed at the end of step 6)
-          if (@($files).Count -eq 0) { Write-Host 'nothing to run in this shard (moved to Rust tests)'; exit 0 }
+          $files = @(Get-ChildItem tests -Filter *.Tests.ps1 | ForEach-Object FullName)
+          if ($files.Count -eq 0) { Write-Host '::error::no Pester test files in tests/'; exit 1 }
           if (-not (Get-Module -ListAvailable Pester | Where-Object Version -eq '3.4.0')) {
             Install-Module Pester -RequiredVersion 3.4.0 -Force -SkipPublisherCheck -Scope CurrentUser
           }
           Import-Module Pester -RequiredVersion 3.4.0
-          Invoke-Pester -Script @($files | ForEach-Object { "tests/$_" }) -EnableExit
+          Invoke-Pester -Script $files -EnableExit
 
-  # Rust 版のサーバー（server\）の書き方の確認（rustfmt・clippy）と Rust のテスト。サーバーの HTTP のテストは、Rust に移したもの（crates/app/tests）はここで、残りは pester のジョブで回す
-  # 速さのため debug で回す（数のあふれも調べるので、テストはむしろ厳しい）。release の exe そのものは pester で試す
+  # Rust 版のサーバー（server\）の書き方の確認（rustfmt・clippy）と Rust のテスト。サーバーのテストは全部ここで回す：
+  # 各クレートの単体テスト、HTTP の振る舞い（crates/app/tests。exe を起動せず dispatch を直接呼ぶ）、
+  # exe そのものの動き（crates/bin/tests。cargo が組み立てた exe を起動する）、リポジトリの形（crates/core/tests/repo_files.rs）。
+  # 速さのため debug で回す（数のあふれも調べるので、テストはむしろ厳しい）
   rust:
     runs-on: windows-latest
     defaults:
@@ -144,8 +115,8 @@ jobs:
       - name: Rust のテスト
         run: cargo test
 
-  # Linux でも組み立てられるか（OS の部品は server/crates/platform で、ほかの OS ではテスト用の代わりを使う）。
-  # 今は組み立てと clippy と platform のテストだけ。中身のテストを Linux で回すのは、core を分けてから（docs/gpui-migration-design.md の段 4）。必須のチェックではない
+  # Linux でも組み立てられ、Linux で回せるテストが通るか（OS の部品は server/crates/platform で、ほかの OS ではテスト用の代わりを使う）。
+  # Windows の答えに頼るテスト（パスの区切り \・ごみ箱・並び・名前付き Mutex・プロセスの見張り）は、理由つきで ignore になる。必須のチェックではない
   linux:
     runs-on: ubuntu-latest
     defaults:
@@ -163,9 +134,8 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: platform のテスト（ほかの OS の代わり）
         run: cargo test -p platform
-      # 中身のテスト。Windows の答えに頼るもの（パスの区切り・ごみ箱・並び）は Linux では ignore になる
-      - name: core と net のテスト
+      - name: core と net のテスト（リポジトリの形を含む）
         run: cargo test -p owned-core -p net
-      # HTTP の振る舞い（Pester から移したもの。exe を起動せず dispatch を直接呼ぶ）と、exe を起動するテスト
+      # HTTP の振る舞い（exe を起動せず dispatch を直接呼ぶ）と、exe を起動するテスト
       - name: app の HTTP のテストと、exe を起動するテスト
         run: cargo test -p owned-app --test '*' -p owned-web --test '*'

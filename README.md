@@ -341,7 +341,7 @@ AS Patch Finder のバージョンの読み取りや最新の判定、画面の�
 node --test "tests/*.test.js"
 ```
 
-所持チェックのサーバー（`server/`）や起動（`owned-start.ps1`）を変えたら、Pester のテストで確かめます（Windows に最初から入っている Pester 3.4 で動きます）。`test.ps1` は上の node のテストのあと、サーバーの exe を組み立て（`cargo build --release`。Rust がないときは組み立て済みの物を使う）、Pester をファイルごとに 8 本同時に回します（約 40 秒）。
+起動（`owned-start.ps1`）を変えたら、Pester のテストで確かめます（Windows に最初から入っている Pester 3.4 で動きます）。`test.ps1` は上の node のテストのあと、サーバーの exe を組み立て（`cargo build --release`。`owned-start.ps1` が使う物を新しくする。Rust がないときは組み立て済みの物を使う）、Pester をファイルごとに同時に回します（数秒）。サーバー（`server/`）を変えたら、下の Rust のテスト（`cargo test`）で確かめます。
 
 ```
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1
@@ -371,7 +371,7 @@ cd ..
 
 組み立ての設定は 2 つあります（`server/Cargo.toml`）。ふだんの `--release`（`test.ps1`・`owned-start.ps1`・CI の Pester が使う）は LTO をかけず、ソースを変えたあとの組み立てが速い（約 10 秒）。配る exe は `--profile dist`（LTO あり。`server\target\dist\owned-web.exe`）で、Release のときだけ組み立てます（一から 1〜2 分かかり、exe は 1 割ほど小さい）。Rust のテストと clippy は debug で回します（数秒で終わり、数のあふれも調べる）。
 
-GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の node のテスト・lint・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で 1 回だけ組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめて、Pester のジョブに渡します。Pester は Windows のジョブ 4 つ（`pester (rest)` など）に分けて同時に回し、`rest` では `*.ps1` の構文・文字コード（UTF-8 BOM 付きか）も確かめます（時間のかかるファイルの振り分けは ci.yml の `$shards`。書いていないファイルは `rest` で回ります）。Rust の書き方とテストはジョブ `rust` です。`build` と `rust` は、依存のクレートの組み立てをキャッシュします（`Swatinem/rust-cache`。保存は main のときだけ）。
+GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の node のテスト・lint・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめます。Rust の書き方とテスト（サーバーのテストは全部ここ）はジョブ `rust`、Linux で組み立てて Linux で回せるテストを回すのはジョブ `linux`（必須ではない）です。Pester はジョブ `pester` で、`*.ps1` の構文・文字コード（UTF-8 BOM 付きか）も確かめます。必須のチェックは `js`・`build`・`rust`・`pester` です。`build` と `rust` は、依存のクレートの組み立てをキャッシュします（`Swatinem/rust-cache`。保存は main のときだけ）。
 Release を作ると（`gh release create vX.Y.Z`）、`.github/workflows/release.yml` が配る exe（`--profile dist`）を組み立てて `所持チェック.exe` にし、そのタグの中身と合わせた `game-patch-tools-vX.Y.Z.zip` を Release に付けます。
 
 ### 拡張機能（AS Patch Finder・ブックマーク係）の更新の出し方
