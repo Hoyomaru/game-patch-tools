@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Game Patch Tools",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "AS Patch Finder（AS の検索結果の整理・自動検索・印）と、所持チェックから頼まれたお気に入りの書き換え（ブックマーク係）。通信は DLsite の更新情報と、この PC の所持チェックだけです。",
   "icons": {
     "16": "icons/icon16.png",
@@ -28,21 +28,8 @@
         "https://anime-sharing.com/threads/*",
         "https://www.dlsite.com/*/work/=/product_id/*"
       ],
-      "js": ["apf-shim.js", "apf.js", "apf-migrate.js"],
+      "js": ["apf-shim.js", "apf.js"],
       "run_at": "document_idle"
-    },
-    {
-      "matches": [
-        "https://www.anime-sharing.com/search/*",
-        "https://anime-sharing.com/search/*",
-        "https://www.anime-sharing.com/forums/*",
-        "https://anime-sharing.com/forums/*",
-        "https://www.anime-sharing.com/threads/*",
-        "https://anime-sharing.com/threads/*",
-        "https://www.dlsite.com/*/work/=/product_id/*"
-      ],
-      "js": ["apf-flag.js"],
-      "run_at": "document_start"
     },
     {
       "matches": [

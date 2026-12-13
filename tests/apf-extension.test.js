@@ -1,5 +1,5 @@
 // 拡張機能「Game Patch Tools」の AS Patch Finder まわり（edge-extension/apf-shim.js と background.js の通信の受け口、
-// Tampermonkey からの引っ越し）のテスト。
+// 版の受け渡し）のテスト。
 // chrome.* は作り物を渡す。作品コード・port・合言葉はすべて架空のものです。
 'use strict';
 const test = require('node:test');
@@ -170,52 +170,6 @@ test('background: AS Patch Finder の頼みでブックマーク係（plan・app
   assert.equal(await b.send({ type: 'apply', hash: '#gpt-bookmarks=%7B%7D' }, AS), '（答えなし）');
 });
 
-// ---------- 引っ越し（apf-flag.js・apf-migrate.js と、ユーザースクリプト 2.1.0 の渡す側） ----------
-test('apf-flag: <html> に拡張機能の版の印を付ける', () => {
-  const attrs = {};
-  const ctx = { chrome: { runtime: { getManifest: () => ({ version: '9.9.9' }) } },
-    document: { documentElement: { setAttribute: (k, v) => { attrs[k] = v; } } } };
-  vm.runInNewContext(read('apf-flag.js'), ctx);
-  assert.deepEqual(attrs, { 'data-apf-ext': '9.9.9' });
-});
-
-function loadMigrate() {
-  const ctx = { console };
-  ctx.self = ctx;
-  vm.runInNewContext(read('apf-migrate.js'), ctx);
-  const m = ctx.GptApfMigrate;
-  return { parse: (d, n) => JSON.parse(JSON.stringify(m.parseHandover(d, n))), countsText: m.countsText };
-}
-const AUTO = JSON.stringify({ results: { RJ00000001: {}, RJ00000002: {} }, lists: { wish: ['RJ00000001'], owned: ['RJ00000002', 'RJ00000003'] }, queue: [] });
-const handover = (values, nonce = 'n1') => JSON.stringify({ nonce, from: '2.1.0', values });
-
-test('apf-migrate: 渡された保存を、JSON の文字列のまま受け取り、件数を数える', () => {
-  const { parse, countsText } = loadMigrate();
-  const values = { 'apf-auto': AUTO, 'apf-marks': '{"RJ00000001":{"s":"done"}}', 'apf-local': '{}', 'apf-rev': '{"RJ00000002":{"at":1}}', 'apf-other': '{}' };
-  const r = parse(handover(values), 'n1');
-  assert.deepEqual(Object.keys(r.values).sort(), ['apf-auto', 'apf-local', 'apf-marks', 'apf-rev']);   // 知らない種類は移さない
-  assert.equal(r.values['apf-auto'], AUTO);
-  assert.deepEqual(r.counts, { results: 2, wish: 1, owned: 2, marks: 1, local: 0, rev: 1 });
-  assert.equal(r.from, '2.1.0');
-  assert.match(countsText(r.counts), /自動検索の結果 2件/);
-});
-
-test('apf-migrate: 1.6.0 までの形（lists がない）は queue を「気になる」として数える', () => {
-  const { parse } = loadMigrate();
-  const r = parse(handover({ 'apf-auto': JSON.stringify({ queue: ['RJ00000001', 'RJ00000002'], results: {} }) }), 'n1');
-  assert.equal(r.counts.wish, 2);
-  assert.equal(r.counts.owned, 0);
-});
-
-test('apf-migrate: 形の違う中身・空の中身・ほかの頼みへの答えは移さない', () => {
-  const { parse } = loadMigrate();
-  assert.ok(parse(handover({ 'apf-auto': AUTO }, 'old'), 'n1').other);
-  for (const d of ['x', 'null', '[]', 5, handover({}), handover({ 'apf-auto': '[1]' }), handover({ 'apf-auto': 'こわれた' }), handover({ 'apf-auto': { a: 1 } }), JSON.stringify({ nonce: 'n1' })]) {
-    const r = parse(d, 'n1');
-    assert.ok(r.error && !r.values, String(d));
-  }
-});
-
 // ---------- 版の受け渡し（ext-version.js） ----------
 function loadExtVersion({ hash, have } = {}) {
   const ctx = { console };
@@ -254,13 +208,4 @@ test('ext-version: 付いた版はページが読む前に外し、自分より�
   assert.equal(same.shown.length, 0);
   const none = loadExtVersion({ hash: '#apf-auto=RJ00000001', have: '2.1.0' });
   assert.deepEqual(none.replaced, []);
-});
-
-// ユーザースクリプト 2.1.0（渡す側。リポジトリからは消した。v2.1.0 のタグにある）が返す形を、そのまま読めること
-test('apf-migrate: ユーザースクリプト 2.1.0 が返す形（GM_getValue が物を返したときは JSON にしたもの）を読める', () => {
-  const { parse } = loadMigrate();
-  const values = { 'apf-auto': AUTO, 'apf-marks': JSON.stringify({ RJ00000001: { s: 'skip' } }) };
-  const r = parse(JSON.stringify({ nonce: 'n1', from: '2.1.0', values }), 'n1');
-  assert.deepEqual(Object.keys(r.values).sort(), ['apf-auto', 'apf-marks']);
-  assert.equal(r.values['apf-marks'], '{"RJ00000001":{"s":"skip"}}');
 });

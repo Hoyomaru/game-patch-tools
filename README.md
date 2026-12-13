@@ -232,15 +232,7 @@ Edge が動いている間は、ブックマークのファイルを書き換え
 - 所持チェックと一緒に新しくなります。所持チェックを更新したら、`edge://extensions` で ↻ を押します
 - 保存（自動検索の結果・リスト・印・手元の版・DLsite の更新情報）は、拡張機能の保存領域（`chrome.storage.local`）に置きます
 
-### Tampermonkey 版からの引っ越し
-
-1. Tampermonkey の AS Patch Finder を 2.1.0 にします。ユーザースクリプトは main から消したので、自動では更新されません。次の URL を開いて入れ直します（上書きされ、保存はそのまま残ります）
-   https://raw.githubusercontent.com/Hoyomaru/game-patch-tools/v2.1.0/as-patch-finder.user.js
-2. 拡張機能を入れた（↻ した）Edge で、AS の検索ページを開きます。ユーザースクリプト 2.1.0 は拡張機能があると自分では動かず、ページの左下に「AS Patch Finder の引っ越し」が出ます
-3. 「中身を確かめる」で件数（自動検索の結果・リスト・印・手元の版）を見て、合っていれば「移す」を押します。押したときだけ移します（ページのスクリプトから押されても動きません）
-4. Tampermonkey の AS Patch Finder を消して、ページを読み込み直します
-
-検索結果の整理の設定（リクエストを隠すなど）は AS のページの保存領域にあるので、移さなくてもそのまま使えます。
+Tampermonkey 版から保存を移す仕組み（`apf-flag.js`・`apf-migrate.js`）は、拡張機能 2.2.0 で消しました。まだ Tampermonkey 版の保存を移していないときは、タグ `v2.1.0` の README の「Tampermonkey 版からの引っ越し」の手順で、その版の拡張機能を使って移してから更新します。
 
 以下の節の「（1.7.0〜）」などは、Tampermonkey 版のときの版です。
 
@@ -306,9 +298,7 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 | `edge-extension/` | Edge の拡張機能「Game Patch Tools」。ブックマーク係（同期がオンの Edge のブックマークを書き換える。`ops.js`・`content.js`）と AS Patch Finder（`apf.js`）。`background.js` は両方の service worker |
 | `edge-extension/apf.js` | AS Patch Finder の本体（前の Tampermonkey 版 `as-patch-finder.user.js` から移したもの。「解析」と「表示」の印の間を tests/ が読み込む） |
 | `edge-extension/apf-shim.js` | Tampermonkey の `GM_getValue`・`GM_setValue`・`GM_xmlhttpRequest` の代わり（保存は `chrome.storage.local`、通信は `background.js` に頼む） |
-| `edge-extension/apf-flag.js` | AS と DLsite の作品ページの `<html>` に `data-apf-ext`（拡張機能の版）を付ける。ユーザースクリプト 2.1.0 はこれを見て止まる |
 | `edge-extension/ext-version.js` | 所持チェックが URL に付けた `&gpt-ext=<版>` を、ページが読む前に外し、拡張機能のほうが古ければ「↻ を押してください」と出す |
-| `edge-extension/apf-migrate.js` | Tampermonkey の AS Patch Finder 2.1.0 から保存を受け取って移す（件数を見せ、「移す」を押したときだけ） |
 | `edge-extension/icons/` | 拡張機能のアイコン（16・32・48・128） |
 | `docs/gpui-migration-design.md` | これからの作り替えの設計（Rust の Workspace 化・Linux で回す CI・画面を GPUI にするかの試し方と段の順） |
 | `server/crates/app/` | サーバーの App の状態と操作：道順（入ってきた要求から答えを作る `server.rs` の `dispatch`。HTTP の部品は使わない）、照らし合わせ・更新・ライブラリ・設定・ツール・ブックマークの道順、裏の処理の後始末、終わり方の見張り（`watch.rs`：合図が途絶えたら終わる・終わる前に AS の途中の結果を書く・裏の処理の区切りまで待つ）、前の置き場（exe の横）から `data` へデータを移す（`relocate.rs`） |
