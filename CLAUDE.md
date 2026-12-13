@@ -9,7 +9,7 @@
 
 ```
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1   # node のテスト、サーバーの exe の組み立て、Pester（8 本同時、約 40 秒）
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Filter owned-web-server-folders   # 1 ファイルだけ
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Filter owned-web-server-bookmarks   # 1 ファイルだけ
 node --test "tests/*.test.js"   # JS だけ
 ```
 
