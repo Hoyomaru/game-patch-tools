@@ -53,17 +53,14 @@ impl Row {
             path: text(&v["path"]),
             code: text(&v["code"]),
             code_label: text(&v["codeLabel"]),
-            // 同じ作品が 2 つの検索の言葉で見つかると、同じ番号が 2 回来るので 1 つにする
-            choices: list("choices").iter().fold(Vec::new(), |mut acc: Vec<Choice>, c| {
-                let code = text(&c["code"]);
-                if !acc.iter().any(|x| x.code.eq_ignore_ascii_case(&code)) {
-                    acc.push(Choice {
-                        code,
-                        label: text(&c["label"]),
-                    });
-                }
-                acc
-            }),
+            // 同じ番号はサーバーが 1 つにまとめて返す
+            choices: list("choices")
+                .iter()
+                .map(|c| Choice {
+                    code: text(&c["code"]),
+                    label: text(&c["label"]),
+                })
+                .collect(),
             new_name: text(&v["newName"]),
             clue_text: text(&v["clueText"]),
             how: text(&v["how"]),
@@ -250,7 +247,7 @@ mod tests {
                 { "id": 0, "oldName": "Zeta", "state": "pending", "code": "RJ01000003", "choices": [] },
                 { "id": 1, "oldName": "beta", "state": "ok", "auto": true, "code": "RJ01000001", "codeLabel": "RJ01000001 架空の作品", "choices": [{ "code": "RJ01000001", "label": "RJ01000001 架空の作品" }] },
                 { "id": 2, "oldName": "Alpha", "state": "ok", "auto": false, "canEditCode": true, "code": "RJ01000002",
-                  "choices": [{ "code": "RJ01000002", "label": "a" }, { "code": "RJ01000009", "label": "b" }, { "code": "rj01000009", "label": "b" }] },
+                  "choices": [{ "code": "RJ01000002", "label": "a" }, { "code": "RJ01000009", "label": "b" }] },
                 { "id": 3, "oldName": "Gamma", "state": "nocode", "canEditCode": true, "code": "",
                   "choices": [{ "code": "RJ01000004", "label": "c" }],
                   "words": [{ "kind": "フォルダ名", "text": "Gamma", "term": "gamma" }] },
@@ -272,8 +269,6 @@ mod tests {
         assert_eq!(names, ["Alpha", "beta", "Manual", "Gamma", "Zeta"]);
         assert!(!d.rows[1].can_pick());
         assert!(d.rows[2].can_pick());
-        // 同じ番号は 1 つにする
-        assert_eq!(d.rows[2].choices.len(), 2);
         assert!(d.rows[3].can_pick());
         assert_eq!(d.rows[3].code_text(), "c");
         assert_eq!(d.rows[0].code_text(), "—");
