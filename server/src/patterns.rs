@@ -1,4 +1,4 @@
-// owned-core.ps1（と owned-library.ps1）の正規表現を、そのまま写したもの（手で書き写さない。title.rs のテストが owned-core.ps1 と同じかを確かめる）
+// 前の PowerShell 版（owned-core.ps1 など）の正規表現を、そのまま写したもの（段 8 までは、テストが前の版と同じかを確かめていた）
 // .NET と fancy-regex で書き方の違いはない（後ろを見る (?<!...) も使える）
 
 /// RJ 番号など（$script:CodeRe）。1 つ目の組が番号

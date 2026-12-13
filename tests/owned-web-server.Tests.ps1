@@ -1,11 +1,11 @@
-﻿# Web の画面のサーバー（owned-web.ps1）のテスト：サーバー本体・設定・更新・照らし合わせ。サーバーを別の PowerShell で起動して、HTTP で確かめます。
-# CI・test.ps1 で並べて回せるよう、サーバーのテストは owned-web-server*.Tests.ps1 の 5 つに分けています。共通の関数は owned-web-server.helpers.ps1。
+﻿# Web の画面のサーバー（Rust 版の exe。tests/server-exe.helpers.ps1）のテスト：サーバー本体・設定・更新・照らし合わせ。サーバーを別のプロセスで起動して、HTTP で確かめます。
+# CI・test.ps1 で並べて回せるよう、サーバーのテストは owned-web-server*.Tests.ps1 の 6 つに分けています。共通の関数は owned-web-server.helpers.ps1。
 # 実行: powershell.exe -NoProfile -Command "Invoke-Pester -Script tests/owned-web-server.Tests.ps1 -EnableExit"
 # 作品名・パスはすべて架空のものです。Pester 3.4（Windows に最初から入っているもの）で動きます。
 
 . (Join-Path $PSScriptRoot 'owned-web-server.helpers.ps1')
 
-Describe 'サーバー' -Tag 'rust' {
+Describe 'サーバー' {
   $srv = Start-TestServer (Join-Path $TestDrive 'data') 18731
 
   It '合言葉つきの ping は 200' { (Invoke-Api $srv 'GET' '/api/ping').ok | Should Be $true }
@@ -41,7 +41,7 @@ Describe 'サーバー' -Tag 'rust' {
   }
 }
 
-Describe 'サーバー：同時に 2 つ起動しても 1 つだけ動く' -Tag 'rust' {
+Describe 'サーバー：同時に 2 つ起動しても 1 つだけ動く' {
   It '同じ置き場で同時に起動すると、1 つは待ち受けずに終わり、lock は残ったほうを指す' {
     $data = Join-Path $TestDrive 'twin'
     New-Item -ItemType Directory -Force $data | Out-Null
@@ -62,7 +62,7 @@ Describe 'サーバー：同時に 2 つ起動しても 1 つだけ動く' -Tag 
   }
 }
 
-Describe 'サーバー：設定ファイルが壊れていても止まらない' -Tag 'rust' {
+Describe 'サーバー：設定ファイルが壊れていても止まらない' {
   It '写しを残して初回の形で答え、ping が写しを知らせる。画面から保存し直せる' {
     $data = Join-Path $TestDrive 'broken-settings'
     New-Item -ItemType Directory -Force $data | Out-Null
@@ -82,7 +82,7 @@ Describe 'サーバー：設定ファイルが壊れていても止まらない'
   }
 }
 
-Describe 'サーバー：合図が途絶えたら終わる' -Tag 'rust' {
+Describe 'サーバー：合図が途絶えたら終わる' {
   It 'IdleSeconds のあいだ合図がなければ終わる（最初の合図のあと）' {
     $srv = Start-TestServer (Join-Path $TestDrive 'idle') 18733 -IdleSeconds 3
     [void](Invoke-Api $srv 'GET' '/api/ping')
@@ -90,7 +90,7 @@ Describe 'サーバー：合図が途絶えたら終わる' -Tag 'rust' {
   }
 }
 
-Describe '設定の API' -Tag 'rust' {
+Describe '設定の API' {
   $data = Join-Path $TestDrive 'settings'
   New-Item -ItemType Directory -Force $data | Out-Null
   # 前の画面が書いた設定（知らない項目も入っている）
@@ -145,7 +145,7 @@ Describe '設定の API' -Tag 'rust' {
   Stop-TestServer $srv
 }
 
-Describe '更新の API' -Tag 'rust' {
+Describe '更新の API' {
   $data = Join-Path $TestDrive 'updates'
   $games = Join-Path $TestDrive 'ゲーム'
   New-Item -ItemType Directory -Force (Join-Path $games '架空の冒険2 v1.02 [RJ01000001]') | Out-Null
@@ -255,7 +255,7 @@ Describe '更新の API' -Tag 'rust' {
 }
 
 # 更新の画面で版を直したときに、ライブラリの目録も直す。Rust 版は段 5 でライブラリを移してから通す
-Describe '更新の API：ライブラリの目録も直す' -Tag 'rust' {
+Describe '更新の API：ライブラリの目録も直す' {
   $data = Join-Path $TestDrive 'updates-lib'
   $games = Join-Path $TestDrive 'ゲーム-updates-lib'
   $work = Join-Path $games '架空の冒険2 v1.02 [RJ01000001]'
@@ -281,7 +281,7 @@ Describe '更新の API：ライブラリの目録も直す' -Tag 'rust' {
   Stop-TestServer $srv
 }
 
-Describe '更新の API：ゲームフォルダが全部見つからない' -Tag 'rust' {
+Describe '更新の API：ゲームフォルダが全部見つからない' {
   $data = Join-Path $TestDrive 'nodrive'
   New-UpdatesData $data @((Join-Path $TestDrive 'ない1'), (Join-Path $TestDrive 'ない2'))
   $srv = Start-TestServer $data 18736
@@ -293,7 +293,7 @@ Describe '更新の API：ゲームフォルダが全部見つからない' -Tag
   Stop-TestServer $srv
 }
 
-Describe 'レビューで見つかったこと' -Tag 'rust' {
+Describe 'レビューで見つかったこと' {
   $data = Join-Path $TestDrive 'review'
   $games = Join-Path $TestDrive 'ゲーム2'
   New-Item -ItemType Directory -Force (Join-Path $games '架空の冒険2 v1.02 [RJ01000001]') | Out-Null
@@ -333,7 +333,7 @@ Describe 'レビューで見つかったこと' -Tag 'rust' {
   Stop-TestServer $srv
 }
 
-Describe '照らし合わせの API' -Tag 'rust' {
+Describe '照らし合わせの API' {
   $data = Join-Path $TestDrive 'check'
   $games = Join-Path $TestDrive 'ゲーム3'
   foreach ($n in '架空の冒険2 v1.02 [RJ01000001]', '架空の旅路', '夜明けの物語') { New-Item -ItemType Directory -Force (Join-Path $games $n) | Out-Null }
@@ -413,7 +413,7 @@ Describe '照らし合わせの API' -Tag 'rust' {
 }
 
 # 更新の画面（AS の結果・名前の変更）とつながるところ
-Describe '照らし合わせの API：更新の画面と合わせる' -Tag 'rust' {
+Describe '照らし合わせの API：更新の画面と合わせる' {
   $data = Join-Path $TestDrive 'check-upd'
   $games = Join-Path $TestDrive 'ゲーム3u'
   foreach ($n in '架空の冒険2 v1.02 [RJ01000001]', '架空の旅路', '夜明けの物語') { New-Item -ItemType Directory -Force (Join-Path $games $n) | Out-Null }
@@ -436,7 +436,7 @@ Describe '照らし合わせの API：更新の画面と合わせる' -Tag 'rust
   Stop-TestServer $srv
 }
 
-Describe 'サーバー：起動できないとき' -Tag 'rust' {
+Describe 'サーバー：起動できないとき' {
   It 'port がふさがっていれば、ログに理由を書いて 1 で終わる' {
     $data = Join-Path $TestDrive 'busyport'
     New-Item -ItemType Directory -Force $data | Out-Null

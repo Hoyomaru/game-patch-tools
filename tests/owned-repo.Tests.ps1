@@ -30,38 +30,25 @@ Describe '起動ファイル' {
     Test-Path -LiteralPath (Join-Path $root 'owned-launcher.cs') | Should Be $false
     Test-Path -LiteralPath (Join-Path $root 'owned-launcher.ps1') | Should Be $false
   }
+  It '前の PowerShell 版のサーバーと処理、コマンド版はもうない（サーバーは Rust 版の exe だけ）' {
+    $left = @(Get-ChildItem -LiteralPath $root -Filter *.ps1 -File | ForEach-Object Name | Sort-Object)
+    $left -join ', ' | Should Be 'owned-start.ps1, test.ps1'
+  }
   It 'WinForms 版（owned-gui.ps1）と、試し用の起動ファイルはもうない' {
     Test-Path -LiteralPath (Join-Path $root 'owned-gui.ps1') | Should Be $false
     Test-Path -LiteralPath (Join-Path $root '所持チェック（新しい画面）.bat') | Should Be $false
   }
   It 'もうないファイルを案内しているところがない（docs の記録は除く）' {
     $self = Join-Path $root 'tests\owned-repo.Tests.ps1'
-    $hits = @(Get-ChildItem -LiteralPath $root -Recurse -File -Include *.ps1, *.bat, *.js, *.md, *.html, *.css, *.json |
-      Where-Object { $_.FullName -notmatch '\\(docs|\.claude|\.superpowers|\.impeccable|node_modules|bookmark-backups|rename-logs)\\' -and $_.FullName -ne $self } |
-      Where-Object { (Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8) -match 'owned-gui\.ps1|新しい画面）\.bat|WinForms|owned-launcher\.(cs|ps1)' } |
+    $gone = 'owned-gui\.ps1|新しい画面）\.bat|WinForms|owned-launcher\.(cs|ps1)|check-owned\.ps1|owned-restore\.ps1|' +
+      'owned-(web|web-core|web-routes|web-tools|web-library|jobs|core|identify|rename|stores|dedupe|updates|import|library)\.ps1'
+    # -LiteralPath と -Include を一緒に使うと、5.1 では -Include が効かない（全部のファイルを読む）ので、拡張子は Where-Object で見る。
+    # Rust のコメント（*.rs）は前の版の名前を「元にしたもの」として書くので見ない
+    $hits = @(Get-ChildItem -LiteralPath $root -Recurse -File |
+      Where-Object { @('.ps1', '.bat', '.js', '.md', '.html', '.css', '.json') -contains $_.Extension.ToLowerInvariant() } |
+      Where-Object { $_.FullName -notmatch '\\(docs|\.claude|\.superpowers|\.impeccable|node_modules|bookmark-backups|rename-logs|target)\\' -and $_.FullName -ne $self } |
+      Where-Object { (Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8) -match $gone } |
       ForEach-Object { $_.FullName.Substring($root.Length + 1) })
     $hits -join ', ' | Should Be ''
-  }
-}
-
-Describe '書き込みの決まり' {
-  # 本体のスクリプト（tests の中は除く）の中で、$Pattern に当たる行（コメントは除く）を「ファイル:行」で返す
-  function Find-CodeLine([string]$Pattern, [string[]]$Allow = @()) {
-    @(Get-ChildItem -LiteralPath $root -Filter *.ps1 -File | ForEach-Object {
-        $f = $_; $n = 0
-        foreach ($line in [IO.File]::ReadAllLines($f.FullName)) {
-          $n++
-          $code = ($line -replace '^\s*#.*$', '')
-          if ($code -match $Pattern -and -not @($Allow | Where-Object { $code -match $_ }).Count) { "$($f.Name):$n" }
-        }
-      })
-  }
-  It '要求の値を [int]・[bool] でそのまま型に変えない（ConvertTo-Strict* で読む）' {
-    # [int]$null は 0、[bool]'false' は真になり、型の違う値が黙って通ってしまう
-    (Find-CodeLine '\[(int|long|double|bool)\]\$Req\.|\$Req\.Body\.\w+\s*\|\s*ForEach-Object\s*\{\s*\[(int|long|bool)\]') -join ', ' | Should Be ''
-  }
-  It 'owned-links.json は Update-OwnedLinks で読み直してから書く（Save-OwnedLinks を直接呼ばない）' {
-    # 前に読んだ中身を丸ごと書き戻すと、その間にほかで覚えた対応が消える
-    (Find-CodeLine '\bSave-OwnedLinks\b' @('^function Save-OwnedLinks', 'Save-OwnedLinks \$Path \$ulLinks$')) -join ', ' | Should Be ''
   }
 }

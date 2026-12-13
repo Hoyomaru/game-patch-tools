@@ -1,17 +1,11 @@
 ﻿# owned-web-server*.Tests.ps1 で共通に使う関数（サーバーの起動・HTTP・テスト用のデータ）。
 # 名前が *.Tests.ps1 ではないので Pester はこのファイルを直接は回さず、各テストのファイルが . で読み込みます。
 
-$root = Split-Path -Parent $PSScriptRoot
-$script:ServerScript = Join-Path $root 'owned-web.ps1'
-# Rust 版のサーバー（server\）で回すときは、環境変数 OWNED_WEB_EXE に exe のパスを入れる。
-# 入れなければ今の owned-web.ps1 を Windows PowerShell で起動する（引数はどちらも同じ）
-$script:ServerExe = $env:OWNED_WEB_EXE
+. (Join-Path $PSScriptRoot 'server-exe.helpers.ps1')
 
-# サーバーのプロセスを起動する。$ServerArgs は owned-web.ps1 の引数（-DataDir など）
+# サーバーのプロセスを起動する。$ServerArgs はサーバーの引数（-DataDir など）
 function Start-ServerProcess([string[]]$ServerArgs, [switch]$Wait) {
-  if ($script:ServerExe) { $file = $script:ServerExe; $list = $ServerArgs }
-  else { $file = 'powershell.exe'; $list = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "`"$script:ServerScript`"") + $ServerArgs }
-  Start-Process -FilePath $file -PassThru -Wait:$Wait -WindowStyle Hidden -ArgumentList $list
+  Start-Process -FilePath $script:ServerExe -PassThru -Wait:$Wait -WindowStyle Hidden -ArgumentList $ServerArgs
 }
 
 # サーバーを起動し、lock ができるまで待つ。戻り値: @{ Process; Port; Token; DataDir }

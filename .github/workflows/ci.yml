@@ -1,6 +1,7 @@
 # push と pull request のたびに、次をチェックする。時間のかかる Pester は Windows のジョブ 4 つに分けて同時に回す。
 # - AS Patch Finder・拡張機能のテスト（node --test）・lint（Biome）・構文：Ubuntu
-# - 所持チェックの PowerShell の構文・文字コード（UTF-8 BOM 付き）と、Pester のテスト：Windows
+# - 所持チェックのサーバー（Rust。server\）の組み立て（build）と、書き方・Rust のテスト（rust）：Windows
+# - PowerShell の構文・文字コード（UTF-8 BOM 付き）と、Pester のテスト（build で作った exe を使う）：Windows
 #   テストは Windows に最初から入っている Pester 3.4 の書き方なので、Windows PowerShell 5.1 で 3.4 を使って回す
 name: CI
 
@@ -32,7 +33,33 @@ jobs:
       - name: JavaScript の構文
         run: for f in *.js edge-extension/*.js web/*.js web/lib/*.js web/pages/*.js web/ui/*.js; do node --check "$f"; done
 
+  # サーバーの exe（server\target\release\owned-web.exe。所持チェック.exe の名前で置くもの）を 1 回だけ組み立て、pester のジョブに渡す
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: 組み立て
+        working-directory: server
+        run: cargo build --release
+      # 開くたびにターミナルの窓が出ないよう、窓を持たない exe（PE のサブシステムが Windows GUI = 2）か確かめる。
+      # この段は Windows PowerShell 5.1 で動くので、中身は ASCII だけにする
+      - name: 窓を持たない exe か
+        shell: powershell
+        run: |
+          $b = [IO.File]::ReadAllBytes((Resolve-Path server/target/release/owned-web.exe).Path)
+          $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
+          if ($sub -ne 2) { Write-Host "::error::owned-web.exe is not a GUI subsystem exe (subsystem $sub)"; exit 1 }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: owned-web-exe
+          path: server/target/release/owned-web.exe
+          retention-days: 1
+          if-no-files-found: error
+
   pester:
+    needs: build
+    # build が失敗しても飛ばさずに動かし、exe を取れずに落ちるようにする（飛ばされたジョブは、必須のチェックでは通った扱いになる）
+    if: ${{ !cancelled() }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -43,6 +70,10 @@ jobs:
     name: pester (${{ matrix.shard }})
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: owned-web-exe
+          path: exe
       # Actions は run の中身を BOM なしの一時ファイルにして動かすので、日本語を含むこの段は PowerShell 7（pwsh）で動かす。
       # 構文は、所持チェックを実際に動かす Windows PowerShell 5.1 で調べる（渡すコマンドは ASCII だけにする）
       - name: PowerShell の構文と文字コード
@@ -67,6 +98,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
+          $env:OWNED_WEB_EXE = (Resolve-Path exe/owned-web.exe).Path
           $shards = @{
             bookmarks = @('owned-web-server-bookmarks.Tests.ps1', 'owned-restore.Tests.ps1')
             folders   = @('owned-web-server-folders.Tests.ps1', 'owned-web-server-import.Tests.ps1')
@@ -83,8 +115,7 @@ jobs:
           Import-Module Pester -RequiredVersion 3.4.0
           Invoke-Pester -Script @($files | ForEach-Object { "tests/$_" }) -EnableExit
 
-  # Rust 版のサーバー（server\。組み立てた物を「所持チェック.exe」の名前で置く）。
-  # 書き方の確認（rustfmt・clippy）と Rust のテストのあと、組み立てた exe でサーバーのテストのうち -Tag 'rust' の付いたものを回す
+  # Rust 版のサーバー（server\）の書き方の確認（rustfmt・clippy）と Rust のテスト。サーバーの HTTP のテストは pester のジョブで回す
   rust:
     runs-on: windows-latest
     defaults:
@@ -98,25 +129,3 @@ jobs:
         run: cargo clippy --release --all-targets -- -D warnings
       - name: Rust のテスト
         run: cargo test --release
-      - name: 組み立て
-        run: cargo build --release
-      # 開くたびにターミナルの窓が出ないよう、窓を持たない exe（PE のサブシステムが Windows GUI = 2）か確かめる。
-      # この段は Windows PowerShell 5.1 で動くので、中身は ASCII だけにする
-      - name: 窓を持たない exe か
-        shell: powershell
-        run: |
-          $b = [IO.File]::ReadAllBytes((Resolve-Path target/release/owned-web.exe).Path)
-          $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
-          if ($sub -ne 2) { Write-Host "::error::owned-web.exe is not a GUI subsystem exe (subsystem $sub)"; exit 1 }
-      # この段は Windows PowerShell 5.1 で動くので、中身は ASCII だけにする
-      - name: Rust 版でサーバーのテスト
-        shell: powershell
-        working-directory: .
-        run: |
-          $env:OWNED_WEB_EXE = (Resolve-Path server/target/release/owned-web.exe).Path
-          if (-not (Get-Module -ListAvailable Pester | Where-Object Version -eq '3.4.0')) {
-            Install-Module Pester -RequiredVersion 3.4.0 -Force -SkipPublisherCheck -Scope CurrentUser
-          }
-          Import-Module Pester -RequiredVersion 3.4.0
-          $files = @(Get-ChildItem tests -Filter 'owned-web-server*.Tests.ps1' | ForEach-Object { "tests/$($_.Name)" }) + @('tests/owned-restore.Tests.ps1')
-          Invoke-Pester -Script $files -Tag rust -EnableExit

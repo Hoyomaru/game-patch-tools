@@ -2,8 +2,8 @@
 # ・cargo（Rust）があれば、Rust 版のサーバー（server\）を組み立てて、このフォルダの「所持チェック.exe」に置く
 #   （変わっていなければ組み立てはすぐ終わる。git pull で server\ が変わったときだけ組み立て直す）
 # ・「所持チェック.exe」を起動する。exe は窓を持たないので、ターミナルの窓は残らない
-# ・exe がなく、作ることもできないときは、PowerShell 版（owned-web.ps1）を窓なしで起動し、Release から exe を取るよう知らせる
-#   （PowerShell 版を残している間だけ。段 8 後半でなくす）
+# ・exe がないとき、前の起動役（C# の 所持チェック.exe。もう消した PowerShell 版を起動するもの）のままのときは、
+#   起動せずに、Release から exe を取るよう知らせる
 # Release の ZIP で入れた人は「所持チェック.exe」（かデスクトップのショートカット）から直接開けるので、これは使わない。
 # .bat に日本語の名前を書くと、日本語でない Windows で化けるので、名前はここで扱う
 param(
@@ -15,13 +15,13 @@ param(
 $ErrorActionPreference = 'Stop'
 $LauncherName = '所持チェック'
 $ReleaseUrl = 'https://github.com/Hoyomaru/game-patch-tools/releases/latest'
+$script:LastNotice = ''
 
 function Get-StartPaths([string]$Dir) {
   [pscustomobject]@{
     Exe      = Join-Path $Dir "$LauncherName.exe"
     Manifest = Join-Path $Dir 'server\Cargo.toml'
     Built    = Join-Path $Dir 'server\target\release\owned-web.exe'
-    Script   = Join-Path $Dir 'owned-web.ps1'
   }
 }
 
@@ -57,43 +57,53 @@ function Invoke-ServerBuild([string]$Cargo, [string]$Manifest) {
   $true
 }
 
-# owned-web.ps1 を窓なしの PowerShell で起動する（exe がないときだけ）
-function Start-HiddenServer([string]$Script, [string]$Dir) {
-  $ps = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
-  $psi = New-Object Diagnostics.ProcessStartInfo $ps, "-NoProfile -ExecutionPolicy Bypass -STA -File `"$Script`""
-  $psi.UseShellExecute = $false
-  $psi.CreateNoWindow = $true
-  $psi.WorkingDirectory = $Dir
-  [Diagnostics.Process]::Start($psi).Dispose()
+# .NET の exe か（前の起動役は C# で作った .NET の exe。Rust 版はちがう）。
+# PE の見出しのデータの表の 15 番目（CLR の見出し）があれば .NET
+function Test-DotNetExe([string]$Path) {
+  try {
+    $b = [IO.File]::ReadAllBytes($Path)
+    if ($b.Length -lt 0x40 -or $b[0] -ne 0x4D -or $b[1] -ne 0x5A) { return $false }
+    $opt = [BitConverter]::ToInt32($b, 0x3c) + 24
+    if ($opt -lt 24 -or $b.Length -lt $opt + 2) { return $false }
+    $magic = [BitConverter]::ToUInt16($b, $opt)
+    if ($magic -eq 0x10b) { $dirs = $opt + 96 } elseif ($magic -eq 0x20b) { $dirs = $opt + 112 } else { return $false }
+    if ($b.Length -lt $dirs + 15 * 8) { return $false }
+    if ([BitConverter]::ToUInt32($b, $dirs - 4) -lt 15) { return $false }
+    [BitConverter]::ToUInt32($b, $dirs + 14 * 8) -ne 0
+  } catch { $false }
 }
 
 function Show-StartNotice([string]$Text) {
+  $script:LastNotice = $Text
   if ($Quiet) { return }
   try {
     Add-Type -AssemblyName System.Windows.Forms
     # 手前に出す（ほかの窓の後ろに隠れると気づかれない）
     $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }
-    try { [void][System.Windows.Forms.MessageBox]::Show($owner, $Text, $LauncherName, 'OK', 'Information') } finally { $owner.Dispose() }
+    try { [void][System.Windows.Forms.MessageBox]::Show($owner, $Text, $LauncherName, 'OK', 'Warning') } finally { $owner.Dispose() }
   } catch { }
 }
 
-# 組み立て（cargo があれば）→ 起動。戻り値は起動のしかた（exe / fallback）
+# 組み立て（cargo があれば）→ 起動。戻り値：exe（起動した）・missing（exe がない）・old（前の起動役のまま）
 function Start-Owned([string]$Dir, [string]$Cargo, [switch]$NoStart) {
   $p = Get-StartPaths $Dir
   if (Invoke-ServerBuild $Cargo $p.Manifest) { [void](Update-LauncherExe $p.Built $p.Exe) }
-  if (Test-Path -LiteralPath $p.Exe -PathType Leaf) {
-    if (-not $NoStart) {
-      $psi = New-Object Diagnostics.ProcessStartInfo $p.Exe
-      $psi.UseShellExecute = $false
-      $psi.WorkingDirectory = $Dir
-      [Diagnostics.Process]::Start($psi).Dispose()
-    }
-    return 'exe'
+  $get = "$ReleaseUrl から ZIP を取り、中の $LauncherName.exe をこのフォルダに置いてください（Rust を入れていれば、自動で組み立てます）。"
+  if (-not (Test-Path -LiteralPath $p.Exe -PathType Leaf)) {
+    Show-StartNotice "$LauncherName.exe がありません。`n`n$get"
+    return 'missing'
   }
-  if (-not $NoStart) { Start-HiddenServer $p.Script $Dir }
-  # 知らせは起動のあと（閉じるのを待たずに開く）
-  Show-StartNotice "$LauncherName.exe がありません。`n`n$ReleaseUrl から ZIP を取り、中の $LauncherName.exe をこのフォルダに置いてください（Rust を入れていれば、自動で組み立てます）。`n`n今回は前の版（PowerShell）で開きます。"
-  'fallback'
+  if (Test-DotNetExe $p.Exe) {
+    Show-StartNotice "$LauncherName.exe が前の版（PowerShell 版を起動するもの）のままです。PowerShell 版はなくなったので、この exe では開けません。`n`n$get"
+    return 'old'
+  }
+  if (-not $NoStart) {
+    $psi = New-Object Diagnostics.ProcessStartInfo $p.Exe
+    $psi.UseShellExecute = $false
+    $psi.WorkingDirectory = $Dir
+    [Diagnostics.Process]::Start($psi).Dispose()
+  }
+  'exe'
 }
 
 if ($MyInvocation.InvocationName -ne '.') { [void](Start-Owned $Dir $Cargo -NoStart:$NoStart) }

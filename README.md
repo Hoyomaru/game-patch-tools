@@ -21,7 +21,7 @@
 
 ### 必要なもの
 
-- Windows 10・11（64 ビット。追加のインストールは不要。Edge のブックマークを戻すときは、Windows に入っている PowerShell 5.1 を使います）
+- Windows 10・11（64 ビット。追加のインストールは不要）
 - Edge（画面を開くため。Windows に最初から入っています）
 - Chrome か Edge のブックマーク
 
@@ -38,6 +38,7 @@
 - 初めて開いたときは、デスクトップに「所持チェック」のショートカットを置きます。次からはそこから開けます。ショートカットを消しても、置き直しません（このフォルダの `所持チェック.exe` から開けます）
 - `所持チェック.exe` は窓を持たないので、ターミナルの窓は出ません（`.bat` から開くと、ターミナルの窓が一瞬出ます）
 - 以前の版（PowerShell で動く画面）から使っている人も、デスクトップのショートカットはそのまま使えます（同じ `所持チェック.exe` を開きます）
+- 以前の版の `所持チェック.exe`（PowerShell の画面を起動するもの）は、PowerShell の画面がなくなったので使えません。新しい Release の ZIP で上書きします。git の場合は、Rust があれば `所持チェック.bat` が組み立てて置き換えます（なければ、置き換えるよう知らせます）
 
 - 窓を閉じると、少しして裏のサーバーも止まります（左下の「終了」でもすぐ止まります）。消す・名前を変えるなどの処理の途中なら、区切りまで進めてから止まります
 - 2 回起動しても 1 つだけ動きます（2 回目は、動いている画面を開きます）
@@ -207,7 +208,6 @@ Steam・FANZA・BOOTH・Getchu・DiGiket など、DLsite 以外で買った作�
 - 拡張機能は「実行する」を押したときだけ書き換えます。ほかのサイトのリンクから開かれても、押さなければ何も変わりません
 - 拡張機能が動くのは DLsite のページだけで、ネットには何も送りません。権限はブックマークだけです
 - 同期がオンの Chrome などのブックマークは書き換えません（確かめているのが Edge だけのため）。ブラウザで直接操作してください
-- コマンド版（`check-owned.ps1 -Prune`）は、同期がオンのブックマークは消しません
 
 ### 保存されるもの・安全のこと
 
@@ -288,29 +288,13 @@ RJ番号のリストを1件ずつASで検索して、見つかったスレッド
 |---|---|
 | `所持チェック.exe` | 画面のサーバー（`server/` を組み立てた物。窓を持たない）。Release の ZIP に入っている。git には入らない |
 | `所持チェック.bat` | git で入れたときの起動用（`owned-start.ps1` を呼ぶ。日本語の名前は .bat に書かない） |
-| `owned-start.ps1` | Rust があれば `server/` を組み立てて `所持チェック.exe` に置き、起動する。exe がなく作れもしないときは、PowerShell 版のサーバーで起動して、Release から exe を取るよう知らせる |
-| `owned-web.ps1` | 前の画面のサーバー（PowerShell 版。Rust 版に入れ替えた。exe がないときの予備として、段 8 後半まで残す） |
-| `owned-web-routes.ps1` | 画面の操作（設定・更新・新しい版の取り込み・照らし合わせ） |
-| `owned-web-tools.ps1` | 画面の操作（フォルダ名・重なった作品・ブックマーク） |
-| `owned-web-library.ps1` | 画面の操作（ライブラリ：集め直す・一覧・印とメモ・起動と遊んだ時間・表紙） |
-| `owned-web-core.ps1` | 画面のための判定（要求の確かめ・画面のファイルの場所・状態ファイル） |
-| `owned-jobs.ps1` | 画面の裏の処理（進み具合・やめる） |
-| `owned-restore.ps1` | Edge が終わるのを待って、Edge のブックマークをバックアップで戻す別プロセス（PowerShell 版のサーバーが使う。Rust 版は `所持チェック.exe -Restore …` で同じことをする。PowerShell 版と一緒に段 8 後半で消す） |
+| `owned-start.ps1` | Rust があれば `server/` を組み立てて `所持チェック.exe` に置き、起動する。exe がないときや、前の版の exe（C# で作った、PowerShell の画面を起動するもの）のままのときは、起動せずに Release から exe を取るよう知らせる |
 | `web/` | 画面の HTML・CSS・JavaScript（ビルドなし） |
 | `web/app.js` | 画面の骨組み：API・知らせ・裏の処理の進み具合・ページの寿命（`mount(root, ctx)`。閉じると通信・待ち・帯・確認の欄が止まる）・メニュー |
 | `web/ui/common.js`・`web/ui/bookmark-ops.js` | ページで共通の部品（フォルダを開く・リンク・長い一覧・フォーカスを保つ描き直し）と、確認の欄・ブックマークを書き換える流れ |
 | `web/lib/` | DOM を触らない処理（表示の形・裏の処理の様子を聞き続ける `job.js`）。node のテストから読み込む |
-| `owned-core.ps1` | 判定・追加・削除の処理本体 |
-| `owned-identify.ps1` | ブックマークにない作品の見つけ方と DLsite の検索 |
-| `owned-rename.ps1` | フォルダ名をそろえる処理 |
-| `owned-stores.ps1` | DLsite 以外のお店（Steam・FANZA・BOOTH・Getchu・DiGiket）と自分で入れた作品名 |
-| `owned-dedupe.ps1` | 重なった作品を片付ける処理（セーブを見つけて退避し、残すほうへ写す） |
-| `owned-updates.ps1` | 更新がある作品を選び、フォルダ名の版を書き換える処理 |
-| `owned-import.ps1` | 新しい版を取り込む処理（展開：zip は .NET、7z・rar は 7-Zip か tar.exe・セーブの引き継ぎ・古い版の片付け） |
-| `owned-library.ps1` | ライブラリの処理（目録・印とメモ・起動する exe の見つけ方・遊んだ時間の数え方・表紙の取得・名前を変えた・消したあとの目録と記録の直し方） |
-| `check-owned.ps1` | 所持チェックのコマンド版 |
-| `test.ps1` | テストをまとめて回す（node のテストと、Pester をファイルごとに同時に） |
-| `server/` | 画面のサーバー（Rust。`owned-web.ps1` から入れ替えた。組み立てた物を `所持チェック.exe` の名前で置く）。土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んだ時間）・フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す（Edge のときは、自分の exe を `-Restore` 付きの別プロセスで起動し、Edge が終わるのを待って戻す。`server/src/restore.rs`）・フォルダやファイルを選ぶ窓（エクスプローラーと同じ形）・初めてのときにデスクトップへ置くショートカット（置き場の `owned-first-run.done` で 1 回だけにする） |
+| `test.ps1` | テストをまとめて回す（node のテスト、サーバーの exe の組み立て、Pester をファイルごとに同時に） |
+| `server/` | 画面のサーバー（Rust。前の PowerShell 版を書き直したもの。組み立てた物を `所持チェック.exe` の名前で置く）。土台（待ち受け・合言葉・二重起動の防止・画面のファイル・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んだ時間）・フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す（Edge のときは、自分の exe を `-Restore` 付きの別プロセスで起動し、Edge が終わるのを待って戻す。`server/src/restore.rs`）・フォルダやファイルを選ぶ窓（エクスプローラーと同じ形）・初めてのときにデスクトップへ置くショートカット（置き場の `owned-first-run.done` で 1 回だけにする） |
 | `edge-extension/` | 同期がオンの Edge のブックマークを書き換える拡張機能（所持チェック ブックマーク係） |
 | `as-patch-finder.user.js` | AS Patch Finder |
 
@@ -320,9 +304,9 @@ PowerShell 5.1 は BOM のない ps1 を日本語の文字コード（CP932）�
 
 ### ファイルの保存
 
-ファイルは `Write-TextFileSafely`（`owned-core.ps1`）で書きます。横の `.tmp` に書いてから差し替えるので、途中で止まっても元のファイルは壊れません。ウイルス対策ソフトや検索インデックスが一瞬ファイルを開いていると差し替えに失敗するので、そのとき（IOException）だけ、少しずつ長く待って最大 5 回やり直します（合計約 2.5 秒）。フォルダが無いなど、待っても直らないものはすぐ失敗にします。
+ファイルは `write_text_safely`（`server/src/fsx.rs`）で書きます。横の `.tmp` に書いてから差し替えるので、途中で止まっても元のファイルは壊れません。ウイルス対策ソフトや検索インデックスが一瞬ファイルを開いていると差し替えに失敗するので、そのとき（IOException）だけ、少しずつ長く待って最大 5 回やり直します（合計約 2.5 秒）。フォルダが無いなど、待っても直らないものはすぐ失敗にします。
 
-AS Patch Finder は 1 作品調べるたびに全部の結果を送ってくるので、`as-results.json` には毎回書かず、途中の結果はメモリに置いて 30 秒ごとにまとめて書きます（`Save-ASPending`）。調べ終えたとき・TSV を読み込んだとき・所持チェックを終えるときは、すぐ書きます。状態を読む・書く所は、メモリの途中結果を重ねる `Read-WebStateNow`・`Save-WebStateNow` を使います（`Read-WebState` をそのまま使うと、古い結果が見えたり、途中の結果を古いファイルで上書きしたりします）。読んだ AS の結果（`ConvertFrom-ASRows` の戻り値）は `Get-ASInfo` が使い回します。同じ結果かどうかは、ファイルの更新日時と大きさ（メモリの途中結果なら置くたびに変わる世代）・受け取った日時・行の数で見分けます。戻り値は使い回すので書き換えず、重ねるときは写してから使います（`Get-ASInfoForCheck`）。
+AS Patch Finder は 1 作品調べるたびに全部の結果を送ってくるので、`as-results.json` には毎回書かず、途中の結果はメモリに置いて 30 秒ごとにまとめて書きます（`save_pending`）。調べ終えたとき・TSV を読み込んだとき・所持チェックを終えるときは、すぐ書きます。状態を読む・書く所は、メモリの途中結果を重ねる `read_now`・`save_now`（`server/src/updates.rs`）を使います（`read_web_state` をそのまま使うと、古い結果が見えたり、途中の結果を古いファイルで上書きしたりします）。
 
 ### テスト
 
@@ -332,13 +316,15 @@ AS Patch Finder のバージョンの読み取りや最新の判定、画面の�
 node --test "tests/*.test.js"
 ```
 
-所持チェック（`owned-*.ps1`）を変えたら、Pester のテストで確かめます（Windows に最初から入っている Pester 3.4 で動きます）。`test.ps1` は上の node のテストと、Pester をファイルごとに 8 本同時に回します（約 40 秒。1 本ずつだと約 3 分）。
+所持チェックのサーバー（`server/`）や起動（`owned-start.ps1`）を変えたら、Pester のテストで確かめます（Windows に最初から入っている Pester 3.4 で動きます）。`test.ps1` は上の node のテストのあと、サーバーの exe を組み立て（`cargo build --release`。Rust がないときは組み立て済みの物を使う）、Pester をファイルごとに 8 本同時に回します（約 40 秒）。
 
 ```
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1
 ```
 
-1 つのファイルだけなら `-Filter owned-dedupe`、Pester を 1 本ずつ回すなら `powershell.exe -NoProfile -Command "Invoke-Pester -Script tests -EnableExit"`。サーバーを起動するテストはファイルごとに別の port を使っているので、新しく足すときもほかのファイルと重ならない port にします。
+1 つのファイルだけなら `-Filter owned-web-server-library`、exe を組み立て直さないなら `-NoBuild`。サーバーを起動するテストはファイルごとに別の port を使っているので、新しく足すときもほかのファイルと重ならない port にします。
+
+サーバーのテスト（`tests/owned-web-server*.Tests.ps1`）は、組み立てた exe（`server\target\release\owned-web.exe`。環境変数 `OWNED_WEB_EXE` があればそのパス）を起動して、HTTP で確かめます。Edge のブックマークを戻す別プロセスのテスト（`tests/owned-restore.Tests.ps1`）は、同じ exe を `-Restore …` 付きで動かします。exe の場所は `tests/server-exe.helpers.ps1` で決め、exe がなければ組み立て方を出して止まります。Rust は https://rustup.rs から入れます。
 
 JavaScript は Biome の lint でも確かめます（設定は `biome.json`。書式は見ません）。package.json は作らず、版を固定して npx で動かします。指摘が誤りのときは、その行に `biome-ignore` と理由を書きます。
 
@@ -346,16 +332,7 @@ JavaScript は Biome の lint でも確かめます（設定は `biome.json`。�
 npx --yes @biomejs/biome@2.6.10 lint
 ```
 
-Rust 版のサーバー（`server/`）は、PowerShell 版と同じ引数で起動し、同じ HTTP のテストで確かめます。`tests/owned-web-server*.Tests.ps1` は、環境変数 `OWNED_WEB_EXE` に exe のパスがあればそれを、なければ `owned-web.ps1` を起動します。Edge のブックマークを戻す別プロセスのテスト（`tests/owned-restore.Tests.ps1`）も同じく、`OWNED_WEB_EXE` があれば `exe -Restore …` を動かします。サーバーのテストの `Describe` には、どれも `-Tag 'rust'` を付けます（Rust 版で回すもの。新しく足すときも付けます）。Rust は https://rustup.rs から入れます。
-
-作品名の整え・RJ 番号の式・似かたの計算は、`cargo test` が `powershell.exe` で `owned-core.ps1` を読み込み、同じ作品名（`tests/fixtures/normalize-titles.txt` と、部品を組み合わせて作った約 2,000 件）を両方に通して、答えが同じかを比べます。PowerShell 版の正規表現は `server/src/patterns.rs` に写してあり、`owned-core.ps1` の式を変えるとテストが落ちます。.NET Framework と Rust で文字の扱いがちがう所（小文字にする表・NFKC・正規表現の文字の組）は、PowerShell 5.1 で全部の文字を試して作った表（`server/src/dotnet_tables.rs`）で合わせています。
-照らし合わせも同じように比べます。テストの中で作り物の気になるリスト（テキスト・HTML・CSV・Session Buddy のような JSON・Bookmarks・UTF-16）とゲームフォルダ（開けないフォルダも含む）を作り、`Read-Wishlist`・`Get-GameCandidates`（深さ 1〜3）・`Compare-Owned`（確かめた対応のあり・なし）の答えを比べます。作品名の `&amp;` などを戻す表（`server/src/html_entities.rs`）は、.NET Framework の表から写したものです。
-更新も同じように比べます。版の読み書き（`Get-FolderVersion`・`ConvertTo-FolderVersionText`・`New-VersionedName`・`Test-VersionReadBack`・`ConvertTo-SafeFileName`。作った名前 1,500 件）、AS Patch Finder の結果の読み込み（`ConvertFrom-ASRows`。列の並び・名前を変えたもの 60 通り）、状態ファイル `as-results.json` の読み書き（壊れたもの・型のちがう値も）、持っている作品集め（`Get-OwnedWorks`。ブックマークのバックアップ・確かめた対応も）の答えを比べます。
-新しい版の取り込みも同じように比べます。取り込みの計画（`Get-ImportPlan`。古い版・選ぶもの・版の組み合わせ約 1,000 通り）、アーカイブの名前の確かめ（`Get-ImportArchiveProblem`）と展開のエラーの文（`ConvertTo-ImportExpandError`）、中身の場所・ゲームの印・セーブ探し（`Get-ImportContentRoot`・`Get-GameRoot`・`Test-GameFolder`・`OwnedScan`）、セーブの行き先（`Get-SaveTargetRels`）、.NET が CP932 の名前で作った zip の展開（外へ書き出す名前・使えない名前も）を比べます。7z・rar の展開（7-Zip・tar.exe）は、手元にあるものだけで確かめます。
-ライブラリも同じように比べます。名前の番号と表紙の鍵（`Get-WorkCode`・`Get-LibraryCoverKey`）、印とメモ（`Set-LibraryNote`）、名前を変えた・消したあとの目録と記録の書き換え（`Move-LibraryPaths`・`Remove-LibraryPaths`・`Merge-LibraryNote`。作った組み合わせ 200 通り）、起動できる exe とその並び（`Get-GameExes`。並びは `Sort-Object` と同じく Windows の国の設定の並び）、作品の単位と目録の行（`Get-WorkUnits`・`Get-LibraryItems`）、お店のページから作品名と表紙の URL を読む所（`Get-StoreSourceTitle`・`Get-StoreSourceCover`・`Resolve-StoreCoverUrl`）、DLsite の作品情報（`ConvertFrom-DLsiteInfo`）、見つからない作品を外す所（`Remove-LibraryGone`）を比べます。表紙を本当にネットから取る所と、ゲームを本当に起動する所は、テストでは作り物に置き換えています。
-フォルダ名をそろえる・重なった作品も同じように比べます。名前で比べる形・版の種類・体験版・パッチの見分け（`Get-WorkNameKey`・`Get-WorkEdition`・`Test-TrialName`・`Test-PatchName`）、検索する言葉と短くした言葉（`New-SearchTerm`・`Get-SearchFallbacks`）、貼られた URL から番号を読む所（`ConvertTo-StoreCode`）、版の比べ方（`Compare-WorkVersion`）、readme から作品名を読む所（`Get-ReadmeTitleFromText`）、新しい名前（`New-RenameName`）、DLsite の検索の返事と URL（`ConvertFrom-DLsiteSearch`・`Get-DLsiteSearchUrl`）、組を作って残すものを決める所（`Get-DuplicateGroups`・`Set-DefaultKeep`）、ブックマークにない作品の見分けと手がかり（`Get-UnknownTargets`。中の番号・ゲームの中の作品名・readme・exe・steam_appid.txt）を比べます。PowerShell 5.1 の `Sort-Object` は、同じ値のものの並びが .NET 4.0 の安定でない並べ替えで決まるので、Rust 版も同じ並べ替え（`server/src/values.rs` の `ps_sort`）を使います。DLsite の検索とお店から作品名を取る所は、テストでは作り物に置き換えています。
-
-まとめて追加・AS で見つかった作品をまとめるも同じように比べます。テストの中で作り物の Bookmarks（大文字の項目名・数でない id・同じ id・DLsite でない URL を混ぜたもの）を 200 個作り、`Add-BookmarksToFolder`・`Move-BookmarksToSubfolder` に通して、足した・移した名前と書き換えたあとのファイル（新しく作る guid と時刻は除く）が同じかを比べます。
+Rust 版のサーバーは、書き方（rustfmt・clippy）と Rust のテスト（`cargo test`）でも確かめます。Rust 版は前の PowerShell 版と同じ答えになるように書き直し、段 8 までは同じ入力（作品名・気になるリスト・フォルダ・AS の結果・取り込みの計画・ライブラリ・ブックマークなど）を両方に通して比べていました。前の版を消したので、その比べるテストも消しました。.NET Framework と Rust で文字の扱いがちがう所（小文字にする表・NFKC・正規表現の文字の組）は、PowerShell 5.1 で全部の文字を試して作った表（`server/src/dotnet_tables.rs`）で合わせています。作品名の `&amp;` などを戻す表（`server/src/html_entities.rs`）は、.NET Framework の表から写したものです。PowerShell 5.1 の `Sort-Object` と同じ並べ替え（同じ値のものの並びも）は `server/src/values.rs` の `ps_sort` です。
 
 フォルダ・ファイルを選ぶ窓は、テストでは出せないので、`cargo test --release -- --ignored` で確かめます（画面のある PC で、窓を出して「キャンセル」「フォルダーの選択」を押したことにします）。CI では回しません。
 
@@ -364,14 +341,11 @@ cd server
 cargo fmt --check
 cargo clippy --release --all-targets -- -D warnings
 cargo test --release
-cargo build --release
 cd ..
-$env:OWNED_WEB_EXE = (Resolve-Path server\target\release\owned-web.exe).Path
-powershell.exe -NoProfile -Command "Invoke-Pester -Script ((Get-ChildItem tests -Filter 'owned-web-server*.Tests.ps1').FullName + 'tests\owned-restore.Tests.ps1') -Tag rust -EnableExit"
 ```
 
-GitHub に push すると、CI（`.github/workflows/ci.yml`）で上の 3 つと、`*.ps1` の構文・文字コード（UTF-8 BOM 付きか）のチェックが走ります。Rust 版のサーバーは別のジョブ `rust` で、上の Rust のコマンドと `-Tag 'rust'` のテストを回し、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめます。
-Release を作ると（`gh release create vX.Y.Z`）、`.github/workflows/release.yml` が exe を組み立てて `所持チェック.exe` にし、そのタグの中身と合わせた `game-patch-tools-vX.Y.Z.zip` を Release に付けます。JavaScript は Ubuntu、Pester は Windows のジョブ 4 つに分けて同時に回します（時間のかかるファイルの振り分けは ci.yml の `$shards`。書いていないファイルは `rest` で回ります）。
+GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の node のテスト・lint・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で 1 回だけ組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめて、Pester のジョブに渡します。Pester は Windows のジョブ 4 つ（`pester (rest)` など）に分けて同時に回し、`rest` では `*.ps1` の構文・文字コード（UTF-8 BOM 付きか）も確かめます（時間のかかるファイルの振り分けは ci.yml の `$shards`。書いていないファイルは `rest` で回ります）。Rust の書き方とテストはジョブ `rust` です。
+Release を作ると（`gh release create vX.Y.Z`）、`.github/workflows/release.yml` が exe を組み立てて `所持チェック.exe` にし、そのタグの中身と合わせた `game-patch-tools-vX.Y.Z.zip` を Release に付けます。
 
 ### AS Patch Finder の更新の出し方
 

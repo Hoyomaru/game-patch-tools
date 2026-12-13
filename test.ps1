@@ -1,7 +1,8 @@
 ﻿<#
   test.ps1  —  テストをまとめて回す（手元用）
 
-  node --test のあと、Pester のテストをファイルごとに別の Windows PowerShell で同時に回します。
+  node --test のあと、サーバーの exe（Rust。server\）を組み立ててから、Pester のテストをファイルごとに別の Windows PowerShell で同時に回します。
+  サーバーのテストは server\target\release\owned-web.exe を起動します（tests/server-exe.helpers.ps1。cargo がないときは、組み立て済みの物を使う）。
   1 本ずつだと約 3 分かかるところが、8 本同時で約 40 秒になります。
   サーバーを起動するテストは、ファイルごとに別の port を使っているので、同時に回しても取り合いません
   （新しいテストでサーバーを起動するときも、ほかのファイルと重ならない port にしてください）。
@@ -10,13 +11,15 @@
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Filter owned-web*   # 名前で絞る（Pester だけ回す）
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Parallel 4          # 同時に回す数
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1 -NoBuild             # exe を組み立て直さない
 
   CI（.github/workflows/ci.yml）はこれを使わず、Pester を 4 つのジョブに分けて回します。
 #>
 [CmdletBinding()]
 param(
   [int]$Parallel = [Math]::Min(8, [Environment]::ProcessorCount),
-  [string]$Filter = ''
+  [string]$Filter = '',
+  [switch]$NoBuild
 )
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
@@ -30,6 +33,19 @@ if (-not $Filter) {
     Write-Host 'node のテストが通りません（node --test "tests/*.test.js" で詳しく見られます）' -ForegroundColor Red
     $bad++
   }
+}
+
+$cargo = Get-Command cargo -ErrorAction SilentlyContinue
+if (-not $NoBuild -and $cargo) {
+  Write-Host '== cargo build --release（サーバーの exe）' -ForegroundColor Cyan
+  # cargo は進み具合を stderr に書くので、ここだけ止まらないようにする
+  $ErrorActionPreference = 'Continue'
+  & $cargo.Source build --release --manifest-path server\Cargo.toml 2>&1 | Select-Object -Last 1 | ForEach-Object { Write-Host "   $_" }
+  $built = $LASTEXITCODE
+  $ErrorActionPreference = 'Stop'
+  if ($built -ne 0) { Write-Host 'サーバーの exe を組み立てられません' -ForegroundColor Red; exit 1 }
+} elseif (-not (Test-Path -LiteralPath 'server\target\release\owned-web.exe')) {
+  Write-Host 'サーバーの exe（server\target\release\owned-web.exe）がありません。サーバーのテストは落ちます（Rust を入れると組み立てます）' -ForegroundColor Yellow
 }
 
 $pattern = if ($Filter) { "$Filter.Tests.ps1" } else { '*.Tests.ps1' }
