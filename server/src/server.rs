@@ -216,6 +216,7 @@ impl App {
         crate::library::register(&mut app);
         crate::tools::register(&mut app);
         crate::bookmark_tools::register(&mut app);
+        crate::shell::register(&mut app);
         app
     }
 
