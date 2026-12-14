@@ -63,14 +63,6 @@ pub fn has_exited(p: &mut Child) -> bool {
     p.try_wait().unwrap().is_some()
 }
 
-/// BOM なしの UTF-8 で書く（親のフォルダも作る）
-pub fn write(path: &Path, text: &str) {
-    if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d).unwrap();
-    }
-    std::fs::write(path, text).unwrap();
-}
-
 /// BOM を外して JSON として読む
 pub fn read_json(path: &Path) -> Value {
     let t = std::fs::read_to_string(path).unwrap();
@@ -188,20 +180,6 @@ impl Server {
         r.body
     }
 
-    /// 裏の処理を始めて、終わるまで待つ（Invoke-JobWait）
-    pub fn job_wait(&self, path: &str, body: &Value) -> Value {
-        let id = self.api("POST", path, Some(body))["id"].as_str().unwrap().to_string();
-        let until = Instant::now() + Duration::from_secs(60);
-        while Instant::now() < until {
-            let j = self.api("GET", &format!("/api/jobs/{id}"), None);
-            if j["state"] != "running" {
-                return j;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        panic!("job が 60 秒で終わりませんでした");
-    }
-
     /// 「終了」を送って終わるのを待ち、終わらなければ止める（Stop-TestServer）
     pub fn stop(&mut self) {
         if !has_exited(&mut self.process) {
@@ -264,37 +242,6 @@ pub fn http(port: u16, method: &str, path: &str, body: Option<&str>, headers: &[
     Res { status, body, headers }
 }
 
-/// 架空の Bookmarks（フォルダ「ブックマーク バー / 架空の棚」に DLsite の作品 4 つ。New-TestBookmarks）
-pub fn new_test_bookmarks(path: &Path, synced: bool) {
-    let u = |code: &str, name: &str| json!({ "type": "url", "name": format!("{name} | DLsite"), "url": format!("https://www.dlsite.com/maniax/work/=/product_id/{code}.html") });
-    let mut o = json!({
-        "roots": {
-            "bookmark_bar": { "name": "ブックマーク バー", "type": "folder", "children": [
-                { "name": "架空の棚", "type": "folder", "children": [
-                    u("RJ01000001", "架空の冒険2"), u("RJ01000006", "架空の旅路"),
-                    u("RJ01000007", "夜明けの物語 外伝の章"), u("RJ01000009", "どこにもない作品")
-                ] }
-            ] },
-            "other": { "name": "その他のブックマーク", "type": "folder", "children": [] }
-        },
-        "version": 1
-    });
-    if synced {
-        o["sync_metadata"] = json!("abc");
-    }
-    write(path, &serde_json::to_string_pretty(&o).unwrap());
-}
-
-/// 更新・ライブラリ用の設定（New-UpdatesData）
-pub fn new_updates_data(dir: &Path, game_dirs: &[&Path]) {
-    let dirs: Vec<String> = game_dirs.iter().map(|p| s(p)).collect();
-    write(
-        &dir.join("owned-gui-settings.json"),
-        &json!({ "Sources": [], "GameDirs": dirs, "Depth": 2, "Threshold": 0.6, "BookmarkFolder": "", "ExtensionReady": false })
-            .to_string(),
-    );
-}
-
 /// AS の結果の見出し（$script:Head）
 pub fn head() -> Value {
     json!(
@@ -302,40 +249,6 @@ pub fn head() -> Value {
             .split('\t')
             .collect::<Vec<_>>()
     )
-}
-
-/// AS の結果の 1 行（Row）
-pub fn row(code: &str, ver: &str, local: &str, cmp: &str) -> Value {
-    let line =
-        format!("{code}\tスレッド\tコード\t★\t{ver}\t\t\thttps://example.invalid/{code}\tタイトル {code}\t\t持っている\t{local}\t{cmp}");
-    json!(line.split('\t').collect::<Vec<_>>())
-}
-
-/// 見出しと行を TSV にする（AS の結果のファイルと同じ形）
-pub fn tsv(rows: &[Value]) -> String {
-    let line = |v: &Value| {
-        v.as_array()
-            .unwrap()
-            .iter()
-            .map(|x| x.as_str().unwrap())
-            .collect::<Vec<_>>()
-            .join("\t")
-    };
-    std::iter::once(line(&head()))
-        .chain(rows.iter().map(line))
-        .collect::<Vec<_>>()
-        .join("\r\n")
-}
-
-/// 照らし合わせ用の設定（New-CheckData）
-pub fn new_check_data(dir: &Path, bookmarks: &Path, game_dirs: &[&Path]) {
-    let dirs: Vec<String> = game_dirs.iter().map(|p| s(p)).collect();
-    write(
-        &dir.join("owned-gui-settings.json"),
-        &json!({ "Sources": [s(bookmarks)], "GameDirs": dirs, "Depth": 2, "Threshold": 0.6,
-                 "BookmarkFolder": "ブックマーク バー / 架空の棚", "ExtensionReady": false })
-        .to_string(),
-    );
 }
 
 /// 終わらせる（もう終わっていてもよい）

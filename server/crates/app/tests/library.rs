@@ -217,6 +217,43 @@ fn library_catalog_follows_rename_and_delete() {
     assert!(srv.read_data("owned-web-error.log").contains("ライブラリの目録を直せませんでした"));
 }
 
+#[test]
+fn library_notes_launch_and_finished_job() {
+    let t = temp_dir("typed-library");
+    let data = t.join("data");
+    let games = t.join("ゲーム-typed");
+    let house = games.join("[RJ01000070] 架空の塔 v1.0");
+    let garden = games.join("番号のない畑");
+    mkdirs(&[&house, &garden]);
+    write(&house.join("Game.exe"), "x");
+    write(&garden.join("Game.exe"), "x");
+    write(&garden.join("Config.exe"), "x");
+    new_updates_data(&data, &[&games]);
+    let srv = Srv::start(&data, |a| a.fake_launch = true);
+
+    // It: 集め直す処理の結果を型で読める
+    let (id, j) = srv.job_view(library::start_collect);
+    assert_eq!(id.result(&j).unwrap().count, 2);
+    assert_eq!(j.result["count"], 2);
+
+    // It: 印とメモを書き、知らない作品は断る
+    srv.write(|app| library::save_note(app, "RJ01000070", "later", "途中"));
+    let h = srv.read(library::view).items.into_iter().find(|i| i.code == "RJ01000070").unwrap();
+    assert_eq!((h.mark.as_str(), h.memo.as_str()), ("later", "途中"));
+    assert_eq!(
+        srv.refused(|app| library::save_note(app, "RJ09999999", "", "")),
+        "その作品はライブラリにありません。集め直してください。"
+    );
+
+    // It: 選んで起動すると、起動した exe を返す
+    let l = srv.write(|app| library::launch(app, &s(&garden), "Game.exe"));
+    assert_eq!(l, Launch::Started { exe: "Game.exe".into() });
+    assert!(srv.read_data("fake-launch.txt").contains(&s(&garden.join("Game.exe"))));
+
+    // It: 終わった処理に「やめる」を頼んでも、何もしない（処理はあるので true）
+    assert!(srv.read(|app| owned_app::server::job_cancel(app, &id)));
+}
+
 fn set_readonly(p: &std::path::Path, on: bool) {
     let mut perm = std::fs::metadata(p).unwrap().permissions();
     #[allow(clippy::permissions_set_readonly_false)]

@@ -142,24 +142,6 @@ impl Srv {
         self.api("GET", path, None)
     }
 
-    /// 裏の処理を始めて、終わるまで待つ（Invoke-JobWait）
-    pub fn job_wait(&self, path: &str, body: &Value) -> Value {
-        let id = self.api("POST", path, Some(body))["id"].as_str().unwrap().to_string();
-        self.wait_job(&id)
-    }
-
-    pub fn wait_job(&self, id: &str) -> Value {
-        let until = Instant::now() + Duration::from_secs(60);
-        while Instant::now() < until {
-            let j = self.get(&format!("/api/jobs/{id}"));
-            if j["state"] != "running" {
-                return j;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        panic!("job が 60 秒で終わりませんでした");
-    }
-
     /// 読むだけの型のある操作を呼ぶ（画面の api.rs と同じく server::run を通す）。断られたら止める
     pub fn read<T>(&self, f: impl FnOnce(&App) -> Result<T, ApiError>) -> T {
         server::run(&self.app, "テスト（読む）", false, f).unwrap_or_else(|e| panic!("断られました: {e}"))
@@ -178,18 +160,24 @@ impl Srv {
         }
     }
 
-    /// 裏の処理を始めて、終わった様子を返す（done でなくても返す）
-    pub fn job_view<R>(&self, f: impl FnOnce(&App) -> Result<JobId<R>, ApiError>) -> (JobId<R>, JobView) {
-        let id = self.write(f);
+    /// 裏の処理（id）が終わるまで待ち、終わった様子を返す（画面と同じく server::job_status で聞く）
+    pub fn wait_job(&self, id: &str) -> JobView {
         let until = Instant::now() + Duration::from_secs(60);
         while Instant::now() < until {
-            let v = self.read(|app| server::job_status(app, &id)).expect("処理がある");
+            let v = self.read(|app| server::job_status(app, id)).expect("処理がある");
             if v.state != JobState::Running {
-                return (id, v);
+                return v;
             }
             std::thread::sleep(Duration::from_millis(20));
         }
         panic!("裏の処理が 60 秒で終わりませんでした");
+    }
+
+    /// 裏の処理を始めて、終わった様子を返す（done でなくても返す）
+    pub fn job_view<R>(&self, f: impl FnOnce(&App) -> Result<JobId<R>, ApiError>) -> (JobId<R>, JobView) {
+        let id = self.write(f);
+        let v = self.wait_job(&id);
+        (id, v)
     }
 
     /// 裏の処理を始めて、終わるまで待ち、結果を型のまま返す。done でなければ止める

@@ -80,6 +80,26 @@ fn ask_allow_record_dismiss() {
 }
 
 #[test]
+fn record_from_fetch_result() {
+    let t = temp_dir("version-check-fetch");
+    let srv = Srv::start(&t.join("data"), |_| {});
+    act(&srv, Action::Allow);
+
+    // It: GitHub に尋ねた結果（fetch_latest の答え）を書く。GitHub の外の URL は使わず、Release のページにする
+    let v = act(&srv, Action::record(Ok(("v99.0.0".into(), "https://example.com/".into()))));
+    assert_eq!(v.newer.as_deref(), Some("99.0.0"));
+    assert_eq!(v.newer_url.as_deref(), Some(version_check::release_page("99.0.0").as_str()));
+    let v = act(&srv, Action::record(Err("つながりません".into())));
+    assert_eq!(v.last_error.as_deref(), Some("つながりません"));
+
+    // It: 版として読めない版だけの Record は断る
+    assert_eq!(
+        srv.refused(|app| version_check::act(app, &record(Some("版ではない"), None, None))),
+        "確かめた結果がありません"
+    );
+}
+
+#[test]
 fn updated_once_after_version_up() {
     let t = temp_dir("version-check-up");
     let data = t.join("data");

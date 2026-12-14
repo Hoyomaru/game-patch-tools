@@ -1,4 +1,4 @@
-// 設定・更新・照らし合わせの振る舞い（前は tests/owned-web-server.Tests.ps1 の、exe を動かさなくてよい Describe）。
+// 土台（server::run の守り・合図）と、設定・更新・照らし合わせの振る舞い（前は tests/owned-web-server.Tests.ps1 の、exe を動かさなくてよい Describe）。
 // 画面と同じ型のある操作（settings::…・updates::…・check::…）で呼ぶ。AS の結果は拡張機能と同じく HTTP で送る。
 // 起動・終了・起動し直し・本物の HTTP の頭を見るものは、exe を動かす crates/bin/tests/server.rs にある。
 // Pester の Describe 1 つを #[test] 1 つにし、It は順に「// It: …」の区切りで書く（前の It の結果を次が使う）。
@@ -7,11 +7,359 @@
 mod common;
 use common::*;
 use owned_app::check::{self, CheckRowView, CheckView};
+use owned_app::import::{self, ImportChoice, NewVersion};
 use owned_app::jobs::JobState;
 use owned_app::library;
+use owned_app::server::{self, ApiError};
 use owned_app::settings::{self, SettingsPatch};
+use owned_app::tools;
 use owned_app::updates;
 use serde_json::{Value, json};
+
+#[test]
+fn guards_like_dispatch() {
+    let t = temp_dir("typed-guards");
+    let srv = Srv::start(&t.join("data"), |_| {});
+    let app = &srv.app;
+
+    // It: 答えをそのまま返す
+    assert_eq!(server::run(app, "読む", false, |_| Ok(42)), Ok(42));
+
+    // It: 利用者向けの文言は、そのまま返す
+    let r: Result<(), String> = server::run(app, "読む", false, |_| Err(ApiError::User("だめです".into())));
+    assert_eq!(r, Err("だめです".into()));
+
+    // It: バグは記録に書き、記録の場所を添えて返す
+    let r: Result<(), String> = server::run(app, "壊れた操作", false, |_| Err(ApiError::Bug("中身".into())));
+    assert_eq!(r, Err("中身（くわしくは owned-web-error.log に書きました）".into()));
+    assert!(srv.read_data("owned-web-error.log").contains("壊れた操作\n中身"));
+
+    // It: panic もバグとして返す（画面のスレッドまで落ちない）
+    let r: Result<(), String> = server::run(app, "落ちる操作", false, |_| panic!("おかしい"));
+    assert!(r.unwrap_err().starts_with("panic: おかしい"));
+
+    // It: 終わる途中は、変える操作を断り、読むだけの操作は受ける
+    app.life().running = false;
+    assert_eq!(
+        server::run(app, "書く", true, |_| Ok(())),
+        Err("Ludifolio を終了しています。起動し直してください。".into())
+    );
+    assert_eq!(server::run(app, "読む", false, |_| Ok(1)), Ok(1));
+}
+
+#[test]
+fn ping_and_jobs() {
+    let t = temp_dir("typed-ping");
+    let srv = Srv::start(&t.join("data"), |_| {});
+    let app = &srv.app;
+
+    // It: ない処理は None・false
+    assert_eq!(srv.read(|app| server::job_status(app, "zzz")), None);
+    assert!(!srv.read(|app| server::job_cancel(app, "zzz")));
+
+    // It: 生きている間は答え、終わる途中は None
+    assert!(server::ping(app).is_some());
+    app.life().running = false;
+    assert_eq!(server::ping(app), None);
+}
+
+#[test]
+fn settings_cleaned_and_refused() {
+    let t = temp_dir("typed-settings");
+    let games = t.join("games");
+    mkdirs(&[&games]);
+    let srv = Srv::start(&t.join("data"), |_| {});
+
+    // It: 空と、大文字小文字だけ違うものは外し、判定の厳しさは 2 けたにして保存する
+    let p = SettingsPatch {
+        game_dirs: Some(vec![s(&games), s(&games).to_uppercase(), " ".into()]),
+        depth: Some(3),
+        threshold: Some(0.555),
+        ..Default::default()
+    };
+    let got = srv.write(|app| settings::update(app, &p));
+    assert_eq!(got.game_dirs, [s(&games)]);
+    assert_eq!((got.depth, got.threshold), (3, 0.56));
+
+    // It: 範囲の外・数でないもの・相対パスは、理由を返して断る（保存しない）
+    let bad = |p: SettingsPatch| srv.refused(|app| settings::update(app, &p));
+    assert!(
+        bad(SettingsPatch {
+            depth: Some(7),
+            ..Default::default()
+        })
+        .starts_with("見る深さは")
+    );
+    assert_eq!(
+        bad(SettingsPatch {
+            threshold: Some(f64::NAN),
+            ..Default::default()
+        }),
+        "判定の厳しさは 0.3〜0.95 で入れてください"
+    );
+    assert!(
+        bad(SettingsPatch {
+            sources: Some(vec!["相対\\Bookmarks".into()]),
+            ..Default::default()
+        })
+        .contains("絶対パス")
+    );
+    assert_eq!(srv.read(settings::current), got);
+}
+
+#[test]
+fn broken_settings_do_not_stop() {
+    // Describe: 設定ファイルが壊れていても止まらない（前は exe を動かして確かめた）
+    // It: 写しを残して初回の形で答え、合図が写しを知らせる。画面から保存し直せる
+    let data = temp_dir("broken-settings");
+    write(&data.join("owned-gui-settings.json"), "{ 壊れた");
+    let srv = Srv::start(&data, |_| {});
+    // 写しの名前の時刻はミリ秒まで。起動と同じミリ秒の写しは「起動してから」に数えないので、少しあける
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    assert_eq!(srv.read(settings::current).depth, 2);
+    let p = json!(server::ping(&srv.app).unwrap());
+    assert_eq!(p["broken"].as_array().unwrap().len(), 1, "{p}");
+    assert_eq!(p["broken"][0]["file"], "owned-gui-settings.json");
+    let copy = regex::Regex::new(r"^owned-gui-settings\.broken-\d{8}-\d{6}-\d{3}\.json$").unwrap();
+    assert!(copy.is_match(p["broken"][0]["copy"].as_str().unwrap()), "{p}");
+    let patch = SettingsPatch {
+        depth: Some(3),
+        ..Default::default()
+    };
+    assert_eq!(srv.write(|app| settings::update(app, &patch)).depth, 3);
+    let o: Value = serde_json::from_str(srv.read_data("owned-gui-settings.json").trim_start_matches('\u{feff}')).unwrap();
+    assert_eq!(o["Depth"], 3);
+}
+
+/// AS の結果の本文（AS Patch Finder が送る形）
+fn as_body(ver: &str, done: bool) -> Value {
+    json!({ "head": head(), "rows": [row("RJ01000001", ver, "v1.02", "新しい版あり")], "done": done })
+}
+
+#[test]
+fn updates_across_restart() {
+    // Describe: 更新（終了するときに書く・起動し直したあとも見る。前は exe を動かして確かめた）
+    let t = temp_dir("updates");
+    let data = t.join("updates");
+    let games = t.join("ゲーム");
+    std::fs::create_dir_all(games.join("架空の冒険2 v1.02 [RJ01000001]")).unwrap();
+    let missing = t.join("つながっていないドライブ");
+    new_updates_data(&data, &[&games, &missing]);
+    let srv = Srv::start_watching(&data, |_| {});
+    let updates = |srv: &Srv| srv.read(updates::view);
+
+    // It: 結果がまだないときは hasResults が false で行なし
+    let u = updates(&srv);
+    assert!(!u.has_results);
+    assert!(u.rows.is_empty());
+
+    // It: check で持っている作品を集め、apf-return つきの URL を返す
+    let h = srv.job(updates::start_check);
+    let url = regex::Regex::new(&format!(
+        r"^https://www\.anime-sharing\.com/search/#apf-owned=RJ01000001~v?1\.02&apf-return={}\.{}(&gpt-ext=\d+(\.\d+)*)?$",
+        srv.app.port, srv.app.token
+    ))
+    .unwrap();
+    assert!(url.is_match(&h.url), "{h:?}");
+    assert_eq!(h.owned_count, 1);
+
+    // It: 見つからないゲームフォルダがあっても続け、missingDirs に出す
+    let u = updates(&srv);
+    assert!(u.missing_dirs.contains(&s(&missing)), "{u:?}");
+    assert_eq!(u.owned_count, 1);
+
+    // It: AS の結果を受けると更新の行ができる（Origin が AS でも合言葉があれば受ける）
+    let o = Opt {
+        origin: Some("https://www.anime-sharing.com"),
+        ..Opt::default()
+    };
+    assert_eq!(
+        srv.send_with("POST", "/api/as-results", Some(&as_body("v1.10", true)), o).status,
+        200
+    );
+    let u = updates(&srv);
+    assert!(u.has_results);
+    assert_eq!(u.rows.len(), 1);
+    assert_eq!((u.rows[0].suggested.as_str(), u.rows[0].code.as_str()), ("v1.10", "RJ01000001"));
+
+    // It: AS の結果の形が違えば 400
+    let r = srv.send("POST", "/api/as-results", Some(&json!({ "head": ["作品コード"], "rows": [] })));
+    assert_eq!(r.status, 400);
+
+    // It: 版を直す前に、新しい名前が見られる。読めない版の形は理由を返して断る
+    let p = srv.write(|app| updates::preview_rename(app, "RJ01000001", "1.10"));
+    assert_eq!(p.old_name, "架空の冒険2 v1.02 [RJ01000001]");
+    assert_eq!(p.new_name, "架空の冒険2 v1.10 [RJ01000001]");
+    let e = srv.refused(|app| updates::preview_rename(app, "RJ01000001", "最新"));
+    assert!(e.contains("数字と"), "{e}");
+
+    // It: 版を直すと名前が変わり、行は直したになり、戻すと元に戻る
+    let r = srv.write(|app| updates::rename_version(app, "RJ01000001", "v1.10"));
+    assert!(games.join("架空の冒険2 v1.10 [RJ01000001]").exists());
+    assert!(r.row.as_ref().unwrap().fixed);
+    assert_eq!(srv.write(|app| updates::undo_rename(app, &r.log)).done, 1);
+    assert!(games.join("架空の冒険2 v1.02 [RJ01000001]").exists());
+    assert!(!updates(&srv).rows[0].fixed);
+
+    // It: 同じ名前がもうあれば変えずに理由を返す
+    let dup = games.join("架空の冒険2 v1.10 [RJ01000001]");
+    std::fs::create_dir(&dup).unwrap();
+    assert_eq!(
+        srv.refused(|app| updates::rename_version(app, "RJ01000001", "v1.10")),
+        "同じ名前のものがもうあります"
+    );
+    assert!(games.join("架空の冒険2 v1.02 [RJ01000001]").exists());
+    std::fs::remove_dir(&dup).unwrap();
+
+    // It: 記録の置き場の外の記録では戻さない
+    let outside = t.join("記録の置き場の外.txt");
+    write(&outside, "x");
+    srv.refused(|app| updates::undo_rename(app, &s(&outside)));
+
+    // It: TSV の中身を読み込める
+    let text = format!(
+        "{}\r\n{}",
+        tsv_line(&head()),
+        tsv_line(&row("RJ01000001", "v2.0", "v1.02", "新しい版あり"))
+    );
+    assert_eq!(srv.write(|app| updates::import_tsv(app, &text)), 1);
+    assert_eq!(updates(&srv).rows[0].latest, "v2.0");
+
+    // It: ゲームフォルダの外は開かない
+    let out_dir = t.join("ゲームフォルダの外");
+    std::fs::create_dir_all(&out_dir).unwrap();
+    srv.refused(|app| updates::open_folder(app, &s(&out_dir)));
+
+    // It: AS の途中の結果はまとめて書く。画面には新しい結果が見え、終了するときに書く
+    let state = data.join("as-results.json");
+    let state_text = || std::fs::read_to_string(&state).unwrap();
+    // TSV の読み込み（調べ終えたもの）はすぐ書かれている
+    assert!(state_text().contains("v2.0"));
+    for v in ["v3.0", "v3.1"] {
+        srv.api("POST", "/api/as-results", Some(&as_body(v, false)));
+    }
+    assert_eq!(updates(&srv).rows[0].latest, "v3.1");
+    assert!(!state_text().contains("v3.1"));
+    // 窓を閉じたのと同じ
+    srv.app.life().running = false;
+    assert!(srv.wait_exit(15));
+    assert!(state_text().contains("v3.1"));
+
+    // It: 起動し直したあとに届いた結果でも、残した持っている作品で行を作る
+    let srv2 = Srv::start(&data, |_| {});
+    srv2.api("POST", "/api/as-results", Some(&as_body("v1.20", true)));
+    let u = updates(&srv2);
+    assert_eq!(u.rows.len(), 1);
+    assert_eq!(u.rows[0].suggested, "v1.20");
+    // ちがう合言葉では受けない
+    let other = "f".repeat(64);
+    let o = Opt {
+        token: Some(&other),
+        ..Opt::default()
+    };
+    let r = srv2.send_with("POST", "/api/as-results", Some(&json!({ "head": head(), "rows": [] })), o);
+    assert_eq!(r.status, 403);
+}
+
+#[test]
+fn check_progress_and_undo_log() {
+    // Describe: レビューで見つかったこと（前は exe を動かして確かめた）
+    let t = temp_dir("review");
+    let data = t.join("review");
+    let games = t.join("ゲーム2");
+    std::fs::create_dir_all(games.join("架空の冒険2 v1.02 [RJ01000001]")).unwrap();
+    new_updates_data(&data, &[&games]);
+    let srv = Srv::start(&data, |_| {});
+    let updates = || srv.read(updates::view);
+
+    // It: check を始めると調べている途中になり、AS から done が届くと調べ終わりになる
+    srv.job(updates::start_check);
+    let u = updates();
+    assert!(u.checking && !u.done);
+    srv.api("POST", "/api/as-results", Some(&as_body("v1.10", false)));
+    assert!(updates().checking);
+    srv.api("POST", "/api/as-results", Some(&as_body("v1.10", true)));
+    let u = updates();
+    assert!(!u.checking && u.done);
+    assert!(!u.done_at.unwrap_or_default().is_empty());
+
+    // It: 版を直したあと、画面を開き直しても「戻す」のための記録が行に残り、戻すと消える
+    let r = srv.write(|app| updates::rename_version(app, "RJ01000001", "v1.10"));
+    assert_eq!(updates().rows[0].undo_log, r.log);
+    srv.write(|app| updates::undo_rename(app, &r.log));
+    assert_eq!(updates().rows[0].undo_log, "");
+}
+
+/// 値の並び（JSON の配列）を TSV の 1 行にする
+fn tsv_line(v: &Value) -> String {
+    let cells: Vec<&str> = v.as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
+    cells.join("\t")
+}
+
+#[test]
+fn updates_typed() {
+    let t = temp_dir("typed-updates");
+    let data = t.join("data");
+    let games = t.join("ゲーム-typed-updates");
+    let old = games.join("架空の冒険4 v1.02 [RJ01000090]");
+    write(&old.join("Game.exe"), "x");
+    let source = t.join("dl").join("架空の冒険4 新しい版");
+    write(&source.join("Game.exe"), "new");
+    new_updates_data(&data, &[&games]);
+    let srv = Srv::start(&data, |_| {});
+
+    // It: 持っている作品を集める処理を始め、終わると AS に渡す URL ができる
+    let h = srv.job(updates::start_check);
+    assert_eq!((h.owned_count, h.with_version), (1, 1));
+    assert!(h.url.contains("apf-owned=RJ01000090"), "{}", h.url);
+
+    // It: TSV を読み込むと、作品の数を返し、一覧に出る
+    let tsv = format!(
+        "{}\n{}\n",
+        tsv_line(&head()),
+        tsv_line(&row("RJ01000090", "v1.10", "v1.02", "新しい版あり"))
+    );
+    assert_eq!(srv.write(|app| updates::import_tsv(app, &tsv)), 1);
+    let v = srv.read(updates::view);
+    assert_eq!((v.owned_count, v.rows.len(), v.has_results), (1, 1, true));
+    assert_eq!(v.rows[0].suggested, "v1.10");
+
+    // It: 版の下見。読めない版は断る
+    let p = srv.write(|app| updates::preview_rename(app, "RJ01000090", "v1.10"));
+    assert_eq!(p.new_name, "架空の冒険4 v1.10 [RJ01000090]");
+    srv.refused(|app| updates::preview_rename(app, "RJ01000090", ""));
+
+    // It: 新しい版の取り込みの下見
+    let nv = NewVersion {
+        code: "RJ01000090".into(),
+        source: s(&source),
+        version: "v1.10".into(),
+    };
+    let p = srv.write(|app| import::preview_new_version(app, &nv));
+    assert!(!p.source_is_archive && p.old_saves.is_none());
+
+    // It: 版を直すと、直した行と戻す記録を返し、戻すと 1 つ戻る
+    let r = srv.write(|app| updates::rename_version(app, "RJ01000090", "v1.10"));
+    assert_eq!(r.new_name, "架空の冒険4 v1.10 [RJ01000090]");
+    assert!(r.row.as_ref().is_some_and(|row| row.fixed && row.undo_log == r.log));
+    let u = srv.write(|app| updates::undo_rename(app, &r.log));
+    assert_eq!((u.done, u.skipped.len()), (1, 0));
+    assert!(old.exists());
+    assert_eq!(srv.refused(|app| updates::undo_rename(app, "ない記録")), "その記録は戻せません。");
+
+    // It: 新しい版を取り込む処理を始め、結果を型で読める（古い版は残す）
+    let r = srv.job(|app| import::start_new_version(app, &nv, ImportChoice::default()));
+    assert_eq!((r.old_mode.as_str(), r.old_removed), ("keep", false));
+    assert!(std::path::Path::new(&r.new_path).exists() && old.exists(), "{r:?}");
+
+    // It: ゲームフォルダの外は開かない。退避先の外も開かない
+    let outside = s(&t.join("外"));
+    srv.refused(|app| updates::open_folder(app, &outside));
+    assert_eq!(
+        srv.refused(|app| tools::open_save_backups(app, &s(&t))),
+        "セーブの退避先の中だけ開けます。"
+    );
+}
 
 /// 照らし合わせの結果の、ある作品の行（Get-Row）
 fn check_row<'a>(c: &'a CheckView, code: &str) -> &'a CheckRowView {
