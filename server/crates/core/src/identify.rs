@@ -31,13 +31,16 @@ pub fn directory_name(p: &str) -> Option<String> {
     Some(parent.to_string())
 }
 
+/// UNC の頭（\\server\share の \\。ほかの OS では //）
+const UNC: &str = if SEP == '\\' { r"\\" } else { "//" };
+
 /// 根の長さ（C:\ は 3、C: は 2、\\server\share は末尾の \ を含めない長さ。.NET の GetPathRoot）
 fn root_len(p: &str) -> usize {
     let b = p.as_bytes();
     if b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic() {
-        return if b.len() >= 3 && b[2] == b'\\' { 3 } else { 2 };
+        return if b.len() >= 3 && b[2] == SEP as u8 { 3 } else { 2 };
     }
-    if let Some(rest) = p.strip_prefix("\\\\") {
+    if let Some(rest) = p.strip_prefix(UNC) {
         // \\server\share
         let mut parts = 0;
         for (i, c) in rest.char_indices() {
@@ -127,7 +130,7 @@ pub fn work_units(cands: &[Candidate], game_dirs: &[String]) -> Vec<WorkUnit> {
             for e in rd.flatten() {
                 if e.file_type().is_ok_and(|t| t.is_dir() || t.is_symlink())
                     && Path::new(&e.path()).is_dir()
-                    && is_game_folder(&format!("{p}\\{}", e.file_name().to_string_lossy()))
+                    && is_game_folder(&format!("{p}{SEP}{}", e.file_name().to_string_lossy()))
                 {
                     kids += 1;
                     if kids > 1 {
@@ -431,7 +434,7 @@ pub fn inner_game_title(path: &str) -> String {
     if !base.is_dir() {
         return String::new();
     }
-    for rel in ["data\\System.json", "www\\data\\System.json"] {
+    for rel in [format!("data{SEP}System.json"), format!("www{SEP}data{SEP}System.json")] {
         let p = base.join(rel);
         if p.is_file()
             && let Some(t) = read_json_file(&p).and_then(|j| truthy_text(prop(&j, "gameTitle")))
@@ -931,18 +934,17 @@ pub fn save_search_cache(path: &Path, cache: &SearchCache) -> std::io::Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::temp_dir;
+    use crate::testutil::{temp_dir, win};
 
     #[test]
-    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn directory_names_like_dotnet() {
-        assert_eq!(directory_name(r"C:\a\b"), Some(r"C:\a".into()));
-        assert_eq!(directory_name(r"C:\a"), Some(r"C:\".into()));
-        assert_eq!(directory_name(r"C:\"), None);
-        assert_eq!(directory_name(r"C:\a\b\"), Some(r"C:\a\b".into()));
-        assert_eq!(directory_name(r"\\srv\share\a"), Some(r"\\srv\share".into()));
-        assert_eq!(directory_name(r"\\srv\share"), None);
-        assert_eq!(ancestors(r"C:\a\b\c"), vec![r"C:\a\b", r"C:\a", "C:"]);
+        assert_eq!(directory_name(&win(r"C:\a\b")), Some(win(r"C:\a")));
+        assert_eq!(directory_name(&win(r"C:\a")), Some(win(r"C:\")));
+        assert_eq!(directory_name(&win(r"C:\")), None);
+        assert_eq!(directory_name(&win(r"C:\a\b\")), Some(win(r"C:\a\b")));
+        assert_eq!(directory_name(&win(r"\\srv\share\a")), Some(win(r"\\srv\share")));
+        assert_eq!(directory_name(&win(r"\\srv\share")), None);
+        assert_eq!(ancestors(&win(r"C:\a\b\c")), vec![win(r"C:\a\b"), win(r"C:\a"), "C:".into()]);
         assert!(ancestors("").is_empty());
     }
 
@@ -966,12 +968,11 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn units() {
         let d = temp_dir("identify-units");
         let g = d.join("ゲーム");
         let mk = |rel: &str| {
-            let p = g.join(rel);
+            let p = g.join(win(rel));
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, "x").unwrap();
         };
@@ -992,7 +993,7 @@ mod tests {
             "包み.zip",
         ]
         .iter()
-        .map(|r| cand(&g.join(r)))
+        .map(|r| cand(&g.join(win(r))))
         .collect();
         let u = work_units(&c, &[g.to_string_lossy().into_owned()]);
         let names: Vec<(&str, bool)> = u.iter().map(|w| (w.name.as_str(), w.is_archive)).collect();

@@ -27,7 +27,8 @@ pub fn is_game_folder(path: &str) -> bool {
     if path.is_empty() || !Path::new(path).is_dir() {
         return false;
     }
-    if ["data\\System.json", "Game.ini", "package.json"]
+    let system_json = format!("data{SEP}System.json");
+    if [system_json.as_str(), "Game.ini", "package.json"]
         .iter()
         .any(|r| Path::new(&join(path, r)).is_file())
     {
@@ -133,7 +134,11 @@ pub fn scan_of(path: &str) -> Scan {
             let Ok(e) = e else { break };
             let Ok(m) = e.metadata() else { continue };
             let name = e.file_name().to_string_lossy().into_owned();
-            let child_rel = if rel.is_empty() { name.clone() } else { format!("{rel}\\{name}") };
+            let child_rel = if rel.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel}{SEP}{name}")
+            };
             let a = m.file_attributes();
             if a & FILE_ATTRIBUTE_DIRECTORY != 0 {
                 if a & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
@@ -695,7 +700,7 @@ pub fn remove_linked_units(units: Vec<crate::identify::WorkUnit>, game_dirs: &[S
             // いちばん長い（深い）ゲームフォルダ
             let Some(root) = roots
                 .iter()
-                .filter(|r| strip_prefix_ci(p, &format!("{r}\\")).is_some())
+                .filter(|r| strip_prefix_ci(p, &format!("{r}{SEP}")).is_some())
                 .max_by_key(|r| crate::identify::net_len(r))
             else {
                 return true;
@@ -730,7 +735,7 @@ pub struct DeleteResult {
 /// owned-links.json：消したところ（とその下）を指す same は残したほうへ付け替え、diff からは取り除く（大文字小文字は区別しない）
 pub fn update_links_after_delete(links: &mut Links, deleted: &str, kept: &str) {
     let del = deleted.trim_end_matches(SEP);
-    let under_dir = format!("{del}\\");
+    let under_dir = format!("{del}{SEP}");
     let under = |p: &str| ci_eq(p, del) || strip_prefix_ci(p, &under_dir).is_some();
     for (_, v) in links.same.iter_mut() {
         if under(v) {
@@ -945,16 +950,15 @@ pub fn dedupe_delete(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::temp_dir;
+    use crate::testutil::{temp_dir, win};
 
     fn put(dir: &Path, rel: &str, text: &str) {
-        let p = dir.join(rel);
+        let p = dir.join(win(rel));
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, text).unwrap();
     }
 
     #[test]
-    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn game_folder_and_root() {
         let d = temp_dir("dedupe-game");
         put(&d, "a\\Game.exe", "x");
@@ -962,7 +966,7 @@ mod tests {
         put(&d, "c\\readme.txt", "x");
         put(&d, "e\\Foo_Data\\x.bin", "x");
         put(&d, "f\\save\\www\\x", "x");
-        let s = |p: &str| d.join(p).to_string_lossy().into_owned();
+        let s = |p: &str| d.join(win(p)).to_string_lossy().into_owned();
         assert!(is_game_folder(&s("a")));
         assert!(!is_game_folder(&s("b")));
         assert!(is_game_folder(&s("b\\inner")));
@@ -976,7 +980,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn scan_and_saves() {
         let d = temp_dir("dedupe-scan");
         put(&d, "w\\Game.exe", "12345");
@@ -992,31 +995,30 @@ mod tests {
         rels.sort();
         assert_eq!(
             rels,
-            ["Save01.rvdata2", "www\\save\\config.json", "www\\save\\file1.rpgsave", "x.SAV"]
+            ["Save01.rvdata2", "www\\save\\config.json", "www\\save\\file1.rpgsave", "x.SAV"].map(win)
         );
         let info = save_info(&sc).unwrap();
         assert_eq!(info.count, 4);
         assert_eq!(info.bytes, 7);
         assert!(!info.too_big);
         assert!(info.latest.is_some());
-        assert!(saves_of(&d.join("w\\Game.exe").to_string_lossy()).is_none());
+        assert!(saves_of(&d.join(win("w\\Game.exe")).to_string_lossy()).is_none());
         assert!(save_info(&Scan::default()).is_none());
     }
 
     #[test]
-    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn copy_and_target_rels() {
         let d = temp_dir("dedupe-copy");
         put(&d, "old\\Game\\Game.exe", "o");
         put(&d, "old\\Game\\www\\save\\file1.rpgsave", "save!");
         put(&d, "old\\outside.sav", "s");
         put(&d, "new\\Game.exe", "n");
-        let s = |p: &str| d.join(p).to_string_lossy().into_owned();
-        let rels = vec!["Game\\www\\save\\file1.rpgsave".to_string(), "outside.sav".to_string()];
+        let s = |p: &str| d.join(win(p)).to_string_lossy().into_owned();
+        let rels = vec![win("Game\\www\\save\\file1.rpgsave"), "outside.sav".to_string()];
         let target = save_target_rels(&s("old"), &rels, &s("new"));
-        assert_eq!(target, ["www\\save\\file1.rpgsave", "outside.sav"]);
+        assert_eq!(target, [win("www\\save\\file1.rpgsave"), "outside.sav".to_string()]);
         assert_eq!(copy_save_files(&s("old"), &rels, &s("new"), Some(&target)), Ok((2, 0)));
-        assert_eq!(fs::read_to_string(d.join("new\\www\\save\\file1.rpgsave")).unwrap(), "save!");
+        assert_eq!(fs::read_to_string(d.join(win("new\\www\\save\\file1.rpgsave"))).unwrap(), "save!");
         // もうあるものは飛ばす
         assert_eq!(copy_save_files(&s("old"), &rels, &s("new"), Some(&target)), Ok((0, 2)));
         assert!(copy_save_files(&s("old"), &["nai.sav".to_string()], &s("new"), None).is_err());
@@ -1032,31 +1034,29 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn links_after_delete() {
         let mut l = Links {
-            same: vec![("RJ1".into(), "D:\\G\\Old\\sub".into()), ("RJ2".into(), "D:\\G\\Other".into())],
-            diff: vec![("RJ3".into(), vec!["d:\\g\\old".into(), "D:\\G\\Oldish".into()])],
+            same: vec![("RJ1".into(), win("D:\\G\\Old\\sub")), ("RJ2".into(), win("D:\\G\\Other"))],
+            diff: vec![("RJ3".into(), vec![win("d:\\g\\old"), win("D:\\G\\Oldish")])],
         };
-        update_links_after_delete(&mut l, "D:\\G\\Old\\", "D:\\G\\New");
-        assert_eq!(l.same[0].1, "D:\\G\\New");
-        assert_eq!(l.same[1].1, "D:\\G\\Other");
-        assert_eq!(l.diff[0].1, ["D:\\G\\Oldish"]);
+        update_links_after_delete(&mut l, &win("D:\\G\\Old\\"), &win("D:\\G\\New"));
+        assert_eq!(l.same[0].1, win("D:\\G\\New"));
+        assert_eq!(l.same[1].1, win("D:\\G\\Other"));
+        assert_eq!(l.diff[0].1, [win("D:\\G\\Oldish")]);
     }
 
     #[test]
-    #[cfg_attr(not(windows), ignore = "ごみ箱と、パスの区切りが \\ の Windows の形に頼る")]
     fn delete_with_save_backup() {
         let d = temp_dir("dedupe-delete");
         put(&d, "G\\new\\Game.exe", "n");
         put(&d, "G\\old\\Game.exe", "o");
         put(&d, "G\\old\\www\\save\\file1.rpgsave", "old-save");
         put(&d, "G\\old\\readonly.txt", "r");
-        let ro = d.join("G\\old\\readonly.txt");
+        let ro = d.join(win("G\\old\\readonly.txt"));
         let mut perm = fs::metadata(&ro).unwrap().permissions();
         perm.set_readonly(true);
         fs::set_permissions(&ro, perm).unwrap();
-        let s = |p: &str| d.join(p).to_string_lossy().into_owned();
+        let s = |p: &str| d.join(win(p)).to_string_lossy().into_owned();
         let links = d.join("owned-links.json");
         owned::save_links(
             &links,
@@ -1088,8 +1088,11 @@ mod tests {
         assert_eq!(r.saves_backed_up, 1);
         assert_eq!(r.saves_copied, 1);
         assert!(!Path::new(&s("G\\old")).exists());
-        assert_eq!(fs::read_to_string(d.join("G\\new\\www\\save\\file1.rpgsave")).unwrap(), "old-save");
-        let backup = Path::new(&r.save_backup_dir).join("作品\\old\\www\\save\\file1.rpgsave");
+        assert_eq!(
+            fs::read_to_string(d.join(win("G\\new\\www\\save\\file1.rpgsave"))).unwrap(),
+            "old-save"
+        );
+        let backup = Path::new(&r.save_backup_dir).join(win("作品\\old\\www\\save\\file1.rpgsave"));
         assert_eq!(fs::read_to_string(backup).unwrap(), "old-save");
         assert_eq!(owned::read_links(&links).same[0].1, s("G\\new"));
         let log: Value = serde_json::from_str(&fs::read_to_string(&r.log).unwrap()).unwrap();
@@ -1099,12 +1102,11 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(windows), ignore = "同じファイルの見分け（file_identity）とごみ箱は Windows のもの")]
     fn delete_refuses() {
         let d = temp_dir("dedupe-refuse");
         put(&d, "a\\Game.exe", "a");
         put(&d, "b\\save\\x", "s");
-        let s = |p: &str| d.join(p).to_string_lossy().into_owned();
+        let s = |p: &str| d.join(win(p)).to_string_lossy().into_owned();
         let item = |p: &str, delete: bool| DedupeItem {
             delete,
             ..DedupeItem::new(&s(p), false)

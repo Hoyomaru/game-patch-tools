@@ -95,7 +95,7 @@ pub fn is_alive(ses: &mut PlaySession, procs: &[ProcInfo]) -> bool {
             added = true;
         }
     }
-    let prefix = format!("{}\\", ses.path);
+    let prefix = format!("{}{SEP}", ses.path);
     procs.iter().any(|p| {
         ses.known.get(&p.id).is_some_and(|k| same_created(k.created, p.created))
             || (!p.path.is_empty() && strip_prefix_ci(&p.path, &prefix).is_some())
@@ -143,6 +143,7 @@ pub fn assert_not_playing(s: &Sessions, paths: &[String], what: &str) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::win;
     use chrono::TimeZone;
 
     fn t0() -> DateTime<Local> {
@@ -166,12 +167,11 @@ mod tests {
 
     fn new_sessions(pid: u32) -> Sessions {
         let mut s = Sessions::new();
-        add_session(&mut s, "RJ01000001", &format!("{WORK}\\"), pid, Some(at(0)), at(0));
+        add_session(&mut s, "RJ01000001", &win(&format!("{WORK}\\")), pid, Some(at(0)), at(0));
         s
     }
 
     #[test]
-    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn launcher_and_children() {
         let alive = |s: &Sessions| s.contains_key("RJ01000001");
         // 起動したものが動いている間は続く
@@ -191,7 +191,7 @@ mod tests {
         assert!(update_sessions(&mut s, &[grand]).is_empty());
         // 作品のフォルダの中の exe（親が分からなくても）
         let mut s = new_sessions(0);
-        let inside = proc(200, 9, &format!("{WORK}\\Game.exe"), -100);
+        let inside = proc(200, 9, &win(&format!("{WORK}\\Game.exe")), -100);
         update_sessions(&mut s, std::slice::from_ref(&inside));
         assert!(update_sessions(&mut s, &[inside]).is_empty());
         // 関係ないものは見ない
@@ -234,12 +234,11 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn not_playing_guard() {
         let s = new_sessions(0);
-        assert!(assert_not_playing(&s, &[r"C:\ゲーム\作品2".into()], "消してください").is_ok());
-        let e = assert_not_playing(&s, &[r"C:\ゲーム\作品\www".into()], "消してください").unwrap_err();
+        assert!(assert_not_playing(&s, &[win(r"C:\ゲーム\作品2")], "消してください").is_ok());
+        let e = assert_not_playing(&s, &[win(r"C:\ゲーム\作品\www")], "消してください").unwrap_err();
         assert_eq!(e, "「www」を遊んでいる途中です。ゲームを終えてから消してください。");
-        assert!(assert_not_playing(&s, &[r"C:\ゲーム".into()], "x").is_err());
+        assert!(assert_not_playing(&s, &[win(r"C:\ゲーム")], "x").is_err());
     }
 }

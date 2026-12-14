@@ -22,3 +22,8 @@ pub fn long_temp_dir(name: &str) -> PathBuf {
     let c = std::fs::canonicalize(&d).unwrap().to_string_lossy().into_owned();
     PathBuf::from(c.strip_prefix(r"\\?\").unwrap_or(&c))
 }
+
+/// Windows の形（\ 区切り）で書いたパスを、この OS の区切りに直す（Windows ではそのまま）
+pub fn win(p: &str) -> String {
+    p.replace('\\', crate::pathsep::SEP_STR)
+}
