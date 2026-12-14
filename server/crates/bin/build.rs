@@ -4,11 +4,9 @@
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/ludifolio.ico");
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
-        return;
-    }
+    // build.rs は組み立てる側の OS で動く。cfg(windows) は組み立てる側、CARGO_CFG_TARGET_OS は作る exe の OS
     #[cfg(windows)]
-    {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winresource::WindowsResource::new();
         res.set_icon_with_id("assets/ludifolio.ico", "1");
         // 「プロパティ」の「詳細」とタスク マネージャーに出る名前（入れないと crate の名前 owned-web が出る）
