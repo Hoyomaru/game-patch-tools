@@ -1,27 +1,30 @@
 // ライブラリ（持っている作品の一覧・起動・表紙・印とメモ）。owned-library.ps1 の目録・印とメモ・起動・画面に渡す形・
 // 名前を変えた・消したあとの書き換えと、owned-web-library.ps1 の道順。
 // 目録は owned-library.json、印とメモと起動する exe は owned-library-notes.json、表紙は covers\ に置く
+// 印とメモは notes.rs、起動は launch.rs、画面に渡す形は view.rs にある。
+// ここには、日付の読み書き・目録と、名前を変えた・消したあとの書き換えを置く。
 
-use crate::covers::{self, CoverIndex};
-use crate::dedupe::{self, game_root};
+mod launch;
+mod notes;
+mod view;
+pub use launch::*;
+pub use notes::*;
+pub use view::*;
+
+use crate::dedupe::{self};
 use crate::fsx;
 use crate::identify::work_units;
 use crate::owned::{Candidates, leaf};
 use crate::pathsep::SEP;
-use crate::patterns;
-use crate::playtime::Sessions;
-use crate::rename::{parent, strip_prefix_ci};
+use crate::rename::strip_prefix_ci;
 use crate::settings::read_json;
-use crate::title::{ci_eq, ci_is_match, ci_key, find_code, lower_invariant, upper_invariant};
-use crate::updates::{self, AsInfo, folder_version};
+use crate::title::{ci_eq, ci_key, find_code, upper_invariant};
+use crate::updates::{self, folder_version};
 use crate::values::{get_ci, items, ps_string, truthy};
 use chrono::{DateTime, Local, NaiveDateTime};
-use fancy_regex::Regex;
-use serde::Serialize;
-use serde_json::{Map, Value, json};
-use std::collections::{HashMap, HashSet};
+use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::path::Path;
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const DATE_FORMAT: &str = "%Y-%m-%dT%H:%M:%S";
@@ -53,6 +56,11 @@ fn parse_date(v: &Value) -> Option<NaiveDateTime> {
 
 fn to_local(t: std::time::SystemTime) -> NaiveDateTime {
     DateTime::<Local>::from(t).naive_local()
+}
+
+/// フォルダかファイルがあるか
+fn exists(p: &str) -> bool {
+    !p.is_empty() && Path::new(p).exists()
 }
 
 // ---------- 1. 目録 ----------
@@ -255,383 +263,6 @@ pub fn save_catalog(path: &Path, c: &Catalog) -> std::io::Result<()> {
     fsx::write_text_safely(path, &text)
 }
 
-// ---------- 2. 印とメモ ----------
-
-/// 印（鍵, 画面の名前）
-pub const MARKS: [(&str, &str); 4] = [
-    ("playing", "遊びかけ"),
-    ("cleared", "クリア済み"),
-    ("later", "あとで遊ぶ"),
-    ("dropped", "やめた"),
-];
-pub const MEMO_MAX: usize = 500;
-
-/// 作品の鍵：RJ番号があれば番号（名前を変えても・集め直しても同じ）、なければ小文字のパス
-pub fn library_key(code: &str, path: &str) -> String {
-    if !code.is_empty() {
-        return upper_invariant(code);
-    }
-    format!("path:{}", lower_invariant(path.trim_end_matches(SEP)))
-}
-
-/// 作品ごとの記録（印・メモ・起動する exe・変えた日時）
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Note {
-    pub mark: String,
-    pub memo: String,
-    pub exe: String,
-    pub at: String,
-}
-
-impl Note {
-    /// 印・メモ・exe のどれかがあるか（なければ記録から消す）
-    pub fn used(&self) -> bool {
-        !self.mark.is_empty() || !self.memo.is_empty() || !self.exe.is_empty()
-    }
-}
-
-/// 鍵 → 記録。鍵は PowerShell の @{} と同じく大文字小文字を区別しない（元の鍵も覚える）
-#[derive(Debug, Clone, Default)]
-pub struct Notes {
-    items: HashMap<String, (String, Note)>,
-}
-
-impl Notes {
-    pub fn get(&self, key: &str) -> Option<&Note> {
-        self.items.get(&ci_key(key)).map(|x| &x.1)
-    }
-    pub fn contains(&self, key: &str) -> bool {
-        self.items.contains_key(&ci_key(key))
-    }
-    /// 置く（同じ鍵があれば元の鍵のまま中身だけ変える）
-    pub fn set(&mut self, key: &str, n: Note) {
-        match self.items.get_mut(&ci_key(key)) {
-            Some(x) => x.1 = n,
-            None => {
-                self.items.insert(ci_key(key), (key.to_string(), n));
-            }
-        }
-    }
-    pub fn remove(&mut self, key: &str) -> Option<Note> {
-        self.items.remove(&ci_key(key)).map(|x| x.1)
-    }
-    #[cfg(test)]
-    pub fn is_empty(&self) -> bool {
-        self.items.is_empty()
-    }
-}
-
-fn note_of(v: &Value) -> Note {
-    let f = |name: &str| v.as_object().and_then(|o| get_ci(o, name)).cloned().unwrap_or(Value::Null);
-    Note {
-        mark: ps_string(&f("mark")),
-        memo: ps_string(&f("memo")),
-        exe: ps_string(&f("exe")),
-        at: ps_string(&f("at")),
-    }
-}
-
-/// owned-library-notes.json（形: { items: { 鍵: { mark; memo; exe; at } } }）。
-/// ないときは空。壊れていたら横に写して空。前の版が書いた遊んだ時間（playSeconds・lastPlayed・playCount）は読まない（次に書くときに消える）
-pub fn read_notes(path: &Path) -> Notes {
-    let mut notes = Notes::default();
-    if !path.exists() {
-        return notes;
-    }
-    let v = match read_json(path) {
-        Ok(v) => v,
-        Err(_) => {
-            let _ = fsx::save_broken_copy(path);
-            return notes;
-        }
-    };
-    if let Some(o) = v
-        .as_object()
-        .and_then(|o| get_ci(o, "items"))
-        .filter(|x| truthy(x))
-        .and_then(Value::as_object)
-    {
-        for (k, n) in o {
-            notes.set(k, note_of(n));
-        }
-    }
-    notes
-}
-
-pub fn save_notes(path: &Path, notes: &Notes) -> std::io::Result<()> {
-    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        std::fs::create_dir_all(dir)?;
-    }
-    // 印・メモ・exe のどれもないもの（前の版の遊んだ時間だけだったもの）は書かない
-    let mut list: Vec<&(String, Note)> = notes.items.values().filter(|x| x.1.used()).collect();
-    list.sort_by(|a, b| ci_key(&a.0).cmp(&ci_key(&b.0)).then_with(|| a.0.cmp(&b.0)));
-    let mut items = Map::new();
-    for (k, n) in list {
-        items.insert(k.clone(), json!({ "mark": n.mark, "memo": n.memo, "exe": n.exe, "at": n.at }));
-    }
-    let text = serde_json::to_string_pretty(&json!({ "items": items })).map_err(std::io::Error::other)?;
-    fsx::write_text_safely(path, &text)
-}
-
-static NEWLINES_RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"[\r\n]+").unwrap());
-
-/// 印（MARKS の鍵か空）と 1 行のメモ（改行は空白に、前後の空白は取る、500 字まで）を付ける。
-/// 全部空になり、起動する exe もなければ消す
-pub fn set_note(notes: &mut Notes, key: &str, mark: &str, memo: &str) -> Result<(), String> {
-    if key.is_empty() {
-        return Err("作品が指定されていません。".into());
-    }
-    let mark = mark.trim();
-    // [ordered]@{} の Contains は大文字小文字を区別しない
-    if !mark.is_empty() && !MARKS.iter().any(|(k, _)| ci_eq(k, mark)) {
-        return Err(format!("知らない印です（{mark}）。"));
-    }
-    let text = NEWLINES_RE.replace_all(memo, " ").trim().to_string();
-    let len = text.encode_utf16().count();
-    if len > MEMO_MAX {
-        return Err(format!("メモは {MEMO_MAX} 字までです（今 {len} 字）。"));
-    }
-    let mut n = notes.get(key).cloned().unwrap_or_default();
-    n.mark = mark.to_string();
-    n.memo = text;
-    n.at = now_text();
-    if !n.used() {
-        notes.remove(key);
-        return Ok(());
-    }
-    notes.set(key, n);
-    Ok(())
-}
-
-/// 起動する exe（作品のフォルダからの相対パス）を覚える。印・メモはそのまま
-pub fn set_exe(notes: &mut Notes, key: &str, exe: &str) {
-    let mut n = notes.get(key).cloned().unwrap_or_default();
-    n.exe = exe.to_string();
-    n.at = now_text();
-    notes.set(key, n);
-}
-
-// ---------- 3. 起動 ----------
-
-/// ゲームではない exe（アンインストーラー・インストーラー・クラッシュの報告・ランタイムの入れ物など）。大文字小文字を区別しない
-static NOT_GAME_EXE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    assert!(
-        !patterns::NOT_GAME_EXE
-            .as_bytes()
-            .windows(2)
-            .any(|w| w[0] == b'\\' && w[1].is_ascii_uppercase())
-    );
-    Regex::new(&patterns::NOT_GAME_EXE.to_lowercase()).unwrap()
-});
-
-/// 作品のフォルダで、ゲームの本体（game_root）の直下にある起動できる exe。path からの相対パスを名前順で返す。アーカイブ・ないパスは空
-pub fn game_exes(path: &str) -> Vec<String> {
-    if path.is_empty() || !Path::new(path).is_dir() {
-        return Vec::new();
-    }
-    let root = game_root(path);
-    let base = path.trim_end_matches(SEP);
-    let rt = root.trim_end_matches(SEP);
-    let prefix = match rt.get(base.len() + 1..) {
-        Some(rest) if rt.len() > base.len() => format!("{rest}{SEP}"),
-        _ => String::new(),
-    };
-    let mut names: Vec<String> = platform::sys::find_names(&root, "*.exe", false)
-        .into_iter()
-        .filter(|n| !ci_is_match(&NOT_GAME_EXE_RE, n))
-        .collect();
-    // Sort-Object（国の設定の並び。大文字小文字を区別しない）
-    names.sort_by(|a, b| platform::sys::compare_culture_ignore_case(a, b));
-    names.into_iter().map(|n| format!("{prefix}{n}")).collect()
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct LaunchTarget {
-    /// 起動するファイル（決まらなければ None）
-    pub file: Option<String>,
-    pub dir: String,
-    pub rel: String,
-    /// 決まらないときの一覧
-    pub choose: Vec<String>,
-}
-
-/// 起動するものを決める。exe（画面で選んだもの）→ saved（覚えたもの。もうなければ使わない）→ 1 つだけならそれ。
-/// 決まらなければ choose に一覧を入れて返す。一覧にない exe・exe がないときは Err
-pub fn resolve_launch_target(path: &str, exe: &str, saved: &str) -> Result<LaunchTarget, String> {
-    let list = game_exes(path);
-    if list.is_empty() {
-        return Err("起動できる exe が見つかりません。フォルダを開いて確かめてください。".into());
-    }
-    let pick = if !exe.is_empty() {
-        Some(
-            list.iter()
-                .find(|x| ci_eq(x, exe))
-                .ok_or("起動できる exe の一覧にないものです。集め直してから選んでください。")?
-                .clone(),
-        )
-    } else if let Some(s) = list.iter().find(|x| !saved.is_empty() && ci_eq(x, saved)) {
-        Some(s.clone())
-    } else if list.len() == 1 {
-        Some(list[0].clone())
-    } else {
-        None
-    };
-    let Some(pick) = pick else {
-        return Ok(LaunchTarget {
-            file: None,
-            dir: String::new(),
-            rel: String::new(),
-            choose: list,
-        });
-    };
-    let file = format!("{}{SEP}{pick}", path.trim_end_matches(SEP));
-    Ok(LaunchTarget {
-        dir: parent(&file),
-        file: Some(file),
-        rel: pick,
-        choose: Vec::new(),
-    })
-}
-
-// ---------- 4. 画面に渡す形 ----------
-
-/// フォルダかファイルがあるか
-fn exists(p: &str) -> bool {
-    !p.is_empty() && Path::new(p).exists()
-}
-
-/// ライブラリの画面に渡すもの（GET /api/library の中身）
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LibraryView {
-    pub scanned_at: Option<String>,
-    pub missing_dirs: Vec<String>,
-    pub unreadable_dirs: Vec<String>,
-    /// AS の結果を受け取った日時（まだなら None）
-    pub as_received_at: Option<String>,
-    pub marks: Vec<MarkView>,
-    pub items: Vec<ItemView>,
-}
-
-/// 印の値と名前
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct MarkView {
-    pub value: String,
-    pub label: String,
-}
-
-/// 印の一覧（MARKS）を画面に渡す形にする
-pub fn mark_views() -> Vec<MarkView> {
-    MARKS
-        .iter()
-        .map(|(v, l)| MarkView {
-            value: v.to_string(),
-            label: l.to_string(),
-        })
-        .collect()
-}
-
-/// ライブラリの 1 行（画面に渡す形）
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ItemView {
-    /// 印とメモの鍵（番号。なければパス）
-    pub key: String,
-    pub path: String,
-    pub name: String,
-    /// 表紙を取ったときのお店の作品名（なければ name）
-    pub title: String,
-    pub code: String,
-    pub version: String,
-    pub is_archive: bool,
-    pub exists: bool,
-    /// まだ数えていなければ -1
-    pub size: i64,
-    pub modified: Option<String>,
-    pub saves: Option<SavesView>,
-    #[serde(rename = "as")]
-    pub as_info: Option<AsView>,
-    /// 表紙の URL（/covers/…）
-    pub cover: Option<String>,
-    pub mark: String,
-    pub memo: String,
-    pub exe: String,
-    pub playing: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct SavesView {
-    pub count: i64,
-    pub bytes: i64,
-    pub latest: Option<String>,
-}
-
-/// AS の結果（その作品のぶん）
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct AsView {
-    pub found: bool,
-    pub kind: String,
-    pub cmp: String,
-    /// AS で見つかった版
-    pub latest: String,
-    pub patch: bool,
-    pub url: String,
-}
-
-/// 目録の行に、AS の結果・印とメモ・表紙を付ける。あるかないかもここで確かめる。
-/// sessions（遊んでいるもの）にあれば playing を真にする
-pub fn library_dtos(items: &[Item], info: Option<&AsInfo>, notes: &Notes, covers: &CoverIndex, sessions: &Sessions) -> Vec<ItemView> {
-    items
-        .iter()
-        .map(|it| {
-            let key = library_key(&it.code, &it.path);
-            let n = notes.get(&key);
-            let ck = covers::cover_key(&it.code, &it.name);
-            let c = (!ck.is_empty()).then(|| covers.get(&ck)).flatten();
-            let a = (!it.code.is_empty()).then(|| info.and_then(|i| i.get(&it.code))).flatten();
-            let cover = c.filter(|c| !c.file.is_empty()).map(|c| {
-                let v = if c.at.is_empty() {
-                    String::new()
-                } else {
-                    format!("?v={}", crate::bookmark_file::escape_data_string(&c.at))
-                };
-                format!("/covers/{}{v}", c.file)
-            });
-            let note = |f: fn(&Note) -> &String| n.map(f).cloned().unwrap_or_default();
-            ItemView {
-                playing: sessions.contains_key(&key),
-                key,
-                path: it.path.clone(),
-                name: it.name.clone(),
-                title: c.filter(|c| !c.title.is_empty()).map_or(it.name.clone(), |c| c.title.clone()),
-                code: it.code.clone(),
-                version: it.version.clone(),
-                is_archive: it.is_archive,
-                exists: exists(&it.path),
-                size: it.size,
-                modified: it.modified.map(date_str),
-                saves: it.saves.as_ref().map(|s| SavesView {
-                    count: s.count,
-                    bytes: s.bytes,
-                    latest: s.latest.map(date_str),
-                }),
-                as_info: a.map(|a| AsView {
-                    found: a.found,
-                    kind: a.kind.clone(),
-                    cmp: a.cmp.clone(),
-                    latest: a.version.clone(),
-                    patch: a.patch,
-                    url: a.url.clone(),
-                }),
-                cover,
-                mark: note(|n| &n.mark),
-                memo: note(|n| &n.memo),
-                exe: note(|n| &n.exe),
-            }
-        })
-        .collect()
-}
-
 // ---------- 5. 名前を変えた・消したあと ----------
 // 名前の変更（とその取り消し）・重なった作品の削除・新しい版の取り込みのあと、目録と記録を直す。
 // 次に「調べ直す」まで、ライブラリに古いパスが残ったり、印・メモが別の行に離れたりしないように。ディスクには触らない
@@ -807,8 +438,10 @@ pub fn remove_gone(c: &mut Catalog, game_dirs: &[String]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::playtime;
+    use crate::covers::{self, CoverIndex};
+    use crate::playtime::{self, Sessions};
     use crate::testutil::{temp_dir, win};
+    use crate::title::lower_invariant;
 
     fn item(path: &str, name: &str, code: &str) -> Item {
         Item {
