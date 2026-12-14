@@ -9,7 +9,7 @@
 
 use crate::dedupe::{self, DedupeGroup, DedupeItem, Remover, SaveInfo};
 use crate::fsx;
-use crate::jobs::{JobCtx, JobError, Payload};
+use crate::jobs::{JobCtx, JobError, JobId, JobResult, Payload};
 use crate::owned::leaf;
 use crate::rename::{join, parent};
 use crate::server::{ApiError, ApiResult, App, Req};
@@ -22,7 +22,7 @@ use chrono::{Local, TimeZone};
 use fancy_regex::Regex;
 use owned_core::pathsep::{SEP, SEP_STR};
 use platform::sys::HideWindow;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{BufReader, Read, Write};
@@ -924,9 +924,28 @@ fn post_new_version(app: &App, req: &Req) -> ApiResult {
     Ok(json!({ "id": start_new_version(app, &NewVersion::of(req), choice)? }).into())
 }
 
-/// 新しい版を取り込む裏の処理を始める。答えは処理の id
-/// （結果は {newName, newPath, oldRemoved, oldRecycled, oldMode, savesBackedUp, savesCopied, saveBackupDir, archiveRemoved, notes}）
-pub fn start_new_version(app: &App, nv: &NewVersion, choice: ImportChoice) -> Result<String, ApiError> {
+/// 新しい版を取り込んだ結果（裏の処理 new-version の結果）
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Imported {
+    pub new_name: String,
+    pub new_path: String,
+    pub old_removed: bool,
+    /// ごみ箱へ送った
+    pub old_recycled: bool,
+    /// 古い版のしかた（recycle・keep）
+    pub old_mode: String,
+    pub saves_backed_up: usize,
+    pub saves_copied: usize,
+    pub save_backup_dir: String,
+    pub archive_removed: bool,
+    pub notes: Vec<String>,
+}
+
+impl JobResult for Imported {}
+
+/// 新しい版を取り込む裏の処理を始める。答えは処理の id（結果は Imported）
+pub fn start_new_version(app: &App, nv: &NewVersion, choice: ImportChoice) -> Result<JobId<Imported>, ApiError> {
     if app.jobs.is_busy() {
         return Err(ApiError::User(BUSY.into()));
     }
@@ -938,7 +957,7 @@ pub fn start_new_version(app: &App, nv: &NewVersion, choice: ImportChoice) -> Re
     let backups = app.paths.save_backups.clone();
     let no_recycle = app.args.no_recycle;
     app.jobs
-        .start(
+        .start_for(
             "new-version",
             Box::new(move |ctx| {
                 let remover: &Remover = if no_recycle {
@@ -996,11 +1015,19 @@ fn finish_new_version(app: &App, _: Value, payload: Option<Payload>) -> Result<V
     // 重なった作品の一覧から、もうないもの（入れ替えた古い版・ごみ箱へ送ったアーカイブ）を外す
     crate::tools::prune_dedupe(app);
     crate::check::clear_candidates(app);
-    Ok(json!({
-        "newName": out.new_name, "newPath": r.new_path, "oldRemoved": r.old_removed, "oldRecycled": r.old_recycled,
-        "oldMode": out.old_mode, "savesBackedUp": r.saves_backed_up, "savesCopied": r.saves_copied,
-        "saveBackupDir": r.save_backup_dir, "archiveRemoved": r.archive_removed, "notes": r.notes,
-    }))
+    Ok(Imported {
+        new_name: out.new_name,
+        new_path: r.new_path.clone(),
+        old_removed: r.old_removed,
+        old_recycled: r.old_recycled,
+        old_mode: out.old_mode,
+        saves_backed_up: r.saves_backed_up,
+        saves_copied: r.saves_copied,
+        save_backup_dir: r.save_backup_dir.clone(),
+        archive_removed: r.archive_removed,
+        notes: r.notes.clone(),
+    }
+    .into_value())
 }
 
 pub fn register(app: &mut App) {

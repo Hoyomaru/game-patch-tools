@@ -4,7 +4,7 @@
 use crate::bookmark_ops::file_label;
 use crate::library_model::{date, text, when_text};
 use chrono::NaiveDateTime;
-use owned_app::bookmark_tools::{BackupsView, Restored};
+use owned_app::bookmark_tools::{BackupsView, BulkPreview, Restored};
 use serde_json::Value;
 
 /// バックアップ 1 つ
@@ -120,30 +120,25 @@ pub fn restore_state_text(r: &Restore, now: NaiveDateTime) -> Option<(String, bo
     Some((s, r.state != "done"))
 }
 
-/// まとめて追加の下見の答え（裏の処理の結果。JSON のまま）から、確かめる欄の行。最後の行は「バックアップを取ります」
-pub fn preview_lines(p: &Value) -> Vec<String> {
-    let n = |k: &str| p[k].as_i64().unwrap_or(0);
+/// まとめて追加の下見（裏の処理の結果）から、確かめる欄の行。最後の行は「バックアップを取ります」
+pub fn preview_lines(p: &BulkPreview) -> Vec<String> {
     let mut lines = Vec::new();
-    if n("skippedInFolder") > 0 {
-        lines.push(format!("フォルダにすでにある {} 作品は追加しません。", n("skippedInFolder")));
+    if p.skipped_in_folder > 0 {
+        lines.push(format!("フォルダにすでにある {} 作品は追加しません。", p.skipped_in_folder));
     }
-    if n("owned") > 0 {
-        lines.push(format!("すでに持っている {} 作品は追加しません。", n("owned")));
+    if p.owned > 0 {
+        lines.push(format!("すでに持っている {} 作品は追加しません。", p.owned));
     }
-    if n("noTitle") > 0 {
-        lines.push(format!(
-            "作品名がわからない {} 作品は、RJ番号を名前にして追加します。",
-            n("noTitle")
-        ));
+    if p.no_title > 0 {
+        lines.push(format!("作品名がわからない {} 作品は、RJ番号を名前にして追加します。", p.no_title));
     }
-    if n("titleFailed") > 0 {
+    if p.title_failed > 0 {
         lines.push(format!(
             "DLsite に接続できず、{} 作品の作品名を取れませんでした（{}）。",
-            n("titleFailed"),
-            text(&p["titleError"])
+            p.title_failed, p.title_error
         ));
     }
-    let missing = p["missingDirs"].as_array().map_or(0, Vec::len);
+    let missing = p.missing_dirs.len();
     if missing > 0 {
         lines.push(format!(
             "見つからないゲームフォルダ {missing} か所は飛ばしました（その中の作品は「持っている」と判定されません）。"
@@ -217,7 +212,7 @@ pub fn append_text(cur: &str, add: &str) -> String {
 mod tests {
     use super::{Backups, append_text, is_edge, nothing_text, preview_lines, restore_lines, restore_result, restore_state_text};
     use chrono::NaiveDateTime;
-    use owned_app::bookmark_tools::{BackupView, BackupsView, Restored};
+    use owned_app::bookmark_tools::{BackupView, BackupsView, BulkPreview, Restored};
     use serde_json::json;
 
     fn now() -> NaiveDateTime {
@@ -255,7 +250,13 @@ mod tests {
 
     #[test]
     fn preview() {
-        let lines = preview_lines(&json!({ "added": 3, "owned": 2, "noTitle": 1, "missingDirs": ["E:\\x"] }));
+        let lines = preview_lines(&BulkPreview {
+            added: 3,
+            owned: 2,
+            no_title: 1,
+            missing_dirs: vec!["E:\\x".into()],
+            ..Default::default()
+        });
         assert_eq!(
             lines,
             vec![
@@ -265,7 +266,10 @@ mod tests {
                 "追加の前にバックアップを取ります。",
             ]
         );
-        let lines = preview_lines(&json!({ "added": 0, "skippedInFolder": 4 }));
+        let lines = preview_lines(&BulkPreview {
+            skipped_in_folder: 4,
+            ..Default::default()
+        });
         assert_eq!(
             nothing_text(&lines),
             "追加するものはありません。\nフォルダにすでにある 4 作品は追加しません。"

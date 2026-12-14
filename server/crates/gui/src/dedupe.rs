@@ -265,12 +265,11 @@ impl DedupePage {
             |this, r, window, cx| {
                 match r {
                     Ok(r) => {
-                        // 消した結果（裏の処理の後始末の答え）は JSON のまま
                         let (text, warn) = m::result_text(&r);
                         this.notice = Some(Notice {
                             text,
                             warn,
-                            backup_dir: crate::library_model::text(&r["saveBackupDir"]),
+                            backup_dir: r.save_backup_dir,
                         });
                     }
                     Err(e) => this.status = Some((e, false)),

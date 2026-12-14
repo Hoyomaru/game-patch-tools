@@ -9,7 +9,7 @@
 use crate::api::{Api, open_in_edge};
 use crate::job::{self, CANCELLED, Job, JobPage};
 use crate::library::Navigate;
-use crate::library_model::{dlsite_url, safe_url, text, ver_text, when_text};
+use crate::library_model::{dlsite_url, safe_url, ver_text, when_text};
 use crate::ui;
 use crate::updates_model::{self as m, Data, Old, Row, View};
 use chrono::Local;
@@ -298,10 +298,9 @@ impl UpdatesPage {
                     Ok(v) => {
                         let head = format!(
                             "持っている {} 作品（フォルダ名に版があるもの {} 作品）を AS Patch Finder に渡しました。",
-                            v["ownedCount"].as_i64().unwrap_or(0),
-                            v["withVersion"].as_i64().unwrap_or(0)
+                            v.owned_count, v.with_version
                         );
-                        this.as_url = safe_url(&text(&v["url"]));
+                        this.as_url = safe_url(&v.url);
                         if let Some(url) = this.as_url.clone()
                             && !this.api.app().args.no_browser
                         {
@@ -600,12 +599,11 @@ impl UpdatesPage {
             cx,
             |this, r, window, cx| match r {
                 Ok(res) => {
-                    let notes = res["notes"].as_array().is_some_and(|a| !a.is_empty());
                     this.imported = Some(Imported {
                         lines: m::import_result_lines(&res),
-                        warn: notes,
-                        new_path: text(&res["newPath"]),
-                        backup_dir: text(&res["saveBackupDir"]),
+                        warn: !res.notes.is_empty(),
+                        new_path: res.new_path,
+                        backup_dir: res.save_backup_dir,
                     });
                     this.mode = Mode::Detail;
                     this.preview = None;

@@ -246,15 +246,14 @@ impl BookmarksPage {
             cx,
             |this, r, _, _| match r {
                 Ok(p) => {
-                    // 下見の結果（裏の処理の後始末の答え）は JSON のまま
                     let lines = m::preview_lines(&p);
-                    let added = p["added"].as_i64().unwrap_or(0);
+                    let added = p.added;
                     if added == 0 {
                         this.notice = Some((m::nothing_text(&lines), false));
                     } else {
                         this.asking = Some(Asking {
-                            ask: Ask::Add(crate::library_model::text(&p["planId"])),
-                            title: format!("「{}」に {added} 作品を追加します", crate::library_model::text(&p["folder"])),
+                            title: format!("「{}」に {added} 作品を追加します", p.folder),
+                            ask: Ask::Add(p.plan_id),
                             lines,
                             ok: "追加する",
                         });

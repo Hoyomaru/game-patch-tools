@@ -1,11 +1,12 @@
 // 「更新」の画面の中身（描かない計算。web/lib/format.js の更新の所と同じ）。テストはこのファイルの下
 
 #[cfg(test)]
-use crate::library_model::date;
-use crate::library_model::{date_of, fold, text, ver_text};
+use crate::library_model::{date, text};
+use crate::library_model::{date_of, fold, ver_text};
 use chrono::NaiveDateTime;
-use owned_app::import::NewVersionPreview;
+use owned_app::import::{Imported, NewVersionPreview};
 use owned_app::updates::{UpdateRowView, UpdatesView};
+#[cfg(test)]
 use serde_json::Value;
 
 /// GET /api/updates の 1 行：持っている作品のうち、AS に手元より新しい版があるもの
@@ -264,23 +265,22 @@ fn tail2(dir: &str) -> String {
 }
 
 /// 新しい版の取り込み：終わったあとの知らせの行
-pub fn import_result_lines(r: &Value) -> Vec<String> {
-    let b = |k: &str| r[k].as_bool().unwrap_or(false);
-    let old_text = if b("oldRemoved") {
-        if b("oldRecycled") {
+pub fn import_result_lines(r: &Imported) -> Vec<String> {
+    let old_text = if r.old_removed {
+        if r.old_recycled {
             "古い版はごみ箱へ送りました。"
         } else {
             "古い版は消しました。"
         }
-    } else if r["oldMode"] == "keep" {
+    } else if r.old_mode == "keep" {
         "古い版は残してあります（いらなくなったら「重なった作品」で片付けられます）。"
     } else {
         ""
     };
-    let mut lines = vec![format!("「{}」を取り込みました。{old_text}", text(&r["newName"]))];
-    let copied = r["savesCopied"].as_i64().unwrap_or(0);
-    if r["savesBackedUp"].as_i64().unwrap_or(0) > 0 {
-        let mut line = format!("セーブ：古い版から退避しました（{}）。", tail2(&text(&r["saveBackupDir"])));
+    let mut lines = vec![format!("「{}」を取り込みました。{old_text}", r.new_name)];
+    let copied = r.saves_copied;
+    if r.saves_backed_up > 0 {
+        let mut line = format!("セーブ：古い版から退避しました（{}）。", tail2(&r.save_backup_dir));
         if copied > 0 {
             line.push_str(&format!("{copied} 個のファイルを新しい版へ写しました。"));
         }
@@ -288,12 +288,10 @@ pub fn import_result_lines(r: &Value) -> Vec<String> {
     } else if copied > 0 {
         lines.push(format!("セーブ：{copied} 個のファイルを新しい版へ写しました。"));
     }
-    if b("archiveRemoved") {
+    if r.archive_removed {
         lines.push("落としたアーカイブはごみ箱へ送りました。".into());
     }
-    if let Some(notes) = r["notes"].as_array() {
-        lines.extend(notes.iter().map(|n| format!("・{}", text(n))));
-    }
+    lines.extend(r.notes.iter().map(|n| format!("・{n}")));
     lines
 }
 
@@ -453,11 +451,17 @@ mod tests {
 
     #[test]
     fn import_result() {
-        let r = json!({
-            "newName": "作品 v1.10", "oldRemoved": true, "oldRecycled": true, "savesBackedUp": 1,
-            "saveBackupDir": "D:\\data\\save-backups\\作品_20261120", "savesCopied": 2, "archiveRemoved": true,
-            "notes": ["メモ"],
-        });
+        let r = Imported {
+            new_name: "作品 v1.10".into(),
+            old_removed: true,
+            old_recycled: true,
+            saves_backed_up: 1,
+            save_backup_dir: "D:\\data\\save-backups\\作品_20261120".into(),
+            saves_copied: 2,
+            archive_removed: true,
+            notes: vec!["メモ".into()],
+            ..Default::default()
+        };
         assert_eq!(
             import_result_lines(&r),
             vec![
@@ -467,7 +471,12 @@ mod tests {
                 "・メモ",
             ]
         );
-        let r = json!({ "newName": "n", "oldMode": "keep", "savesCopied": 1 });
+        let r = Imported {
+            new_name: "n".into(),
+            old_mode: "keep".into(),
+            saves_copied: 1,
+            ..Default::default()
+        };
         assert_eq!(
             import_result_lines(&r),
             vec![

@@ -11,14 +11,14 @@ pub use owned_core::updates::*;
 
 use crate::bookmark_file::escape_data_string;
 use crate::fsx;
-use crate::jobs::{JobError, Payload};
+use crate::jobs::{JobError, JobId, JobResult, Payload};
 use crate::owned::{self, leaf, split_ext};
 use crate::rename::{self, RenameTarget, join, parent};
 use crate::server::{ApiError, ApiResult, App, Req};
 use crate::settings::{self};
 use crate::title::ci_eq;
 use crate::values::{get_ci, ps_string, strict_bool, truthy};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -166,9 +166,23 @@ fn post_check(app: &App, _: &Req) -> ApiResult {
     Ok(json!({ "id": start_check(app)? }).into())
 }
 
+/// 持っている作品を集めて、AS Patch Finder に渡す URL にした結果（裏の処理 owned の結果）
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AsHandoff {
+    pub url: String,
+    pub owned_count: usize,
+    /// フォルダ名に版がある作品の数
+    pub with_version: usize,
+    pub missing_dirs: Vec<String>,
+    pub unreadable_dirs: Vec<String>,
+}
+
+impl JobResult for AsHandoff {}
+
 /// 持っている作品を集める裏の処理を始める。答えは処理の id。結果は終わったあとサーバー側で保存し、
-/// AS Patch Finder に渡す URL にする（結果は {url, ownedCount, withVersion, missingDirs, unreadableDirs}）
-pub fn start_check(app: &App) -> Result<String, ApiError> {
+/// AS Patch Finder に渡す URL にする（結果は AsHandoff）
+pub fn start_check(app: &App) -> Result<JobId<AsHandoff>, ApiError> {
     let s = settings::current(app)?;
     if s.game_dirs.is_empty() {
         return Err(ApiError::User("設定で「ゲームフォルダ」を足してください。".into()));
@@ -176,7 +190,7 @@ pub fn start_check(app: &App) -> Result<String, ApiError> {
     let links_path = app.paths.links.clone();
     let backups = app.paths.backups.clone();
     app.jobs
-        .start(
+        .start_for(
             "owned",
             Box::new(move |ctx| {
                 ctx.message("ゲームフォルダを調べています…");
@@ -238,10 +252,14 @@ fn finish_owned(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, 
     if url.encode_utf16().count() > 30000 {
         return Err(ApiError::User(format!("作品が多すぎて渡せません（{} 作品）。", out.owned.len())));
     }
-    Ok(json!({
-        "url": url, "ownedCount": out.owned.len(), "withVersion": out.owned.iter().filter(|o| !o.version.is_empty()).count(),
-        "missingDirs": out.missing, "unreadableDirs": out.unreadable,
-    }))
+    Ok(AsHandoff {
+        url,
+        owned_count: out.owned.len(),
+        with_version: out.owned.iter().filter(|o| !o.version.is_empty()).count(),
+        missing_dirs: out.missing,
+        unreadable_dirs: out.unreadable,
+    }
+    .into_value())
 }
 
 fn post_as_results(app: &App, req: &Req) -> ApiResult {
