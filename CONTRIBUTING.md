@@ -1,6 +1,6 @@
 # 開発メモ
 
-Ludifolio を直す人のための手引きです。使い方は [README](README.md) と [docs/](docs/README.md) にあります。
+Ludifolio を直す人のための手引きです。使い方は [README](README.md) と [docs/](docs/README.md) にあります。AI のエージェントに頼むときは、[AGENTS.md](AGENTS.md) と [頼み方の例](docs/dev/prompts.md) も見てください。
 
 変えたら、push の前に下の「[テスト](#テスト)」のコマンドを通します（CI と同じもの）。main へ直接は push できないので、ブランチを切って PR を作ります。PR のタイトルは「領域：何をするか（補足）」、本文は「## 内容」と「## 確かめたこと（手元）」にします（squash でマージされ、そのままコミットになります）。
 
@@ -15,11 +15,13 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `docs/` | 使い方のページ（作業ごと。目次は `docs/README.md`。困ったときに見る所と不具合の知らせ方は `docs/troubleshooting.md`） |
 | `server/about.toml`・`server/about.hbs` | Release の ZIP に入れるライセンスの一覧（`THIRD-PARTY-LICENSES.html`）を `cargo about` で作るときの設定（使ってよいライセンス）とひな形。新しい依存のライセンスが `accepted` になければ、CI の `build` が落ちる。足してよいかを確かめてから足す |
 | `.github/SECURITY.md` | 安全にかかわる不具合の知らせ方（非公開の「Report a vulnerability」へ案内する。GitHub の「Security」タブに出る） |
-| `docs/_config.yml` | GitHub Pages（https://hoyomaru.github.io/ludifolio/）の設定。Pages は main の `docs/` をそのまま公開する（`docs/dev` は除く）。目次の `docs/README.md` がトップになる。docs から docs の外へのリンクは、Pages と ZIP で切れないよう GitHub の URL で書く。ZIP には入れない |
+| `docs/_config.yml`・`docs/favicon.ico` | GitHub Pages（https://hoyomaru.github.io/ludifolio/）の設定とタブのアイコン（`ludifolio.ico` の写し）。Pages は main の `docs/` をそのまま公開する（`docs/dev` は除く）。目次の `docs/README.md` がトップになる。docs から docs の外へのリンクは、Pages と ZIP で切れないよう GitHub の URL で書く。ZIP には入れない |
 | `docs/images/` | README と docs の画像。画面の画像は、作品名・表紙・番号をすべて作り物で撮り、名前に版を入れる（`main-3.1.png` なら 3.1 の画面）。`extension-install-*.png`・`extension-reload-*.png` は Edge の拡張機能の画面（ほかの拡張機能が入っていない、まっさらな Edge の利用者データで撮る。赤い枠と番号は後から描く）、`banner.png` は README の頭のバナー、`logo.svg` はロゴ（白い線の L）の元 |
 | `server/crates/bin/build.rs`・`server/crates/bin/assets/ludifolio.ico` | exe に入れるアイコンと名前（Windows で組み立てるときだけ。GPUI は窓のアイコンも exe の番号 1 のアイコンから読む） |
 | `tools/make-icon.py` | `ludifolio.ico` と拡張機能のアイコン（`edge-extension/icons/icon*.png`）を作り直す（Python と Pillow が要る）。ロゴの形を変えたら、`logo.svg` とこのファイルの点を両方直す |
-| `docs/dev/` | 開発の設計の記録（今は `gpui-migration-design.md`） |
+| `docs/dev/` | 開発の設計の記録（`gpui-migration-design.md`）と、AI に作業を頼むときの例（`prompts.md`）。Pages と ZIP には載せない |
+| `AGENTS.md`・`CLAUDE.md` | AI のエージェントが作業するときの手引き（確かめるコマンド・進め方・気をつけること）。中身は `AGENTS.md` にあり、`CLAUDE.md` は Claude Code がそれを読むための 1 行（`@AGENTS.md`）だけ |
+| `.claude/skills/` | AI のエージェントが決まった作業をするときの手順（`pr`：PR を出す、`release`：版を出す、`screenshot`：docs の画面の画像を撮る。撮るための `cdp.mjs`・`mark.py` も） |
 | `Ludifolio.exe` | Ludifolio の本体（`server/` を組み立てた物。GPUI の窓を開き、ターミナルの窓は出さない）。Release の ZIP に入っている。git には入らない |
 | `Ludifolio.bat` | git で入れたときの起動用（`owned-start.ps1` を呼ぶ。日本語の名前は .bat に書かない） |
 | `owned-start.ps1` | Rust があれば `server/` を組み立てて `Ludifolio.exe` に置き、起動する。前の名前の `所持チェック.exe` が残っていれば消す（`Ludifolio.exe` がそろっているときだけ）。exe がないときは、起動せずに Release から exe を取るよう知らせる |
