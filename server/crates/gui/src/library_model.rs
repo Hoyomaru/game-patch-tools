@@ -1,5 +1,4 @@
 // ライブラリの画面の、絞り込み・並べ替え・表示の形を作る関数（画面に頼らない。テストする）。
-// web/lib/library.js と web/lib/format.js の、ライブラリで使うものと同じ中身
 
 use chrono::{Duration, NaiveDateTime};
 use owned_app::library::{ItemView, LibraryView};

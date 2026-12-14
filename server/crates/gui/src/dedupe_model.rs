@@ -1,5 +1,4 @@
 // 「重なった作品」の画面の、読み取り・選び方・表示の形を作る関数（画面に頼らない。テストする）。
-// web/pages/dedupe.js と web/lib/format.js の、この画面で使うものと同じ中身
 
 #[cfg(test)]
 use crate::library_model::text;

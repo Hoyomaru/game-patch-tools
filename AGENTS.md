@@ -31,7 +31,7 @@ Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「�
 
 ## 気をつけること
 
-- サーバーは Rust 版（`server/`。組み立てた物を `Ludifolio.exe` の名前で置く）だけ。前の PowerShell 版は消した（git の履歴にある）。Rust のコメントに出てくる `owned-*.ps1` の名前は、元にした前の版のもの。`web/…`（ブラウザの画面。段 8 で消した）の名前も同じく、git の履歴にある前の版のもの。
+- サーバーは Rust 版（`server/`。組み立てた物を `Ludifolio.exe` の名前で置く）だけ。前の PowerShell 版は消した（git の履歴にある）。Rust のコメントに出てくる `owned-*.ps1` の名前は、元にした前の版のもの。
 - PowerShell（`*.ps1`）と bat のファイルは足さない（`repo_files.rs` が落ちる）。手元の道具は Node（`tools/*.js`。テストは `tests/*.test.js`。拡張機能のテストは `extension/tests/` の Vitest）か Rust で書く。テストの作り物も `powershell.exe` を呼ばない（`cmd.exe` や Rust で書く）。
 - exe を起動するテスト（`server/crates/bin/tests/`）は、テストごとに別の port を使う（同じプロセスの中で同時に動く）。新しく足すときもほかと重ならない port にする（今は 18820〜18829）。
 - 「名前で待つ・終わらせる」プロセスの作り物は、Rust のテストの部品 `server/crates/app/tests/common/mod.rs` の `FakeWait` を使う（PING.EXE を毎回ちがう名前で写す）。`ping` をそのまま名前で扱うと、同時に回るほかのテスト（遊んだ時間の作り物も ping）を止めてしまう。

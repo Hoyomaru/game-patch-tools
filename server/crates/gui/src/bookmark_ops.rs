@@ -1,4 +1,4 @@
-// ブックマークを書き換える流れ（消す・足す・移す）の共通部分（web/ui/bookmark-ops.js の runBookmarkWrite に当たるもの）。
+// ブックマークを書き換える流れ（消す・足す・移す）の共通部分。
 // サーバーの結果（needExtension / edge / done / skipped / browserRunning）を受けて、
 // 拡張機能の入れ方・Edge で「実行する」までの手順・結果の一言を、画面の中の欄で進める。
 // web 版は await で答えを待つが、ここでは今の段（Stage）を覚えておき、ボタンが押されたら次へ進める

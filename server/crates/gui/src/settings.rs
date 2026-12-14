@@ -1,4 +1,4 @@
-// 「設定」の画面（web/pages/settings.js と同じ中身）：気になるリスト・ブックマークのフォルダ・ゲームフォルダ・見る深さ・判定の厳しさ。
+// 「設定」の画面：気になるリスト・ブックマークのフォルダ・ゲームフォルダ・見る深さ・判定の厳しさ。
 // 変えたらすぐ保存する（owned_app::settings::update → owned-gui-settings.json）
 
 use crate::api::Api;

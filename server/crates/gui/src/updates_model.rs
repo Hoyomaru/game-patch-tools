@@ -1,4 +1,4 @@
-// 「更新」の画面の中身（描かない計算。web/lib/format.js の更新の所と同じ）。テストはこのファイルの下
+// 「更新」の画面の中身（描かない計算）。テストはこのファイルの下
 
 #[cfg(test)]
 use crate::library_model::{date, text};
