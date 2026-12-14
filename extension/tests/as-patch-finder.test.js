@@ -1,14 +1,12 @@
 // AS Patch Finder の「解析」部分（画面を触らない処理）のテスト。
-// 実行: node --test "tests/*.test.js"（Node.js 22 以上。22・24 はフォルダを渡すと読めないので、ファイルを glob で渡す）
+// 実行: extension フォルダで npm test（Vitest）
 // タイトルはすべて架空のものです。
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { test } from 'vitest';
 
 // 拡張機能の AS Patch Finder（extension/lib/apf.js）から「解析」〜「表示」の印の間を取り出して読み込む
-const src = fs.readFileSync(path.join(__dirname, '..', 'extension', 'lib', 'apf.js'), 'utf8');
+const src = fs.readFileSync(new URL('../lib/apf.js', import.meta.url), 'utf8');
 const start = src.indexOf('// ---------- 解析 ----------');
 const end = src.indexOf('// ---------- 表示 ----------');
 assert.ok(start >= 0 && end > start, '解析／表示の印が見つかりません');

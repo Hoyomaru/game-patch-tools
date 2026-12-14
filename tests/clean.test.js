@@ -1,5 +1,5 @@
 // 手元の片付け（tools/clean.js）の、git の出力を読む・大きさを出す部分のテスト。
-// 実行: node --test "tests/*.test.js"
+// 実行: node --test "tests/*.test.js"（拡張機能のテストは extension/tests の Vitest）
 // ブランチ名・パスはすべて作り物です。
 'use strict';
 const test = require('node:test');
