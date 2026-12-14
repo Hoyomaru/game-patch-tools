@@ -1,6 +1,6 @@
 # 保存されるもの・安全のこと
 
-設定（`owned-gui-settings.json`）、確かめた対応（`owned-links.json`）、ブックマークのバックアップ（`bookmark-backups`）、フォルダ名を変えた記録（`rename-logs`）、重なった作品を消す前に退避したセーブ（`save-backups`）、DLsite の検索結果（`dlsite-search-cache.json`）、前回の AS の結果と集めた持っている作品（`as-results.json`）、ライブラリの目録（`owned-library.json`）と印・メモ・起動する exe（`owned-library-notes.json`）と表紙（`covers`）、Edge のブックマークを戻す処理の状態（`restore-status.json`）、起動できなかったときの理由（`owned-web-error.log`）、新しい版のお知らせの状態（`update-check.json`。確かめてよいか・最後に確かめた時と版・前に動いた版）、デスクトップにショートカットを置いたかの印（`owned-first-run.done`）は、Ludifolio のフォルダ（`Ludifolio.exe` のあるフォルダ）の中の `data` フォルダにまとめて保存されます。`data` は `.gitignore` でリポジトリの対象から外しています。
+設定（`owned-gui-settings.json`）、確かめた対応（`owned-links.json`）、ブックマークのバックアップ（`bookmark-backups`）、フォルダ名を変えた記録（`rename-logs`）、重なった作品を消す前に退避したセーブ（`save-backups`）、DLsite の検索結果（`dlsite-search-cache.json`）、前回の AS の結果と集めた持っている作品（`as-results.json`）、ライブラリの目録（`owned-library.json`）と印・メモ・起動する exe（`owned-library-notes.json`）と表紙（`covers`）、起動できなかったときの理由（`owned-web-error.log`）、新しい版のお知らせの状態（`update-check.json`。確かめてよいか・最後に確かめた時と版・前に動いた版）、デスクトップにショートカットを置いたかの印（`owned-first-run.done`）は、Ludifolio のフォルダ（`Ludifolio.exe` のあるフォルダ）の中の `data` フォルダにまとめて保存されます。`data` は `.gitignore` でリポジトリの対象から外しています。
 
 前の版はこれらを `Ludifolio.exe` の横に直接置いていました。新しい版を起動すると、残っている物を `data` へ移します（消さずに移すだけ。`data` にもう同じ名前があれば上書きせずに元の場所に残し、`owned-web-error.log` にそう書きます）。ほかのプログラムが開いていて移せないときは、知らせの窓が出て起動しません。閉じてからもう一度開くと、残りを移します。前の版の Ludifolio が開いたままなら、新しい版は移さずにその窓を前に出します。
 

@@ -3,7 +3,8 @@
 // - 書き込み先・戻し先（ブックマークが複数あるとき）は、選ぶ欄ではなくボタンで選ぶ
 // - 「ファイルから読み込む…」は Windows の選ぶ窓で選ぶ
 // - 確かめる欄と書き換えの途中の欄（拡張機能の入れ方・Edge の手順）は、画面の下に出す
-// - Edge のブックマークを戻すとき、この画面は Edge ではないので閉じなくてよい（web 版は「この画面も閉じてください」）
+// - Edge のブックマークを戻すとき、この画面は Edge ではないので閉じなくてよい（web 版は「この画面も閉じてください」）。
+//   戻すのは裏の処理で、Edge が終わるのを待つ様子は進み具合の帯に出し、「やめる」も帯のものを使う
 
 use crate::api::Api;
 use crate::bookmark_ops::{self, Write, WritePage, file_label};
@@ -20,13 +21,9 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use owned_app::bookmark_tools::BulkAdd;
 use owned_app::shell::FileKind;
-use std::time::Duration;
 
 /// 一覧に出すバックアップの数（web と同じ）
 const BACKUP_LIMIT: usize = 30;
-
-/// 戻す別プロセスを待っている間、状態を確かめる間（web と同じ）
-const POLL_EVERY: Duration = Duration::from_secs(3);
 
 enum Ask {
     /// まとめて追加する（下見の planId）
@@ -59,8 +56,6 @@ pub struct BookmarksPage {
     status: Option<(String, bool)>,
     /// web の帯（文, 気をつけることか）
     notice: Option<(String, bool)>,
-    /// 戻す別プロセスを待っている間の見張り（入れ替えると前のものは止まる）
-    _poll: Option<Task<()>>,
 }
 
 impl JobPage for BookmarksPage {
@@ -111,7 +106,6 @@ impl BookmarksPage {
             asking: None,
             status: None,
             notice: None,
-            _poll: None,
         };
         page.load(window, cx);
         page
@@ -123,11 +117,11 @@ impl BookmarksPage {
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
             let r = cx.background_executor().spawn(async move { api.backups() }).await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            let _ = this.update_in(cx, |this, _, cx| {
                 match r {
                     Ok(v) => {
                         this.load_error = None;
-                        this.set_backups(Backups::from_view(&v), window, cx);
+                        this.set_backups(Backups::from_view(&v));
                     }
                     Err(e) => this.load_error = Some(e),
                 }
@@ -137,34 +131,13 @@ impl BookmarksPage {
         .detach();
     }
 
-    fn set_backups(&mut self, b: Backups, window: &mut Window, cx: &mut Context<Self>) {
+    fn set_backups(&mut self, b: Backups) {
         if self.add_target >= b.targets.len() {
             self.add_target = 0;
         }
         if self.restore_target >= b.targets.len() {
             self.restore_target = 0;
         }
-        // 戻す別プロセスが待っている間は、状態が変わったら読み直す
-        self._poll = b.restore.as_ref().filter(|r| r.waiting()).map(|_| {
-            let was = b.restore_raw.clone();
-            let api = self.api.clone();
-            cx.spawn_in(window, async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(POLL_EVERY).await;
-                    let a = api.clone();
-                    let now = cx.background_executor().spawn(async move { a.backups() }).await;
-                    if let Ok(v) = now
-                        && v.restore != was
-                    {
-                        let _ = this.update_in(cx, |this, window, cx| {
-                            this.set_backups(Backups::from_view(&v), window, cx);
-                            cx.notify();
-                        });
-                        break;
-                    }
-                }
-            })
-        });
         self.backups = Some(b);
     }
 
@@ -287,12 +260,25 @@ impl BookmarksPage {
             match a.ask {
                 Ask::Add(plan_id) => bookmark_ops::start(self, move |api| api.bulk_apply(&plan_id), "追加しました", window, cx),
                 Ask::Restore(name, target) => {
-                    self.post(
-                        move |api| api.restore(&name, &target),
+                    self.notice = None;
+                    let title = if m::is_edge(&target) {
+                        "Edge が全部終わるのを待っています…"
+                    } else {
+                        "戻しています…"
+                    };
+                    job::start_with(
+                        self,
+                        move |api: &Api| api.restore(&name, &target),
+                        title,
                         window,
                         cx,
                         |this, r, window, cx| {
-                            this.notice = Some(m::restore_result(&r));
+                            match r {
+                                Ok(r) => this.notice = Some(m::restore_result(&r)),
+                                // やめたとき（帯の「やめる」）は、戻していないことだけを知らせる
+                                Err(e) if e == job::CANCELLED => this.notice = Some(("やめたので、戻していません。".into(), true)),
+                                Err(e) => this.status = Some((e, false)),
+                            }
                             this.load(window, cx);
                         },
                     );
@@ -300,10 +286,6 @@ impl BookmarksPage {
             }
         }
         cx.notify();
-    }
-
-    fn cancel_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.post(|api| api.restore_cancel(), window, cx, |this, _, window, cx| this.load(window, cx));
     }
 
     // ---------- 描く ----------
@@ -396,36 +378,13 @@ impl BookmarksPage {
             )
     }
 
-    fn restore_state(&self, b: &Backups, cx: &mut Context<Self>) -> Option<Div> {
-        let r = b.restore.as_ref()?;
-        if r.waiting() {
-            return Some(
-                ui::confirm_box(
-                    format!("Edge が全部終わるのを待っています。終わったら {} で戻します。", r.source),
-                    &[],
-                )
-                .child(
-                    ui::buttons().child(
-                        Button::new("restore-cancel")
-                            .label("戻すのをやめる")
-                            .small()
-                            .on_click(cx.listener(|this, _, window, cx| this.cancel_restore(window, cx))),
-                    ),
-                ),
-            );
-        }
-        let (t, warn) = m::restore_state_text(r, Local::now().naive_local())?;
-        Some(div().text_color(if warn { ui::warn() } else { ui::muted() }).child(t))
-    }
-
     fn backup_card(&self, b: &Backups, cx: &mut Context<Self>) -> Div {
         let now = Local::now().naive_local();
-        let busy = self.write.is_some() || self.asking.is_some();
+        let busy = self.job.is_some() || self.write.is_some() || self.asking.is_some();
         let mut card = ui::card("バックアップから戻す")
             .child(ui::help(
                 "消す・追加する・まとめる前に取ったバックアップで、ブックマークを元に戻します。Edge のブックマークは、Edge を全部閉じたときに戻します。同期がオンの Edge では戻せません（同期で今の状態に戻されるため。Edge の「お気に入り」→「削除したお気に入りの復元」を使ってください）。",
             ))
-            .children(self.restore_state(b, cx))
             .children(self.target_buttons("restore-target", "戻し先", true, cx));
         if b.items.is_empty() {
             card = card.child(ui::faint("バックアップはまだありません。"));

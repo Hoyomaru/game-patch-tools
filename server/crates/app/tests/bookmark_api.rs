@@ -1,6 +1,6 @@
 // ブックマークを消す・書き換える・バックアップから戻す HTTP の振る舞い（前は tests/owned-web-server-bookmarks.Tests.ps1）。
 // Pester の Describe（Context）1 つを #[test] 1 つにし、It は順に「// It: …」の区切りで書く（前の It の結果を次が使う）。
-// Edge のブックマークを別プロセス（-Restore）で戻すものは、exe そのものを動かすので crates/bin のテストにある。
+// Edge のブックマークを、Edge が終わるのを待ってから戻すものは edge_restore.rs にある。
 // 作品名・パスはすべて架空のもの
 
 mod common;
@@ -243,8 +243,8 @@ fn bookmark_write_apis() {
     let list = srv.get("/api/backups")["items"].clone();
     assert!(len(&list) >= 2, "{list}");
     let oldest = list.as_array().unwrap().last().unwrap().clone();
-    let r = srv.api("POST", "/api/backups/restore", Some(&json!({ "name": oldest["name"] })));
-    assert_eq!(r["kind"], "done", "{r}");
+    let j = srv.job_wait("/api/backups/restore", &json!({ "name": oldest["name"] }));
+    assert_eq!(j["result"]["kind"], "done", "{j}");
     assert_eq!(count_names(&data.join("bookmark-backups"), "Bookmarks-", "before-restore-"), 1);
     assert!(!read(&bm).contains("RJ01000040"));
 

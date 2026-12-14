@@ -235,16 +235,12 @@ impl Api {
         })
     }
 
-    /// バックアップ（name）で、ブックマークのファイル（target）を上書きする
-    pub fn restore(&self, name: &str, target: &str) -> Result<Restored, String> {
+    /// バックアップ（name）で、ブックマークのファイル（target）を上書きする裏の処理を始める。答えは処理の id
+    /// （Edge のブックマークは、Edge が全部終わるのを待ってから戻す）
+    pub fn restore(&self, name: &str, target: &str) -> Result<JobId<Restored>, String> {
         self.run("バックアップから戻す", true, |app| {
             owned_app::bookmark_tools::restore(app, name, target)
         })
-    }
-
-    /// 戻す別プロセスに「やめる」を頼む。答えは、もう戻し終わっていたか
-    pub fn restore_cancel(&self) -> Result<bool, String> {
-        self.run("戻すのをやめる", true, owned_app::bookmark_tools::restore_cancel)
     }
 
     pub fn open_backups(&self) -> Result<(), String> {

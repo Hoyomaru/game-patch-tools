@@ -63,6 +63,7 @@ pub struct Item {
     pub playing: bool,
 }
 
+#[cfg(test)]
 pub fn text(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),

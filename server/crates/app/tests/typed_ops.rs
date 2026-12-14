@@ -422,8 +422,9 @@ fn check_and_bookmarks_same_as_http() {
     assert!(list.items.len() >= 3, "{list:?}");
     assert_eq!(json!(list), srv.get("/api/backups"));
     let oldest = list.items.last().unwrap().name.clone();
-    let r = server::run(app, "戻す", true, |app| bookmark_tools::restore(app, &oldest, "")).unwrap();
-    match &r {
+    let id = server::run(app, "戻す", true, |app| bookmark_tools::restore(app, &oldest, "")).unwrap();
+    let j = wait_job(app, &id);
+    match id.result(&j).unwrap_or_else(|e| panic!("{e} {}", j.error)) {
         Restored::Done { before, .. } => assert!(before.contains("before-restore-")),
         other => panic!("{other:?}"),
     }
@@ -432,7 +433,6 @@ fn check_and_bookmarks_same_as_http() {
         server::run(app, "戻す", true, |app| bookmark_tools::restore(app, "ない.json", "")).unwrap_err(),
         "そのバックアップは見つかりません。"
     );
-    assert_eq!(server::run(app, "やめる", true, bookmark_tools::restore_cancel), Ok(false));
 }
 
 #[test]

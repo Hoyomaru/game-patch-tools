@@ -1,13 +1,12 @@
 // ブックマークを書き換える道順（owned-web-tools.ps1 の後半）：まとめて追加（/api/bulk-add/*）・AS で見つかった作品をまとめる（/api/as-move/*）・
 // バックアップから戻す（/api/backups/*）。部品は owned-core.ps1 の Add-BookmarksToFolder・Move-BookmarksToSubfolder・New-BookmarkOpUrls・
 // Read-WishlistFromText。下見はサーバーのメモリに持つ（起動し直したら下見からやり直す）。
-// Edge のブックマークを戻すときは、この画面も Edge で開いているので、別プロセス（自分の exe を -Restore 付きで。restore.rs）が Edge の終わるのを待って戻す。
-// その様子は restore-status.json（「やめる」の印は restore-status.json.cancel）
+// 戻すのは裏の処理「restore」。Edge のブックマークは、Edge が全部終わるのを待ってから戻す（edge_restore.rs）
 
 use crate::bookmark_file::{self, escape_data_string, folder_nodes, ps_compact_json};
 use crate::check::{self, WriteResult, results_reply};
 use crate::fsx;
-use crate::jobs::{JobError, JobId, JobResult, Payload};
+use crate::jobs::{JobCtx, JobError, JobId, JobResult, Payload};
 use crate::owned;
 use crate::server::{ApiError, ApiResult, App, Req};
 use crate::settings::{self, is_bookmarks_file, read_json};
@@ -21,10 +20,9 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const NO_TITLE: &str = "(タイトル不明)";
-const RESTORE_TIMEOUT_SECONDS: u64 = 600;
 
 static DLSITE_RE: LazyLock<fancy_regex::Regex> = LazyLock::new(|| ci_regex(r"dlsite\.com"));
 static BARE_CODE_RE: LazyLock<fancy_regex::Regex> = LazyLock::new(|| ci_regex(r"^(?:RJ|VJ|BJ|RE)\d+$"));
@@ -870,104 +868,6 @@ pub fn as_move_apply(app: &App, id: &str) -> Result<Vec<WriteResult>, ApiError> 
 
 // ---------- バックアップから戻す ----------
 
-fn status_path(app: &App) -> PathBuf {
-    app.paths.data_dir.join("restore-status.json")
-}
-
-fn cancel_path(app: &App) -> PathBuf {
-    app.paths.data_dir.join("restore-status.json.cancel")
-}
-
-fn now_s() -> String {
-    Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
-}
-
-/// [datetime]"…"（状態ファイルの時刻。ローカルの時刻として読む）
-fn parse_at(s: &str) -> Option<NaiveDateTime> {
-    let s = s.trim();
-    [
-        "%Y-%m-%dT%H:%M:%S",
-        "%Y-%m-%dT%H:%M:%S%.f",
-        "%Y-%m-%d %H:%M:%S",
-        "%Y-%m-%d %H:%M:%S%.f",
-    ]
-    .iter()
-    .find_map(|f| NaiveDateTime::parse_from_str(s, f).ok())
-}
-
-fn st_text(st: &Value, name: &str) -> String {
-    text_of(st, name)
-}
-
-fn read_status(app: &App) -> Option<Value> {
-    let p = status_path(app);
-    if !p.exists() {
-        return None;
-    }
-    read_json(&p).ok().filter(|v| !v.is_null())
-}
-
-fn write_status(app: &App, st: &Value) -> Result<(), String> {
-    fsx::write_text_safely(&status_path(app), &ps_compact_json(st)).map_err(|e| fsx::error_text(&e))
-}
-
-fn set_field(st: &mut Value, name: &str, v: Value) {
-    if let Some(o) = st.as_object_mut() {
-        match get_ci_mut(o, name) {
-            Some(x) => *x = v,
-            None => {
-                o.insert(name.to_string(), v);
-            }
-        }
-    }
-}
-
-/// 別プロセスの名前（自分の exe と同じ。終わりの .exe は外す）
-fn helper_name() -> String {
-    std::env::current_exe()
-        .ok()
-        .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
-        .unwrap_or_default()
-}
-
-/// 状態ファイルの pid が、いまも動いている別プロセス（自分と同じ exe）なら、その pid
-fn helper_process(st: Option<&Value>) -> Option<u32> {
-    let st = st?;
-    if !ci_eq(&st_text(st, "state"), "waiting") {
-        return None;
-    }
-    let pid = field(st, "pid").filter(|v| truthy(v)).map(ps_string)?.trim().parse::<u32>().ok()?;
-    if !crate::winsys::process_name(pid).is_some_and(|n| ci_eq(&n, &helper_name())) {
-        return None;
-    }
-    // 再起動のあとなどで pid がほかのプロセスに使い回されていたら、別プロセスではない。
-    // 別プロセスは起動してから waiting を書くので、起動した時刻は状態の時刻より前になる
-    let at = parse_at(&st_text(st, "at"))?;
-    let started = crate::winsys::process_created(pid)?.naive_local();
-    if started > at + chrono::Duration::seconds(5) {
-        return None;
-    }
-    Some(pid)
-}
-
-/// 別プロセスを起動した直後（まだ waiting を書いていない）なら真。30 秒たっても書かなければ、起動できなかったとみなす
-fn restore_starting(st: Option<&Value>) -> bool {
-    let Some(st) = st else { return false };
-    ci_eq(&st_text(st, "state"), "starting")
-        && parse_at(&st_text(st, "at")).is_some_and(|at| (Local::now().naive_local() - at).num_milliseconds() < 30_000)
-}
-
-/// 画面に出す状態。待っているはずの別プロセスがもういなければ、途中で止まったとみなす
-fn restore_status(app: &App) -> Value {
-    let Some(mut st) = read_status(app) else { return Value::Null };
-    let state = st_text(&st, "state");
-    if (ci_eq(&state, "waiting") && helper_process(Some(&st)).is_none()) || (ci_eq(&state, "starting") && !restore_starting(Some(&st))) {
-        set_field(&mut st, "state", json!("failed"));
-        set_field(&mut st, "message", json!("戻す処理が途中で止まりました。"));
-    }
-    st
-}
-
 /// ブックマークの画面に渡すもの（GET /api/backups の中身）
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct BackupsView {
@@ -976,8 +876,6 @@ pub struct BackupsView {
     /// 書き込み先・戻し先にできるブックマークのファイル
     pub targets: Vec<String>,
     pub dir: String,
-    /// Edge のブックマークを戻す別プロセスの状態（restore-status.json の中身。なければ null）
-    pub restore: Value,
 }
 
 /// バックアップ 1 つ
@@ -994,7 +892,7 @@ fn get_backups(app: &App, _: &Req) -> ApiResult {
     Ok(json!(backups(app)?).into())
 }
 
-/// バックアップの一覧と、書き込み先・戻す処理の状態
+/// バックアップの一覧と、書き込み先
 pub fn backups(app: &App) -> Result<BackupsView, ApiError> {
     let dir = &app.paths.backups;
     let dir_s = dir.to_string_lossy().into_owned();
@@ -1038,7 +936,6 @@ pub fn backups(app: &App) -> Result<BackupsView, ApiError> {
         items,
         targets,
         dir: dir_s,
-        restore: restore_status(app),
     })
 }
 
@@ -1054,26 +951,37 @@ fn backup_fits_target(name: &str, target: &str) -> Option<String> {
     }
 }
 
-/// バックアップから戻した答え
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// バックアップから戻した答え（裏の処理「restore」の結果）
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Restored {
-    /// Edge のブックマーク：Edge が全部終わるのを別プロセスが待って戻す
-    EdgeWaiting { file: String, timeout_minutes: u64 },
-    /// ブラウザが起動中なので戻さなかった
-    BrowserRunning { file: String, browsers: Vec<String> },
     /// 戻した（before：戻す前の分のバックアップの名前）
     Done { file: String, before: String },
+    /// ブラウザが起動中なので戻さなかった（Edge でないとき）
+    BrowserRunning { file: String, browsers: Vec<String> },
+    /// minutes 分たっても Edge が終わらなかったので戻さなかった
+    TimedOut { file: String, minutes: u64 },
 }
+
+impl JobResult for Restored {}
 
 fn post_restore(app: &App, req: &Req) -> ApiResult {
-    Ok(json!(restore(app, &body_text(req, "name"), &body_text(req, "target"))?).into())
+    let id = restore(app, &body_text(req, "name"), &body_text(req, "target"))?;
+    Ok(json!({ "id": id }).into())
 }
 
-/// バックアップ（name）で、ブックマークのファイル（target。1 つなら空でよい）を上書きする
-pub fn restore(app: &App, name: &str, target: &str) -> Result<Restored, ApiError> {
-    let name = name.to_string();
-    let src = app.paths.backups.join(&name);
+/// 戻す処理（裏の処理「restore」）が動いているか（Edge が終わるのを待っている間など。窓を閉じる前に確かめる）
+pub fn restore_running(app: &App) -> bool {
+    app.jobs.current().is_some_and(|j| j.kind == RESTORE_KIND)
+}
+
+const RESTORE_KIND: &str = "restore";
+
+/// バックアップ（name）で、ブックマークのファイル（target。1 つなら空でよい）を上書きする裏の処理を始める。答えは処理の id。
+/// Edge のブックマークは、Edge が全部終わるのを待ってから戻す（edge_restore。待つ間はほかの処理を始められない）。
+/// ほかのブラウザは、起動中なら戻さない（BrowserRunning）
+pub fn restore(app: &App, name: &str, target: &str) -> Result<JobId<Restored>, ApiError> {
+    let src = app.paths.backups.join(name);
     let src_s = src.to_string_lossy().into_owned();
     let backups_s = app.paths.backups.to_string_lossy().into_owned();
     if name.is_empty() || name.contains(['\\', '/']) || !fsx::path_under_dirs(&src_s, std::slice::from_ref(&backups_s)) || !src.is_file() {
@@ -1083,120 +991,44 @@ pub fn restore(app: &App, name: &str, target: &str) -> Result<Restored, ApiError
         return Err(ApiError::User("このファイルはブックマークのバックアップではないようです。".into()));
     }
     let target = resolve_target(app, target)?;
-    if let Some(from) = backup_fits_target(&name, &target) {
+    if let Some(from) = backup_fits_target(name, &target) {
         let to = bookmark_file::browser_tag(Path::new(&target));
         return Err(ApiError::User(format!(
             "このバックアップは {from} のブックマークなので、{to} には戻しません。戻し先を選び直してください。"
         )));
     }
-    let tp = Path::new(&target);
-    if bookmark_file::is_synced(tp) {
+    let tp = PathBuf::from(&target);
+    if bookmark_file::is_synced(&tp) {
         return Err(ApiError::User("同期がオンなので戻せません（ファイルを戻しても、同期で今の状態に戻されます）。Edge の「お気に入り」→「削除したお気に入りの復元」を使うか、同期をオフにしてから使ってください。".into()));
     }
-    if !bookmark_file::edge_profile_dir(&target).is_empty() {
-        // この画面も Edge で開いているので、Edge が全部終わるのを別プロセスに待ってもらう
-        let st = read_status(app);
-        if helper_process(st.as_ref()).is_some() || restore_starting(st.as_ref()) {
-            return Err(ApiError::User(
-                "Edge のブックマークを戻す準備をしています（Edge が終わるのを待っています）。やめるときは「やめる」を押してください。"
-                    .into(),
-            ));
+    let edge = !bookmark_file::edge_profile_dir(&target).is_empty();
+    let wait = app.edge_wait.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let skip_check = app.args.skip_browser_check;
+    let backup_dir = app.paths.backups.clone();
+    let body = move |ctx: &JobCtx| -> Result<Restored, JobError> {
+        if edge {
+            return crate::edge_restore::wait_and_restore(ctx, &src, &tp, &backup_dir, &wait);
         }
-        let _ = std::fs::remove_file(cancel_path(app));
-        let status = |state: &str, message: &str| json!({ "state": state, "pid": 0, "source": name, "target": target, "before": "", "at": now_s(), "message": message });
-        write_status(app, &status("starting", "")).map_err(ApiError::User)?;
-        if let Err(e) = start_restore_helper(app, &src_s, &target) {
-            let _ = write_status(app, &status("failed", &e));
-            return Err(ApiError::User(format!("戻す処理を始められませんでした（{e}）。")));
+        let running = if skip_check {
+            Vec::new()
+        } else {
+            bookmark_file::running_browsers(&tp)
+        };
+        if !running.is_empty() {
+            return Ok(Restored::BrowserRunning {
+                file: target,
+                browsers: running,
+            });
         }
-        return Ok(Restored::EdgeWaiting {
-            file: target,
-            timeout_minutes: RESTORE_TIMEOUT_SECONDS / 60,
-        });
-    }
-    let running = if app.args.skip_browser_check {
-        Vec::new()
-    } else {
-        bookmark_file::running_browsers(tp)
+        let before = bookmark_file::backup_file(&tp, &backup_dir, "before-restore")
+            .map_err(|e| JobError::User(format!("ブックマークのバックアップを取れません: {e}")))?;
+        std::fs::copy(&src, &tp).map_err(|e| JobError::User(format!("バックアップを戻せません: {}", fsx::error_text(&e))))?;
+        let before = before.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        Ok(Restored::Done { file: target, before })
     };
-    if !running.is_empty() {
-        return Ok(Restored::BrowserRunning {
-            file: target,
-            browsers: running,
-        });
-    }
-    let before = bookmark_file::backup_file(tp, &app.paths.backups, "before-restore")
-        .map_err(|e| ApiError::User(format!("ブックマークのバックアップを取れません: {e}")))?;
-    std::fs::copy(&src, tp).map_err(|e| ApiError::User(format!("バックアップを戻せません: {}", fsx::error_text(&e))))?;
-    let before = before.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    Ok(Restored::Done { file: target, before })
-}
-
-/// 自分の exe を「-Restore」付きで起動する（restore.rs。窓は出さない。画面を開かないテストのときは、知らせの窓も出さない）
-fn start_restore_helper(app: &App, src: &str, target: &str) -> Result<(), String> {
-    use platform::sys::HideWindow;
-    let exe = std::env::current_exe().map_err(|e| fsx::error_text(&e))?;
-    let wait = if app.args.skip_browser_check { "" } else { "msedge" };
-    let mut args: Vec<String> = vec![
-        "-Restore".into(),
-        "-Source".into(),
-        src.into(),
-        "-Target".into(),
-        target.into(),
-        "-BackupDir".into(),
-        app.paths.backups.to_string_lossy().into_owned(),
-        "-StatusPath".into(),
-        status_path(app).to_string_lossy().into_owned(),
-        "-WaitProcess".into(),
-        wait.into(),
-        "-TimeoutSeconds".into(),
-        RESTORE_TIMEOUT_SECONDS.to_string(),
-    ];
-    if app.args.no_browser {
-        args.push("-NoUI".into());
-    }
-    std::process::Command::new(exe)
-        .args(&args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .hide_window()
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| fsx::error_text(&e))
-}
-
-fn post_restore_cancel(app: &App, _: &Req) -> ApiResult {
-    Ok(json!({ "ok": true, "tooLate": restore_cancel(app)? }).into())
-}
-
-/// Edge のブックマークを戻す別プロセスに「やめる」を頼む。答えは、もう戻し終わっていたか（tooLate）
-pub fn restore_cancel(app: &App) -> Result<bool, ApiError> {
-    // 先に「やめる」の印を置く。別プロセスは起動したとき・waiting を書いたあと・待つ間・戻す直前に印を見て、戻さずに終わる
-    //（状態の cancelled だけだと、別プロセスが同じころに waiting を書いて上書きし、やめたのに戻すことがあった）
-    fsx::write_text_safely(&cancel_path(app), "cancel").map_err(|e| ApiError::User(fsx::error_text(&e)))?;
-    let mut st = read_status(app);
-    // 起動した直後なら、別プロセスが動き出すのを少し待つ
-    let until = Instant::now() + Duration::from_secs(5);
-    while restore_starting(st.as_ref()) && Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(200));
-        st = read_status(app);
-    }
-    if let Some(pid) = helper_process(st.as_ref()) {
-        // 印を見て自分で終わるのを待つ（戻している途中で止めないように）。知らせの窓で止まっているなどで終わらなければ止める
-        crate::winsys::wait_exit_or_kill(pid, 8000);
-    }
-    if let Some(mut cur) = read_status(app) {
-        let state = st_text(&cur, "state");
-        if !["done", "cancelled", "failed", "timeout"].iter().any(|s| ci_eq(&state, s)) {
-            set_field(&mut cur, "state", json!("cancelled"));
-            set_field(&mut cur, "at", json!(now_s()));
-            set_field(&mut cur, "message", json!("やめたので、戻していません。"));
-            write_status(app, &cur).map_err(ApiError::User)?;
-        }
-    }
-    // 押したときにはもう戻し終わっていたら done のまま（tooLate）
-    Ok(read_status(app).is_some_and(|a| ci_eq(&st_text(&a, "state"), "done")))
+    app.jobs
+        .start_for(RESTORE_KIND, Box::new(move |ctx| body(ctx).map(JobResult::into_value)))
+        .map_err(ApiError::User)
 }
 
 fn post_backups_open(app: &App, _: &Req) -> ApiResult {
@@ -1219,7 +1051,6 @@ pub fn register(app: &mut App) {
     app.route("POST", "/api/as-move/apply", post_as_move_apply);
     app.route("GET", "/api/backups", get_backups);
     app.route("POST", "/api/backups/restore", post_restore);
-    app.route("POST", "/api/backups/restore-cancel", post_restore_cancel);
     app.route("POST", "/api/backups/open-folder", post_backups_open);
 }
 
@@ -1346,7 +1177,5 @@ mod tests {
         assert!(backup_fits_target("Bookmarks-Edge-20260101-000000", edge).is_none());
         assert!(backup_fits_target("Bookmarks-Other-20260101-000000", edge).is_none());
         assert!(backup_fits_target("Bookmarks-Chrome-1", r"C:\x\Bookmarks").is_none());
-        assert_eq!(parse_at("2026-01-01T00:00:00").unwrap().to_string(), "2026-01-01 00:00:00");
-        assert!(parse_at("x").is_none());
     }
 }
