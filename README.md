@@ -4,6 +4,8 @@ A Windows app and Edge extension that checks which games you already own and fin
 
 ゲームの翻訳パッチ探しと、気になる作品の管理を楽にするための個人用ツールです。Windows のアプリ「Ludifolio」と、Edge の拡張機能「Ludifolio」（AS Patch Finder・ブックマーク係）の 2 つでできています。
 
+![Ludifolio のライブラリの画面。持っている作品が表紙・版・大きさと並び、新しい版や翻訳の有無が印で出る（作品はすべて作り物）](docs/images/main-3.1.png)
+
 （2.2.0 までの名前は、リポジトリが game-patch-tools、Windows のアプリが「所持チェック」、拡張機能が「Game Patch Tools」でした）
 
 ## 何ができるか
