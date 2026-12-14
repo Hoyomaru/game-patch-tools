@@ -134,7 +134,7 @@ B 案のときは 3〜6 だけをして、7・8 はしない。
 |---|---|
 | Linux（Rust） | core の単体テスト、Pester の HTTP の振る舞いの大半（作り物の DLsite と一時フォルダで、操作を直接呼ぶ）、owned-repo |
 | Windows（Rust の結合テスト、`cfg(windows)`） | 二重起動・Mutex・port がふさがっている、`-Restore` の待つ・やめる・番号の使い回し、遊んだ時間（本物のプロセス）、CP932・OEM、並び、短い名前、ごみ箱、つなぎ（ジャンクション）、開けないフォルダ（icacls）、ショートカット、PE のサブシステム |
-| Pester（残す） | owned-start（owned-start.ps1 を使う間）、PS 5.1 の構文と BOM |
+| Pester | なし（最後に残した owned-start は、git で入れた人の起動 `Ludifolio.bat`・`owned-start.ps1` ごと消した。残る `tools/clean.ps1` の BOM は `repo_files.rs`、PS 5.1 の構文は `rust` で見る） |
 | node（Linux） | 拡張機能のテストと Biome（そのまま）。`web/` のテストは `web/` を消すまで |
 
 ## CI
@@ -143,11 +143,11 @@ B 案のときは 3〜6 だけをして、7・8 はしない。
 
 | ジョブ | ランナー | 中身 | 必須 |
 |---|---|---|---|
-| `changes` | ubuntu | 変わったのが文書だけかを見分ける（文書だけなら `build`・`pester`・`linux` を飛ばし、`rust` は repo_files だけ） | — |
+| `changes` | ubuntu | 変わったのが文書だけかを見分ける（文書だけなら `build`・`linux` を飛ばし、`rust` は repo_files だけ） | — |
 | `js` | ubuntu | 拡張機能のテスト（node）・Biome・構文 | ○ |
 | `build` | windows | release（LTO なし）で組み立て（GPUI を含む）、PE のサブシステム、ライセンスの一覧（cargo about） | ○ |
-| `rust` | windows | fmt・clippy・`cargo test`（サーバーのテストは全部ここ） | ○ |
-| `pester` | windows | `*.ps1` の BOM と PS 5.1 の構文、owned-start の Pester 3.4 | ○ |
+| `rust` | windows | fmt・clippy・`cargo test`（サーバーのテストは全部ここ）、`*.ps1` の PS 5.1 の構文 | ○ |
+| ~~`pester`~~ | — | なくした（owned-start の Pester 3.4 と `*.ps1` の BOM・構文を見ていた。起動 `owned-start.ps1` を消したので、BOM は `repo_files.rs`、構文は `rust` へ） | — |
 | `linux` | ubuntu | gui を除く Workspace の clippy、platform・core・net のテスト、app の HTTP のテストと exe を起動するテスト（`CARGO_INCREMENTAL=0`）。Windows の答えに頼るテスト（ごみ箱・並び・プロセスの見張り・大文字小文字を区別しないファイルシステム）は理由つきで ignore | ○（あとから足した） |
 
 - 配る exe は今と同じく `release.yml` で `profile.dist`（LTO・`codegen-units = 1`、キャッシュなし）

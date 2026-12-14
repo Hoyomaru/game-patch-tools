@@ -36,7 +36,7 @@ owned-web.lock.tmp
 # テスト用の DLsite の答え（-FakeDLsite）と、起動したことにした記録（-FakeLaunch）
 fake-dlsite.json
 fake-launch.txt
-# 起動用の exe（Rust 版のサーバー。Release の ZIP に入っているか、owned-start.ps1 が cargo で組み立てて置く）と、
+# 起動用の exe（Rust 版のサーバー。Release の ZIP に入っているか、server\ を cargo で組み立てて置く）と、
 # 初めて使ったことの印（デスクトップにショートカットを置いたか）
 /*.exe
 owned-first-run.done
