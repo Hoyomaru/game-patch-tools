@@ -6,6 +6,12 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+### 追加
+
+- 困ったときに見る所をまとめたページを足しました（[困ったとき](docs/troubleshooting.md)）
+- 安全にかかわる不具合を、公開せずに知らせる方法を書きました（[SECURITY.md](.github/SECURITY.md)）
+- Release の ZIP に、`Ludifolio.exe` に入っているほかのソフトウェアのライセンスの一覧（`THIRD-PARTY-LICENSES.html`）を入れるようにしました
+
 ## [3.1.0] - 2026-12-14
 
 ### 追加

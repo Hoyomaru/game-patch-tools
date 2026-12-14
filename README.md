@@ -62,4 +62,4 @@ A Windows app and Edge extension that checks which games you already own and fin
 
 ## ライセンス
 
-[MIT](LICENSE)
+[MIT](LICENSE)。`Ludifolio.exe` に入っているほかのソフトウェアのライセンスは、Release の ZIP の `THIRD-PARTY-LICENSES.html` にあります。
