@@ -6,12 +6,15 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [3.1.0] - 2026-12-14
+
 ### 追加
 
-- 使い方を作業ごとのページに分けました（[docs/](docs/README.md)）。README は入口だけにしました
+- 使い方を作業ごとのページに分けました（[docs/](docs/README.md)）。README は入口だけにし、画面の画像を置きました
 - 「初めて開くときの警告（SmartScreen）」の説明を足しました（[入れ方](docs/install.md#初めて開くときの警告smartscreen)）
+- 拡張機能がつながらないときに調べる順の表を足しました（[拡張機能](docs/extension.md#つながらないとき)）
+- 不具合を知らせる日本語のフォームを足しました（[issue を作る](https://github.com/Hoyomaru/ludifolio/issues/new/choose)）
 - この `CHANGELOG.md` を始めました
-
 - 新しい版のお知らせ：Ludifolio の新しい版が出たかを GitHub に 7 日に 1 回確かめ、出ていれば画面の上に知らせます。初めて開いたときに、確かめてよいかを尋ねます。「設定」に「今すぐ確かめる」があります。版を上げたあとの最初の起動では「vX.Y.Z に更新しました」と 1 回だけ出ます（[設定](docs/install.md#最初に設定)）
 - 左のメニューのいちばん下に、今の版を出します
 - Ludifolio のアイコン（白い線の L）を作りました。exe・窓・タスクバーと、拡張機能に出ます。exe の「プロパティ」の「詳細」の名前も Ludifolio にしました
@@ -47,5 +50,6 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v3.0.0...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/Hoyomaru/ludifolio/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/Hoyomaru/ludifolio/releases/tag/v3.0.0
