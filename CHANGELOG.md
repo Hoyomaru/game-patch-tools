@@ -1,6 +1,6 @@
 # 変わったこと
 
-Ludifolio（Windows のアプリと Edge の拡張機能）の版ごとの変わったことです。形は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に合わせています。版の番号は拡張機能（`edge-extension/manifest.json`）の版です。
+Ludifolio（Windows のアプリと Edge の拡張機能）の版ごとの変わったことです。形は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に合わせています。版の番号は、Ludifolio の exe（`server/Cargo.toml`）と拡張機能（`edge-extension/manifest.json`）の版です。
 
 Release の説明は、ここのその版の欄から作ります。出す前の変更は「未リリース」に書きます。
 
@@ -12,8 +12,12 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 - 「初めて開くときの警告（SmartScreen）」の説明を足しました（[入れ方](docs/install.md#初めて開くときの警告smartscreen)）
 - この `CHANGELOG.md` を始めました
 
+- 新しい版のお知らせ：Ludifolio の新しい版が出たかを GitHub に 7 日に 1 回確かめ、出ていれば画面の上に知らせます。初めて開いたときに、確かめてよいかを尋ねます。「設定」に「今すぐ確かめる」があります。版を上げたあとの最初の起動では「vX.Y.Z に更新しました」と 1 回だけ出ます（[設定](docs/install.md#最初に設定)）
+- 左のメニューのいちばん下に、今の版を出します
+
 ### 変更
 
+- Ludifolio の exe の版を、拡張機能の版にそろえました（前は exe の中の版が 0.1.0 のままでした）
 - 更新のしかたを 1 つに決めました：Ludifolio を終了して、新しい ZIP を**同じフォルダに上書きで展開**し、拡張機能の ↻ を押します（[更新](docs/install.md#更新)）
 - 拡張機能の ID を決めました（`kdgnakgbjhejkflgkjcnodfoloahhdjn`）。これからは、置いたフォルダで ID が変わりません
 - Release の ZIP を、使う人に要る物だけにしました（`Ludifolio.exe`・`edge-extension`・`docs`・`README.md`・`CHANGELOG.md`・`LICENSE`）。名前は `Ludifolio-<版>-windows-x64.zip` です。同じ物を `Ludifolio-windows-x64.zip` の名前でも付けるので、いつも最新の版を取れるリンクになります

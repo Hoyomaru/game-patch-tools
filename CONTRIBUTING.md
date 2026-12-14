@@ -25,6 +25,7 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `edge-extension/apf-shim.js` | Tampermonkey の `GM_getValue`・`GM_setValue`・`GM_xmlhttpRequest` の代わり（保存は `chrome.storage.local`、通信は `background.js` に頼む） |
 | `edge-extension/ext-version.js` | Ludifolio が URL に付けた `&gpt-ext=<版>` を、ページが読む前に外し、拡張機能のほうが古ければ「↻ を押してください」と出す |
 | `edge-extension/icons/` | 拡張機能のアイコン（16・32・48・128） |
+| `server/crates/core/src/version_check.rs` | Ludifolio 自身の新しい版の知らせの中身（版を比べる・7 日たったか・GitHub の答えを読む・`fetch_latest`）。道順（`GET`・`POST /api/version-check`、`data\update-check.json`）は `server/crates/app/src/version_check.rs`。道順は 1 つずつ順に動くので、GitHub に尋ねるのは画面（`server/crates/gui/src/api.rs` の `check_version_now`）が裏のスレッドで行い、結果を `record` で書く |
 | `.github/ISSUE_TEMPLATE/` | issue のフォーム（`bug_report.yml`。日本語。版は必須）と、空の issue を止めて docs へ案内する `config.yml` |
 | `docs/dev/gpui-migration-design.md` | これからの作り替えの設計（Rust の Workspace 化・Linux で回す CI・画面を GPUI にするかの試し方と段の順） |
 | `server/crates/app/` | サーバーの App の状態と操作：道順（入ってきた要求から答えを作る `server.rs` の `dispatch`。HTTP の部品は使わない）、照らし合わせ・更新・ライブラリ・設定・ツール・ブックマークの道順、裏の処理の後始末、終わり方の見張り（`watch.rs`：合図が途絶えたら終わる・終わる前に AS の途中の結果を書く・裏の処理の区切りまで待つ）、前の置き場（exe の横）から `data` へデータを移す（`relocate.rs`） |
@@ -89,7 +90,7 @@ GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回しま
 
 ## 版を出す
 
-1. `CHANGELOG.md` の「## [未リリース]」を「## [X.Y.Z] - 日付」に変え、上に空の「## [未リリース]」を作ります。下のリンクの行も足します。`edge-extension/manifest.json` の `version` が X.Y.Z になっているかも見ます。これを PR にしてマージします
+1. `CHANGELOG.md` の「## [未リリース]」を「## [X.Y.Z] - 日付」に変え、上に空の「## [未リリース]」を作ります。下のリンクの行も足します。`edge-extension/manifest.json` の `version` と、`server/Cargo.toml` の `[workspace.package]` の `version` が、どちらも X.Y.Z になっているかも見ます（2 つがちがうと `repo_files.rs` のテストが落ちます）。これを PR にしてマージします
 2. main で注釈付きのタグを付けて push します：`git tag -a vX.Y.Z -m vX.Y.Z` → `git push origin vX.Y.Z`
 3. `.github/workflows/release.yml` が、配る exe（`--profile dist`）を組み立てて `Ludifolio.exe` にし、次の順に Release を出します
    - タグと manifest の版がちがう、または CHANGELOG にその版の欄がないときは、何も作らずに止まります
@@ -121,6 +122,6 @@ git config --global alias.gone "!git fetch --prune --quiet && git for-each-ref -
 
 ## 拡張機能（AS Patch Finder・ブックマーク係）の更新の出し方
 
-- `edge-extension/manifest.json` の `version` を上げます。Ludifolio はこの版を AS・DLsite を開く URL に付けるので、↻ を押し忘れた拡張機能は「古いままです」と知らせます
+- `edge-extension/manifest.json` の `version` を上げます。Ludifolio はこの版を AS・DLsite を開く URL に付けるので、↻ を押し忘れた拡張機能は「古いままです」と知らせます。`server/Cargo.toml` の `[workspace.package]` の `version` も同じ版にします（exe の版。新しい版の知らせは、これと GitHub のタグを比べます）
 - `manifest.json` の `key`（3.1.0 で入れた公開鍵）は消さない・作り直さないでください。拡張機能の ID（`kdgnakgbjhejkflgkjcnodfoloahhdjn`）はこれで決まり、変わると使っている人の保存が読めなくなります（`server/crates/core/tests/repo_files.rs` が確かめます）。秘密鍵は `.crx` に固めるときしか要らないので、持っていません
 - AS Patch Finder の本体は `edge-extension/apf.js` です（Tampermonkey 版の `as-patch-finder.user.js` は消しました）
