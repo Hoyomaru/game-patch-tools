@@ -6,10 +6,13 @@ importScripts('ops.js');
 const { planOps, parsePayload, isTrustedSender } = self.GptBookmarkOps;
 
 // この拡張機能の content script で、Ludifolio が開く www.dlsite.com/maniax/ のページからの頼みだけ受け付ける
+/** @param {chrome.runtime.MessageSender} sender */
 const fromDlsite = (sender) => isTrustedSender(sender, chrome.runtime.id);
 
+/** @param {BookmarkPayload} payload @returns {Promise<BookmarkResponse>} */
 async function apply(payload) {
   const plan = planOps(await chrome.bookmarks.getTree(), payload);
+  /** @type {BookmarkDone} */
   const done = { removed: 0, added: 0, moved: 0, failed: 0 };
   if (plan.error) return { plan, done };
   for (const id of plan.remove) {
@@ -35,6 +38,7 @@ async function apply(payload) {
 // - DLsite の更新情報の API（GET）
 // - Ludifolio へ結果を送る http://127.0.0.1:<port>/api/as-results（POST。AS のページからだけ）
 const AS_ORIGINS = ['https://www.anime-sharing.com', 'https://anime-sharing.com'];
+/** @param {chrome.runtime.MessageSender} sender @returns {'as' | 'dlsite' | ''} */
 function apfPageOf(sender) {
   try {
     if (sender.id !== chrome.runtime.id) return '';
@@ -44,6 +48,7 @@ function apfPageOf(sender) {
   } catch (_e) { /* 読めない送り元は断る */ }
   return '';
 }
+/** @param {'as' | 'dlsite'} page @param {ApfFetchRequest} req */
 function apfAllowed(page, req) {
   let u;
   try { u = new URL(req.url); } catch (_e) { return false; }
@@ -60,6 +65,7 @@ function apfAllowed(page, req) {
   }
   return false;
 }
+/** @param {ApfFetchRequest} req @returns {Promise<ApfFetchResponse>} */
 async function apfFetch(req) {
   const ctl = new AbortController();
   let timedOut = false;
@@ -74,7 +80,7 @@ async function apfFetch(req) {
   }
 }
 
-chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((/** @type {ApfFetchRequest | BookmarkRequest | undefined} */ msg, sender, sendResponse) => {
   if (msg && msg.type === 'apf-fetch') {
     const page = apfPageOf(sender);
     if (!page || !apfAllowed(page, msg)) { sendResponse({ error: 'この行き先には送れません' }); return false; }
@@ -82,7 +88,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   // ここから下はブックマーク係（plan・apply だけ。DLsite の maniax のページで #gpt-bookmarks= を読んだ content.js から）
-  const payload = msg && parsePayload(msg.hash);
+  const payload = msg && parsePayload(/** @type {BookmarkRequest} */ (msg).hash);
   if (!fromDlsite(sender) || !payload) return false;
   if (msg.type === 'plan') {
     chrome.bookmarks.getTree().then((t) => sendResponse({ plan: planOps(t, payload) }), (e) => sendResponse({ error: String(e) }));

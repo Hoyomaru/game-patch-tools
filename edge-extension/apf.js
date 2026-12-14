@@ -26,6 +26,7 @@ self.GptApfShim.ready.then(function () {
   const VER_RE = new RegExp(
     `${VER_PREFIX}(${VER_NUM})(?:\\s*(->|→|-|~|～|to)\\s*(v\\.?|ver(?:sion)?\\.?\\s*)?(${VER_NUM}))?(?![a-z0-9.])`, 'i');
   // 範囲の後ろ側として読んでよいか。日付（2023.11.13・2023・20231113）や、「to 12 people」のような数は範囲にしない
+  /** @param {string} v1 @param {string} sep @param {string} prefix @param {string} v2 */
   function isRangeEnd(v1, sep, prefix, v2) {
     if (!/^(19|20)\d{2}/.test(v1) && /^(19|20)\d{2}(?:[._]\d|$)/.test(v2)) return false;
     if (/^\d{5,}$/.test(v2)) return false;
@@ -43,6 +44,7 @@ self.GptApfShim.ready.then(function () {
   // 年月日として妥当なら 'YYYY-MM-DD'、違えば null。
   // 2桁の年は月日も2桁のときだけ日付とみなす（v10.2.3 のような普通のバージョンを日付と取り違えないため）。
   // loose なら月日が1桁でもよい（「0.」付きで日付だとわかるとき）
+  /** @param {string} y @param {string} mo @param {string} d @param {boolean} [loose] @returns {string | null} */
   function ymd(y, mo, d, loose = false) {
     if (!loose && y.length === 2 && (mo.length !== 2 || d.length !== 2)) return null;
     const yy = y.length === 2 ? 2000 + Number(y) : Number(y);
@@ -52,6 +54,7 @@ self.GptApfShim.ready.then(function () {
   }
 
   // 戻り値: { version: '1.10' | null, dateVer: '2026-11-08' | null }
+  /** @param {string} title @returns {ApfVersion} */
   function parseVersion(title) {
     title = String(title).normalize('NFKC');   // 全角の Ｖｅｒ１．０２ も読む
     let m = title.match(DATE_VER_RE);
@@ -78,9 +81,12 @@ self.GptApfShim.ready.then(function () {
     return { version: null, dateVer: null };
   }
 
+  /** @param {string} title @returns {string[]} */
   function parseDates(title) {
     // 2023.02.14 / 2023-02-14 / [230214] (230214) / [23.02.14] (23.02.14)
+    /** @type {string[]} */
     const out = [];
+    /** @param {string | null} s */
     const add = s => { if (s && !out.includes(s)) out.push(s); };
     for (const m of title.matchAll(/(?<![\d.])(20\d{2})[.\-/](\d{1,2})[.\-/](\d{1,2})(?![\d.])/g)) add(ymd(m[1], m[2], m[3]));
     for (const m of title.matchAll(/[\[(](\d{2})(\d{2})(\d{2})[\])]/g)) add(ymd(m[1], m[2], m[3]));
@@ -88,6 +94,7 @@ self.GptApfShim.ready.then(function () {
     return out.sort();
   }
 
+  /** @param {string} title @returns {string | null} */
   function parseCode(title) {
     // 「[RJ012345...」のように途中で切れたものは別のコードに見えるので読まない（切れたものは codeOf で扱う）
     // 後ろに _eng や v1.0 が続いてもよい（数字が続くものは、もっと長いコードなので読まない）
@@ -98,11 +105,13 @@ self.GptApfShim.ready.then(function () {
   // 作品コードを決める。タイトルになければスレッドのURL（/threads/rj01234567-… のような部分）、
   // それでもなければ「… [RJ012345...」と途中で切れたタイトルを、ほかの結果や検索語のコード（known）と照らす。
   // タイトルだけで決めると、同じ作品のスレッドが別の作品として分かれてしまうため
+  /** @param {string} title @param {string} [href] @param {string[]} [known] @returns {string | null} */
   function codeOf(title, href = '', known = []) {
     return parseCode(title) || parseCode(href) || known.find(c => cutCode(title, c)) || null;
   }
 
   // リクエストスレッド：リクエスト用のフォーラム（Hentai Games Request など）にあるか、タイトルが [REQUEST] などで始まる
+  /** @param {string} title @param {string} [forum] */
   function isRequest(title, forum = '') {
     return /request/i.test(forum) || /^\s*(?:[\[(【]\s*)?request\b/i.test(title);
   }
@@ -110,6 +119,7 @@ self.GptApfShim.ready.then(function () {
   // 1作品グループの並びと最新を決める。
   //   最新の候補は、リクエストでなく、タイトルかURLに作品コードがあるもの（なければ本文だけで当たったもの）。
   //   候補を新しい順に並べ、残り（本文だけで当たったもの・リクエスト）はその後ろに新しい順で並べる
+  /** @param {ApfRow[]} g */
   function orderGroup(g) {
     const ok = g.filter(r => !r.isRequest);
     const strong = ok.filter(r => !r.weak);
@@ -119,6 +129,7 @@ self.GptApfShim.ready.then(function () {
     return { list: [...sorted, ...rest], latest: sorted[0] || null, basis: decidedBy(sorted[0], sorted[1]), mixed: isMixed(cands) };
   }
 
+  /** @param {string} title */
   function baseTitle(title) {
     return title
       .replace(/\[[^\]]*\]|\([^)]*\)|【[^】]*】/g, ' ')
@@ -131,6 +142,7 @@ self.GptApfShim.ready.then(function () {
       .toLowerCase();
   }
 
+  /** @param {string | null} a @param {string | null} b @returns {number} */
   function cmpVersion(a, b) {
     if (a === b) return 0;
     if (a == null) return -1;
@@ -145,17 +157,19 @@ self.GptApfShim.ready.then(function () {
     return 0;
   }
 
+  /** @param {HTMLElement} li @returns {ApfRow | null} */
   function analyze(li) {
     if (li.dataset.apfDone) return li._apf;
     const a = li.querySelector('.contentRow-title a');
     if (!a) return null;
     const title = a.textContent.replace(/\s+/g, ' ').trim();
-    const time = li.querySelector('time[data-timestamp]');
+    const time = /** @type {HTMLElement | null} */ (li.querySelector('time[data-timestamp]'));
     const tags = [...li.querySelectorAll('.tagItem')].map(t => t.textContent.trim()).join(' ');
     const forum = li.querySelector('.contentRow-minor a[href^="/forums/"]')?.textContent.trim() || '';
     const pv = parseVersion(title);
     const dates = parseDates(title);
     if (pv.dateVer) dates.push(pv.dateVer), dates.sort();
+    /** @type {ApfRow} */
     const info = {
       li,
       title,
@@ -168,8 +182,9 @@ self.GptApfShim.ready.then(function () {
       isPatch: PATCH_RE.test(title) || PATCH_RE.test(tags),
       isRequest: isRequest(title, forum),
       origIndex: Number(li.dataset.apfIndex ?? 0),
+      lastDate: dates[dates.length - 1] || null,
+      group: '',
     };
-    info.lastDate = info.dates[info.dates.length - 1] || null;
     info.group = info.code || baseTitle(title) || title;
     li._apf = info;
     li.dataset.apfDone = '1';
@@ -177,7 +192,9 @@ self.GptApfShim.ready.then(function () {
   }
 
   // 版の情報の強さ：2 = バージョン番号あり、1 = 日付版、0 = どちらもなし
+  /** @param {ApfVersion} r */
   const tier = r => (r.version ? 2 : r.dateVer ? 1 : 0);
+  /** @param {string} a @param {string} b */
   const cmpStr = (a, b) => (a === b ? 0 : a < b ? -1 : 1);
 
   // ---- DLsite の更新情報 ----
@@ -185,7 +202,9 @@ self.GptApfShim.ready.then(function () {
   // { date: 'YYYY-MM-DD', version: '1.0.3' | null } の配列（新しい順）にする。
   // 版の番号は、更新内容の文章に「Ver1.0.3に更新」「バージョンを1.0.0から1.0.1へ」のように書いてあるときだけ読める
   const REV_VER_RE = /(?:\bver(?:sion)?\.?\s*|バージョン\s*(?:を|が|は)?\s*)(\d+(?:\.\d+)+)|(\d+(?:\.\d+)+)\s*(?:へ|に)\s*(?:更新|アップデート|変更)/gi;
+  /** @param {{ release_date?: string, info?: string }[]} list DLsite の API の list のまま @returns {ApfRevision[]} */
   function parseRevisions(list) {
+    /** @type {ApfRevision[]} */
     const out = [];
     for (const r of list || []) {
       const m = String(r.release_date || '').match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
@@ -201,6 +220,7 @@ self.GptApfShim.ready.then(function () {
     return out.sort((a, b) => cmpStr(b.date, a.date));
   }
 
+  /** @param {number} ts 秒 */
   const dayOf = ts => {
     const d = new Date(ts * 1000);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -210,6 +230,7 @@ self.GptApfShim.ready.then(function () {
   //   日付版 → その日付
   //   バージョン番号 → 更新情報に同じ番号があればその日。なければ、投稿日までに出た一番新しい更新の日。
   //                    最初の更新より前に投稿されたものは発売時の版なので、どの更新よりも古い扱い（'0000-00-00'）
+  /** @param {ApfVersion & { posted: number }} t @param {ApfRevision[] | null} revs @returns {string | null} */
   function revDateOf(t, revs) {
     if (!revs?.length) return null;
     if (t.dateVer) return t.dateVer;
@@ -222,9 +243,11 @@ self.GptApfShim.ready.then(function () {
   }
 
   // バージョン番号のものと日付版のものが混ざっていて、そのままでは比べられないか
+  /** @param {ApfVersion[]} list */
   const isMixed = list => list.some(r => tier(r) === 2) && list.some(r => tier(r) === 1);
 
   // バージョン番号と日付版を、DLsite の更新情報から推定した日で比べられるとき
+  /** @param {ApfComparable} a @param {ApfComparable} b */
   const byRevDate = (a, b) => tier(a) && tier(b) && tier(a) !== tier(b) && a.revDate && b.revDate && a.revDate !== b.revDate;
 
   // 新しさの比較。どの組み合わせでも同じ基準で比べるので、並び順で結果が変わらない。
@@ -233,6 +256,7 @@ self.GptApfShim.ready.then(function () {
   //   2. 同じ強さの中で：バージョン番号 または 日付版
   //   3. タイトル内の一番新しい日付（ないものは古い扱い）
   //   4. 投稿日
+  /** @param {ApfComparable} a @param {ApfComparable} b @returns {number} a が新しければ正 */
   function newer(a, b) {
     if (byRevDate(a, b)) return cmpStr(a.revDate, b.revDate);
     const t = tier(a) - tier(b);
@@ -250,6 +274,7 @@ self.GptApfShim.ready.then(function () {
   }
 
   // 1位と2位を分けた基準（バッジに出す）
+  /** @param {ApfComparable} a @param {ApfComparable | undefined} b */
   function decidedBy(a, b) {
     if (!b) return '';
     if (byRevDate(a, b)) return 'DLsite更新情報';
@@ -261,13 +286,14 @@ self.GptApfShim.ready.then(function () {
   }
 
   // 保存済みのスレッドに、タイトルから版の情報を付け直す（古いバージョンで保存した結果にも効くよう、表示のたびに計算する）
+  /** @param {ApfThread} t @param {ApfRevision[] | null} revs @returns {ApfThreadInfo} */
   function threadInfo(t, revs) {
     const pv = parseVersion(t.title);
     const dates = parseDates(t.title);
     if (pv.dateVer && !dates.includes(pv.dateVer)) dates.push(pv.dateVer), dates.sort();
     const info = Object.assign({}, t, {
       version: pv.version, dateVer: pv.dateVer, lastDate: dates[dates.length - 1] || null,
-      isPatch: PATCH_RE.test(t.title), isRequest: isRequest(t.title, t.forum), isLatest: false,
+      isPatch: PATCH_RE.test(t.title), isRequest: isRequest(t.title, t.forum), isLatest: false, revDate: null,
     });
     info.revDate = revDateOf(info, revs);
     return info;
@@ -278,6 +304,7 @@ self.GptApfShim.ready.then(function () {
   //   その中にパッチ/翻訳があれば、パッチ/翻訳だけで比べる。
   //   並び：最新 → コードあり → 作品名で見つかった → そのほか（それぞれ新しい順）
   //   revs（DLsite の更新情報）があれば、バージョン番号と日付版をそれで比べる。mixed は「比べるのに更新情報がほしい」印
+  /** @param {ApfThread[]} threads @param {ApfRevision[] | null} [revs] @returns {ApfRanked} */
   function rankThreads(threads, revs = null) {
     const list = threads.map(t => threadInfo(t, revs));
     const withCode = list.filter(t => t.hasCode && !t.isRequest);
@@ -290,6 +317,7 @@ self.GptApfShim.ready.then(function () {
     const info = { latest, basis: '', patchOnly: patches.length > 0, byTitle: byTitle.length > 0, count: cands.length, mixed: isMixed(cands) };
     if (latest) latest.isLatest = true;
     if (latest && cands.length > 1) info.basis = decidedBy(latest, sorted[1]);
+    /** @param {boolean | undefined} v */
     const n = v => (v ? 1 : 0);
     list.sort((a, b) => (n(b.isLatest) - n(a.isLatest)) || (n(b.hasCode) - n(a.hasCode)) || (n(b.byTitle) - n(a.byTitle)) || newer(b, a));
     return { list, ...info };
@@ -298,7 +326,9 @@ self.GptApfShim.ready.then(function () {
   // 前回と今回の検索結果を比べる。前回がない（初めて・エラーだった）ときは null。
   //   newCount: 前回なかったスレッドの数（URLで比べる）
   //   latestChanged: 最新のスレッドか、そのバージョンが変わったか
+  /** @param {ApfVersion | null} t */
   const verLabel = t => (t ? (t.version ? 'v' + t.version : t.dateVer || '版不明') : '');
+  /** @param {ApfResult | undefined} prev @param {ApfThread[]} next @param {ApfRevision[] | null} [revs] @returns {ApfChanges | null} */
   function diffResults(prev, next, revs = null) {
     // エラーの結果は、前回成功したときのスレッドを持っている（okAt）。前の形（スレッドを捨てていた）とは比べられない
     if (!prev || (prev.error && !prev.okAt)) return null;
@@ -312,6 +342,7 @@ self.GptApfShim.ready.then(function () {
 
   // 検索がエラーになったときの結果。前回成功したときのスレッド・作品名の検索語・まだ消していない新着の印は残し、
   // 前回成功した時刻（okAt）を覚える（次に成功したとき、そこと比べて新着を出すため。エラーが続いても持ち続ける）
+  /** @param {ApfResult | undefined} prev @param {unknown} message @param {number} now @returns {ApfResult} */
   function errorResult(prev, message, now) {
     const okAt = prev && !prev.error ? prev.at : prev?.okAt;
     return Object.assign(
@@ -323,6 +354,7 @@ self.GptApfShim.ready.then(function () {
 
   // まだ消していない前回の印（older）に、今回の違い（newer）を足す。
   // 印を見る前に検索し直しても、印が消えたり「新着」の数が減ったりしないように。
+  /** @param {ApfChanges | null | undefined} older @param {ApfChanges | null | undefined} newer @returns {ApfChanges | null} */
   function mergeChanges(older, newer) {
     if (!older) return newer || null;
     if (!newer) return older;
@@ -338,6 +370,7 @@ self.GptApfShim.ready.then(function () {
 
   // 作品に付けた「確認済み」「見送り」の印がまだ効いているか。
   // 「確認済み」は、付けたあとに新着・更新の印（changes.at）が付いたら外れる（見落とさないように）。「見送り」は外れない
+  /** @param {ApfMark | undefined} mark @param {ApfResult | undefined} result @returns {ApfMark['s'] | null} */
   function markActive(mark, result) {
     if (!mark) return null;
     if (mark.s === 'done' && result?.changes && (result.changes.at || 0) > mark.at) return null;
@@ -345,6 +378,7 @@ self.GptApfShim.ready.then(function () {
   }
 
   // 手元の版の文字（「1.02」「v1.02」「23.11.13」「2023-11-13」など）を、スレッドと同じ形 { version, dateVer } にする
+  /** @param {string} s @returns {ApfVersion | null} */
   function parseLocalVersion(s) {
     s = String(s || '').trim();
     if (!s) return null;
@@ -355,9 +389,11 @@ self.GptApfShim.ready.then(function () {
   // 手元の版と、ASの最新スレッドの版を比べる。
   //   'newer' … ASの方が新しい ／ 'same' … 同じ ／ 'older' … 手元の方が新しい ／ 'unknown' … 比べられない
   //   バージョン番号と日付版は、DLsite の更新情報（revs）で同じ版の日がわかるときだけ比べる
+  /** @param {string} local @param {ApfThreadInfo | null} latest @param {ApfRevision[] | null} [revs] @returns {ApfLocalCmp} */
   function compareLocal(local, latest, revs = null) {
     const l = parseLocalVersion(local);
     if (!l || !latest || !tier(latest)) return 'unknown';
+    /** @param {number} n @returns {ApfLocalCmp} */
     const sign = n => (n > 0 ? 'newer' : n < 0 ? 'older' : 'same');
     if (l.version && latest.version) return sign(cmpVersion(latest.version, l.version));
     if (l.dateVer && latest.dateVer) return sign(cmpStr(latest.dateVer, l.dateVer));
@@ -368,8 +404,12 @@ self.GptApfShim.ready.then(function () {
 
   // Ludifolio から渡される「持っている作品」のリスト：「RJ01234567~1.02,RJ07654321,…」
   // 戻り値: { codes: [...], versions: { 作品コード: 手元の版 } }
+  /** @param {string} text @returns {{ codes: string[], versions: Record<string, string> }} */
   function parseOwnedList(text) {
-    const codes = [], versions = {};
+    /** @type {string[]} */
+    const codes = [];
+    /** @type {Record<string, string>} */
+    const versions = {};
     for (const part of String(text || '').split(',')) {
       const m = part.trim().match(/^((?:RJ|VJ|BJ|RE)\d{6,8})(?:~(.+))?$/i);
       if (!m) continue;
@@ -383,6 +423,7 @@ self.GptApfShim.ready.then(function () {
 
   // Ludifolio（Web の画面）から開いたときの「結果の送り先」：「…&apf-return=<port>.<合言葉>」
   // 戻り値: { list: 作品のリストの部分, ret: { port, token } | null }（port・合言葉の形が違えば null）
+  /** @param {string} hashBody @returns {{ list: string, ret: { port: number, token: string } | null }} */
   function splitReturn(hashBody) {
     const s = String(hashBody || '');
     const i = s.indexOf('&apf-return=');
@@ -393,17 +434,20 @@ self.GptApfShim.ready.then(function () {
   }
 
   // リンク（URL の #）で渡されたリストに置き換えると外れる作品：今のリストにあって、新しいリストにないもの
+  /** @param {string[]} current @param {string[]} next */
   function droppedCodes(current, next) {
     const keep = new Set(next);
     return (current || []).filter(c => !keep.has(c));
   }
 
   // Ludifolio へ送る中身（TSV と同じ見出しと行）
+  /** @param {string[]} head @param {string[][]} rows @param {boolean} done */
   function returnPayload(head, rows, done) {
     return { head, rows, done: !!done };
   }
 
   // Ludifolio に届かなかったときに、ほかの知らせのあとへ付け続ける一言
+  /** @param {boolean} failed @param {boolean} [blocked] */
   function returnNote(failed, blocked = false) {
     if (blocked) return '（Ludifolio に断られました。起動し直して合言葉が変わっています。Ludifolio の「AS で更新を調べる」から開き直すか、結果を TSV で保存して読み込んでください）';
     return failed ? '（Ludifolio に届きませんでした。Ludifolio を起動し直したときは、Ludifolio の「AS で更新を調べる」から開き直してください。結果はこのパネルと TSV に残っています）' : '';
@@ -411,6 +455,7 @@ self.GptApfShim.ready.then(function () {
 
   // 今の検索対象（queue）に入っていない作品のコード。検索結果か作品名が保存されているもの。
   // リストを入れ替えても前の結果は残るので、ブラウザの保存領域に溜まりすぎたときに消せるようにする
+  /** @param {Record<string, ApfResult>} results @param {string[]} queue @param {Record<string, string>} [titles] */
   function orphanCodes(results, queue, titles = {}) {
     const inQueue = new Set(queue);
     return [...new Set([...Object.keys(results), ...Object.keys(titles)])].filter(c => !inQueue.has(c));
@@ -419,21 +464,25 @@ self.GptApfShim.ready.then(function () {
   // 長いタイトルは「… [RJ01...」のように途中で切れて表示されるので、切れた先頭部分が一致すれば同じ作品とみなす。
   // ただし「RJ01」だけでは最近の作品ほぼすべてに当てはまるので、RJ と数字6桁以上が残っているときだけにする
   // 文字の中にその作品コードがあるか（RJ012345 で探したとき、RJ01234567 の頭には当てない）
+  /** @param {string} text @param {string} code */
   function hasCodeIn(text, code) {
     if (!code || !/^[A-Z]{2}\d+$/i.test(code)) return false;
     return new RegExp(`(?<![a-z0-9])${code}(?!\\d)`, 'i').test(String(text || ''));
   }
 
+  /** @param {string} title @param {string} code */
   function cutCode(title, code) {
     const m = title.match(/((?:RJ|VJ|BJ|RE)\d*)(?:\.\.\.|…)$/i);
     return !!m && m[1].length >= 8 && code.startsWith(m[1].toUpperCase());
   }
 
   // 作品名検索用のキーワード：【】[]() などの添え書きと記号を外し、長すぎれば前の方だけ使う
+  /** @param {string} s */
   function normTitle(s) {
     return String(s || '').normalize('NFKC').toLowerCase()
       .replace(/[\s!-/:-@[-`{-~、。・「」『』〜～！？―ー…♪☆★◆◇■□●○※]/g, '');
   }
+  /** @param {string} title */
   function titleKeyword(title) {
     let s = String(title || '').normalize('NFKC')
       .replace(/\s*[|｜]\s*DLsite.*$/i, '')
@@ -448,6 +497,7 @@ self.GptApfShim.ready.then(function () {
     return out.length >= 2 ? out : '';
   }
   // 作品名検索で見つかったタイトルが、本当にその作品らしいか（キーワードの文字がそのまま入っているか）
+  /** @param {string} threadTitle @param {string} keyword */
   function titleMatches(threadTitle, keyword) {
     const k = normTitle(keyword);
     return k.length >= 2 && normTitle(threadTitle).includes(k);
@@ -456,6 +506,7 @@ self.GptApfShim.ready.then(function () {
   // 検索のページの見分け。'results'（結果の枠がある）／'empty'（AS のページで、結果の代わりに知らせだけ＝見つからなかった）／
   // 'unknown'（AS のページの形でない：確認画面・ページの形が変わった など）。
   // unknown を「結果なし」として保存すると、30 日のあいだ検索し直さないので、エラーにする
+  /** @param {Document} doc @returns {'results' | 'empty' | 'unknown'} */
   function searchPageKind(doc) {
     if (doc.querySelector(`${LIST_SEL} > ${ROW_SEL}`) || doc.querySelector(LIST_SEL)) return 'results';
     const root = doc.documentElement;
@@ -464,6 +515,7 @@ self.GptApfShim.ready.then(function () {
     return 'unknown';
   }
   // 「多すぎる」の Retry-After（秒）。数でなければ（日時の形など）null
+  /** @param {string | null | undefined} header @returns {number | null} */
   function retryAfterSec(header) {
     const n = Number(String(header ?? '').trim());
     return header != null && String(header).trim() !== '' && Number.isFinite(n) && n >= 0 ? Math.ceil(n) : null;
@@ -471,6 +523,7 @@ self.GptApfShim.ready.then(function () {
   const FLOOD_MAX_WAIT_MS = 30 * 60 * 1000;   // 1 回に待つのは 30 分まで
   const FLOOD_MAX_TIMES = 5;                  // 続けてこの回数断られたら止める
   // 「多すぎる」と言われたあとに待つ時間。言われた秒数より少し長めに、続けて言われたら長くする
+  /** @param {number} sec @param {number} times */
   function floodWaitMs(sec, times) {
     return Math.min(FLOOD_MAX_WAIT_MS, (Math.max(0, Number(sec) || 0) + 5) * 1000 * Math.max(1, times));
   }
@@ -514,6 +567,7 @@ self.GptApfShim.ready.then(function () {
     document.head.appendChild(s);
   }
 
+  /** @param {string} text @param {string} [cls] */
   function badge(text, cls) {
     const span = document.createElement('span');
     span.className = 'apf-b ' + (cls || '');
@@ -521,8 +575,10 @@ self.GptApfShim.ready.then(function () {
     return span;
   }
 
+  /** @param {number} ts 秒 */
   const fmtDate = ts => (ts ? dayOf(ts) : '');
 
+  /** @param {ApfRow} info @param {number} groupSize @param {boolean} isLatest @param {string} basis @param {ApfRow | null} latest */
   function renderBadges(info, groupSize, isLatest, basis, latest) {
     info.li.querySelector('.apf-badges')?.remove();
     const box = document.createElement('div');
@@ -553,6 +609,7 @@ self.GptApfShim.ready.then(function () {
   const onAS = /(^|\.)anime-sharing\.com$/.test(location.hostname);
   const onSearch = onAS && location.pathname.startsWith('/search');
   const hasGM = typeof GM_getValue === 'function' && typeof GM_setValue === 'function';
+  /** @param {string} key @returns {any} 保存したときの形（JSON から読んだまま） */
   function loadStore(key) {
     if (hasGM) {
       const v = GM_getValue(key, null);
@@ -564,6 +621,7 @@ self.GptApfShim.ready.then(function () {
     if (v != null && hasGM) GM_setValue(key, JSON.stringify(v));
     return v;
   }
+  /** @param {string} key @param {unknown} v */
   function saveStore(key, v) {
     const s = JSON.stringify(v);
     if (hasGM) GM_setValue(key, s); else localStorage.setItem(key, s);
@@ -573,7 +631,13 @@ self.GptApfShim.ready.then(function () {
   // 手元の版 { 作品コード: { v: '1.02', src: 'folder'（フォルダ名から）| 'hand'（手で入力） } }。
   // 別のタブで書き換えられていても消さないよう、書くときは読み直してから1件だけ変える
   const MARKS_KEY = 'apf-marks', LOCAL_KEY = 'apf-local';
+  /** @param {string} key @returns {Record<string, any>} */
   const readMap = key => { try { return loadStore(key) || {}; } catch { return {}; } };
+  /** @type {() => Record<string, ApfMark>} */
+  const readMarks = () => readMap(MARKS_KEY);
+  /** @type {() => Record<string, ApfLocal>} */
+  const readLocals = () => readMap(LOCAL_KEY);
+  /** @param {string} key @param {string} code @param {unknown} value 消すときは null */
   function updateMap(key, code, value) {
     const m = readMap(key);
     if (value == null) delete m[code]; else m[code] = value;
@@ -586,13 +650,18 @@ self.GptApfShim.ready.then(function () {
   const REV_KEY = 'apf-rev';
   const REV_DAYS = 7;
   const canFetchRev = typeof GM_xmlhttpRequest === 'function';
+  /** @type {Record<string, { at: number, revs: ApfRevision[] }>} */
   let revStore;
   try { revStore = loadStore(REV_KEY) || {}; } catch { revStore = {}; }
   // 保存済みの更新情報（古くても使う。なければ null）
+  /** @param {string} code @returns {ApfRevision[] | null} */
   const cachedRevs = code => revStore[code]?.revs || null;
+  /** @param {string} code */
   const revFresh = code => !!revStore[code] && Date.now() - revStore[code].at < REV_DAYS * 86400000;
+  /** @param {string} s */
   const isCode = s => /^(?:RJ|VJ|BJ|RE)\d{6,8}$/.test(s);
 
+  /** @param {string} url @returns {Promise<any>} JSON を読んだまま */
   function gmGetJson(url) {
     return new Promise((res, rej) => GM_xmlhttpRequest({
       method: 'GET', url, timeout: 15000,
@@ -607,8 +676,12 @@ self.GptApfShim.ready.then(function () {
 
   // 作品コードの更新情報を取る（保存済みで新しければそれを使う）。
   // 何件頼まれても1件ずつ、DLsite への問い合わせは1秒以上あけて行う
-  let revQueue = Promise.resolve(), revLast = 0;
+  /** @type {Promise<unknown>} */
+  let revQueue = Promise.resolve();
+  let revLast = 0;
+  /** @param {number} ms */
   const pause = ms => new Promise(r => setTimeout(r, ms));
+  /** @param {string} code @returns {Promise<ApfRevision[] | null>} */
   function getRevisions(code) {
     if (revFresh(code) || !canFetchRev) return Promise.resolve(cachedRevs(code));
     const job = revQueue.then(async () => {
@@ -633,9 +706,14 @@ self.GptApfShim.ready.then(function () {
   }
 
   // ---------- メイン ----------
-  let list, rows = [], state;
-  try { state = JSON.parse(localStorage.getItem('apf-state')) || {}; } catch { state = {}; }
-  state = Object.assign({ sort: 'group', dim: true, hideOld: false, hideReq: true, filter: '' }, state);
+  /** @type {HTMLElement} 検索結果の一覧（ol） */
+  let list;
+  /** @type {ApfRow[]} */
+  let rows = [];
+  // 整理バーの設定（このページの localStorage）
+  /** @type {{ sort: 'group' | 'version' | 'posted' | 'orig', dim: boolean, hideOld: boolean, hideReq: boolean, filter: string }} */
+  let state = { sort: 'group', dim: true, hideOld: false, hideReq: true, filter: '' };
+  try { state = Object.assign(state, JSON.parse(localStorage.getItem('apf-state'))); } catch { /* 読めなければ初めの設定 */ }
   const save = () => { try { localStorage.setItem('apf-state', JSON.stringify(state)); } catch {} };
 
   // 検索語に入っている作品コード（RJ番号で検索したときなど）
@@ -646,7 +724,7 @@ self.GptApfShim.ready.then(function () {
   }
 
   function collect() {
-    rows = [...list.querySelectorAll(ROW_SEL)].map((li, i) => {
+    rows = [.../** @type {NodeListOf<HTMLElement>} */ (list.querySelectorAll(ROW_SEL))].map((li, i) => {
       if (li.dataset.apfIndex == null) li.dataset.apfIndex = String(i);
       return analyze(li);
     }).filter(Boolean);
@@ -664,7 +742,9 @@ self.GptApfShim.ready.then(function () {
   }
 
   // 比べるのに更新情報がほしい作品の分を DLsite から取り、取れたら判定し直す（1ページで1作品1回まで）
+  /** @type {Set<string>} */
   const revTried = new Set();
+  /** @param {string[]} codes */
   async function loadRevisions(codes) {
     let got = false, failed = 0;
     for (const c of codes) {
@@ -679,6 +759,7 @@ self.GptApfShim.ready.then(function () {
   function refresh() {
     // グループごとに最新を判定
     // 「リクエストを隠す」ときは、リクエストスレッドを作品グループに数えない
+    /** @type {Map<string, ApfRow[]>} */
     const groups = new Map();
     for (const r of rows) {
       if (state.hideReq && r.isRequest) {
@@ -688,6 +769,7 @@ self.GptApfShim.ready.then(function () {
       if (!groups.has(r.group)) groups.set(r.group, []);
       groups.get(r.group).push(r);
     }
+    /** @type {string[]} */
     const wantRevs = [];
     for (const [k, g] of groups) {
       // バージョン番号と日付版は、DLsite の更新情報があればそれで比べる
@@ -702,9 +784,11 @@ self.GptApfShim.ready.then(function () {
 
     // 並べ替え
     list.querySelectorAll('.apf-group-head').forEach(e => { e.remove(); });
+    /** @type {HTMLElement[]} */
     let ordered;
     if (state.sort === 'group') {
       // 作品グループ同士は「グループ内で一番新しい投稿日」順（別作品のバージョン番号は比べられないため）
+      /** @param {ApfRow[]} g */
       const lastPost = g => Math.max(...g.map(r => r.posted));
       const gs = [...groups.values()].sort((a, b) => lastPost(b) - lastPost(a));
       ordered = [];
@@ -738,7 +822,7 @@ self.GptApfShim.ready.then(function () {
       r.li.classList.toggle('apf-dim', !hide && state.dim && !r.isPatch);
       if (!hide) shown++;
     }
-    list.querySelectorAll('.apf-group-head').forEach(h => {
+    /** @type {NodeListOf<HTMLElement>} */ (list.querySelectorAll('.apf-group-head')).forEach(h => {
       h.classList.toggle('apf-hidden', h._apfGroup.every(r => r.li.classList.contains('apf-hidden')));
     });
     const reqs = rows.filter(r => r.isRequest).length;
@@ -746,14 +830,18 @@ self.GptApfShim.ready.then(function () {
       (reqs ? ` ／ リクエスト ${reqs}件${state.hideReq ? '（非表示）' : ''}` : ''));
   }
 
+  /** @type {Element | null} */
   let statusEl;
+  /** @param {string} t */
   const status = t => { if (statusEl) statusEl.textContent = t; };
 
+  /** @param {Document} doc */
   function nextPageUrl(doc) {
     const a = doc.querySelector('.pageNav-jump--next');
     return a ? new URL(a.getAttribute('href'), location.origin).href : null;
   }
 
+  /** @param {HTMLButtonElement} btn */
   async function loadMore(btn) {
     btn.disabled = true;
     let url = nextPageUrl(document);
@@ -805,7 +893,7 @@ self.GptApfShim.ready.then(function () {
       <span class="apf-status"></span>`;
     statusEl = bar.querySelector('.apf-status');
     /** @type {HTMLSelectElement} */ (bar.querySelector('[data-k=sort]')).value = state.sort;
-    const input = k => /** @type {HTMLInputElement} */ (bar.querySelector(`[data-k=${k}]`));
+    const input = (/** @type {string} */ k) => /** @type {HTMLInputElement} */ (bar.querySelector(`[data-k=${k}]`));
     input('dim').checked = state.dim;
     input('hideOld').checked = state.hideOld;
     input('hideReq').checked = state.hideReq;
@@ -814,7 +902,7 @@ self.GptApfShim.ready.then(function () {
       const t = /** @type {HTMLInputElement | HTMLSelectElement} */ (e.target);
       const k = t.dataset.k;
       if (!k) return;
-      state[k] = t instanceof HTMLInputElement && t.type === 'checkbox' ? t.checked : t.value;
+      /** @type {Record<string, unknown>} */ (state)[k] = t instanceof HTMLInputElement && t.type === 'checkbox' ? t.checked : t.value;
       if (k !== 'filter') save();
       refresh();
     });
@@ -847,7 +935,12 @@ self.GptApfShim.ready.then(function () {
   const tabId = Math.random().toString(36).slice(2);
 
   const auto = loadAuto();
-  let running = false, stopReq = false, panel = null, panelView = 'unmarked', lockTimer = null;
+  let running = false, stopReq = false, panelView = 'unmarked';
+  /** @type {HTMLElement | null} 自動検索のパネル */
+  let panel = null;
+  /** @type {ReturnType<typeof setInterval> | null} */
+  let lockTimer = null;
+  /** @type {AbortController | null} */
   let stopCtl = null;         // 「一時停止」で、待っている検索の通信も打ち切る
   let returnFailed = false;   // 今回の検索で、Ludifolio に結果が届かなかったか（あとで届けば下ろす）
   let returnBlocked = false;  // Ludifolio に合言葉を断られた（起動し直した）。この送り先には、もう送らない
@@ -856,6 +949,7 @@ self.GptApfShim.ready.then(function () {
   // 「一時停止」：止める印を立て、待っている通信を打ち切る
   function requestStop() { stopReq = true; stopCtl?.abort(); }
 
+  /** @returns {ApfAuto} */
   function loadAuto() {
     let a;
     try { a = loadStore(AUTO_KEY); } catch { a = null; }
@@ -873,25 +967,32 @@ self.GptApfShim.ready.then(function () {
   }
   // auto を変えるときは必ずこれを通す。保存領域から読み直してから fn で変えて書く
   // （AS のタブを 2 つ開いていても、片方の保存で、もう片方の検索結果や設定を消さないように）
+  /** @param {(a: ApfAuto) => void} fn */
   function mutateAuto(fn) {
     const fresh = loadAuto();
-    for (const k of Object.keys(auto)) delete auto[k];
+    for (const k of Object.keys(auto)) delete auto[/** @type {keyof ApfAuto} */ (k)];
     Object.assign(auto, fresh);
     fn(auto);
     saveAuto();
   }
 
+  /** @type {Record<ApfListName, string>} */
   const LIST_NAMES = { wish: '気になる（持っていない）作品', owned: '持っている作品（更新の確認）' };
   // 作品がどのリストに入っているか（持っている方を優先）
+  /** @param {string} code @returns {ApfListName | null} */
   function listOf(code) {
     if (auto.lists.owned.includes(code)) return 'owned';
     if (auto.lists.wish.includes(code)) return 'wish';
     return null;
   }
-  const markOf = code => markActive(readMap(MARKS_KEY)[code], auto.results[code]);
+  /** @param {string} code */
+  const markOf = code => markActive(readMarks()[code], auto.results[code]);
+  /** @type {Record<ApfMark['s'], string>} */
   const MARK_TEXT = { done: '✓ 確認済み', skip: '見送り' };
   // 検索結果・フォーラム・スレッドのページで、作品コードの横に出す印（どのリストか・確認済み/見送り）
+  /** @param {string} code */
   function workBadges(code) {
+    /** @type {HTMLElement[]} */
     const out = [];
     const l = listOf(code);
     if (l === 'owned') out.push(badge('持っている', 'apf-own'));
@@ -901,12 +1002,17 @@ self.GptApfShim.ready.then(function () {
     return out;
   }
   // 手元の版（手で入れたものを優先）
-  const localOf = code => readMap(LOCAL_KEY)[code]?.v || '';
+  /** @param {string} code */
+  const localOf = code => readLocals()[code]?.v || '';
+  /** @type {Record<ApfLocalCmp, string>} */
   const CMP_TEXT = { newer: '新しい版あり', same: '手元と同じ版', older: '手元の方が新しい', unknown: '手元と比べられない' };
 
   // 裏のタブでも止まりにくい待ち時間（ブラウザは裏タブの setTimeout を1分おきまで遅らせることがあるため Worker を使う）。
   // Worker は初めて待つときに作る。作れない・あとで失敗したときは setTimeout で待つ（待ったまま止まらないように）
-  let sleepWorker = null, sleepWorkerUrl = '', sleepWorkerTried = false, sleepSeq = 0;
+  /** @type {Worker | null} */
+  let sleepWorker = null;
+  let sleepWorkerUrl = '', sleepWorkerTried = false, sleepSeq = 0;
+  /** @type {Map<number, () => void>} */
   const sleepWaits = new Map();
   function stopSleepWorker() {
     try { sleepWorker?.terminate(); } catch {}
@@ -927,6 +1033,7 @@ self.GptApfShim.ready.then(function () {
     } catch { stopSleepWorker(); }
     return sleepWorker;
   }
+  /** @param {number} ms @returns {Promise<void>} */
   function sleep(ms) {
     return new Promise(res => {
       const w = getSleepWorker();
@@ -937,6 +1044,7 @@ self.GptApfShim.ready.then(function () {
     });
   }
   // 止めるボタンにすぐ反応できるよう、1秒ずつ待つ。待っている間もロックを更新する
+  /** @param {number} ms @param {string} [label] 待っている間に出す文 */
   async function wait(ms, label) {
     const end = Date.now() + ms;
     while (!stopReq && Date.now() < end) {
@@ -965,6 +1073,7 @@ self.GptApfShim.ready.then(function () {
   // タブを閉じたら、すぐにほかのタブで始められるようにする
   if (onSearch) window.addEventListener('pagehide', () => { if (running) { requestStop(); releaseLock(); } stopSleepWorker(); });
 
+  /** @param {string} code */
   function isFresh(code) {
     const r = auto.results[code];
     if (!r || r.error || Date.now() - r.at >= auto.staleDays * 86400000) return false;
@@ -975,9 +1084,10 @@ self.GptApfShim.ready.then(function () {
   const pending = () => auto.queue.filter(c => !isFresh(c));
 
   // ---- 1件分の検索 ----
-  class Flood extends Error { constructor(sec) { super('flood'); this.sec = sec; } }
+  class Flood extends Error { constructor(/** @type {number} 待つ秒数 */ sec) { super('flood'); this.sec = sec; } }
 
   // AS が答えないときは FETCH_TIMEOUT_MS で打ち切る（TimeoutError）。「一時停止」でも打ち切る（AbortError）
+  /** @param {string} url @returns {Promise<Document>} */
   async function fetchDoc(url) {
     const signals = [AbortSignal.timeout(FETCH_TIMEOUT_MS)];
     if (stopCtl) signals.push(stopCtl.signal);
@@ -999,6 +1109,7 @@ self.GptApfShim.ready.then(function () {
     return doc;
   }
 
+  /** @param {Document} doc @param {string} code @param {Map<string, ApfThread>} into スレッドの番号ごと（同じスレッドはまとめる） */
   function parseResultRows(doc, code, into) {
     if (searchPageKind(doc) === 'unknown') throw new Error('検索結果のページを読めませんでした（確認の画面か、ページの形が変わったかもしれません）');
     for (const li of doc.querySelectorAll(`${LIST_SEL} > ${ROW_SEL}`)) {
@@ -1007,12 +1118,14 @@ self.GptApfShim.ready.then(function () {
       const m = href.match(/^(\/threads\/[^/]*?\.?(\d+))\//);
       if (!m) continue;                                     // プロフィール投稿などは対象外
       const id = m[2];
-      const title = (li.querySelector('a.thread-thumbnail-link')?.title || a.textContent).replace(/\s+/g, ' ').trim();
+      const title = (/** @type {HTMLAnchorElement | null} */ (li.querySelector('a.thread-thumbnail-link'))?.title || a.textContent).replace(/\s+/g, ' ').trim();
       const minor = [...li.querySelectorAll('.contentRow-minor li')].map(x => x.textContent.trim());
+      /** @type {ApfThread['kind']} */
       const kind = minor.some(t => t === 'Thread') ? 'thread' : 'post';
-      const time = li.querySelector('time[data-timestamp]');
+      const time = /** @type {HTMLElement | null} */ (li.querySelector('time[data-timestamp]'));
       const forum = li.querySelector('.contentRow-minor a[href^="/forums/"]')?.textContent.trim() || '';
       const cur = into.get(id);
+      /** @type {ApfThread} */
       const t = {
         url: location.origin + m[1] + '/',
         title,
@@ -1030,7 +1143,9 @@ self.GptApfShim.ready.then(function () {
     }
   }
 
+  /** @param {string} code @returns {Promise<ApfThread[]>} */
   async function searchCode(code) {
+    /** @type {Map<string, ApfThread>} */
     const threads = new Map();
     let url = `${location.origin}/search/search?keywords=${encodeURIComponent(code)}`;
     for (let p = 0; url && p < MAX_RESULT_PAGES; p++) {
@@ -1043,7 +1158,9 @@ self.GptApfShim.ready.then(function () {
   }
 
   // 作品名で検索（スレッドのタイトルだけを対象に、1ページ目だけ）。すでに見つかっているURLは除く。
+  /** @param {string} keyword @param {string} code @param {ApfThread[]} known @returns {Promise<ApfThread[]>} */
   async function searchTitle(keyword, code, known) {
+    /** @type {Map<string, ApfThread>} */
     const found = new Map();
     const doc = await fetchDoc(`${location.origin}/search/search?keywords=${encodeURIComponent(keyword)}&c[title_only]=1`);
     parseResultRows(doc, code, found);
@@ -1053,6 +1170,7 @@ self.GptApfShim.ready.then(function () {
       .map(t => Object.assign(t, { byTitle: true }));
   }
 
+  /** @param {ApfRanked} rk */
   function latestBadge(rk) {
     const scope = (rk.byTitle ? '作品名で見つかった' : '') + (rk.patchOnly ? 'パッチ/翻訳' : rk.byTitle ? 'スレッド' : 'コードあり');
     return rk.count > 1
@@ -1069,6 +1187,7 @@ self.GptApfShim.ready.then(function () {
     renderPanel();
     let floods = 0;
     // 今回すでに試した作品。日数が0のときや、エラーが続く作品があっても、同じ作品に戻らず先へ進むため
+    /** @type {Set<string>} */
     const tried = new Set();
     const nextCode = () => pending().find(c => !tried.has(c));
     try {
@@ -1109,6 +1228,7 @@ self.GptApfShim.ready.then(function () {
           const diff = diffResults(prev, threads, revs);
           if (diff) diff.at = Date.now();     // 「確認済み」の印を、これより前に付けたものなら外すため
           const changes = mergeChanges(prev?.changes, diff);
+          /** @type {ApfResult} */
           const found = Object.assign({ at: Date.now(), threads }, kw ? { keyword: kw } : {}, changes ? { changes } : {});
           mutateAuto(a => { a.results[code] = found; });
           floods = 0;
@@ -1158,12 +1278,14 @@ self.GptApfShim.ready.then(function () {
   // 送るたびに Ludifolio が全部を読み直して画面が止まるため）。最初の 1 件と、止めたとき・終わったときは必ず送る
   const OWNED_SEND_EVERY_MS = 30 * 1000;
   let ownedSentAt = 0, ownedUnsent = false;
+  /** @param {number} [now] */
   function sendToOwnedSoon(now = Date.now()) {
     ownedUnsent = true;
     if (now - ownedSentAt < OWNED_SEND_EVERY_MS) return;
     sendToOwned(false);
   }
   // 届かなかったら returnFailed を立てる。知らせは autoMsg が毎回後ろに付ける（returnNote）
+  /** @param {boolean} done すべて検索し終えたか @returns {Promise<string>} 知らせに付ける一言 */
   function sendToOwned(done) {
     ownedSentAt = Date.now(); ownedUnsent = false;
     const r = auto.returnTo;
@@ -1191,6 +1313,7 @@ self.GptApfShim.ready.then(function () {
   }
 
   // ---- 書き出し ----
+  /** @param {ApfChanges} ch */
   const changeText = ch => [ch.newCount ? `新着${ch.newCount}件` : '', ch.latestChanged ? `最新が更新（${ch.from || 'なし'}→${ch.to}）` : '']
     .filter(Boolean).join(' ');
 
@@ -1198,15 +1321,18 @@ self.GptApfShim.ready.then(function () {
   // （Ludifolio の「ASの結果を読み込む」は見出しの名前で列を探す。後ろに列を足すのはかまわない）
   const TSV_HEAD = ['作品コード', '種類', '見つけ方', '最新', 'バージョン', 'パッチ/翻訳', '新着/更新', 'URL', 'タイトル',
     '印', 'リスト', '手元の版', '手元と比べて'];
+  /** @param {boolean} onlyFound @param {boolean} [onlyLatest] @returns {string[][]} TSV_HEAD と同じ並びの行 */
   function exportRows(onlyFound, onlyLatest) {
+    /** @type {string[][]} */
     const lines = [];
-    const marks = readMap(MARKS_KEY), locals = readMap(LOCAL_KEY);
-    const listName = { owned: '持っている', wish: '気になる' }[auto.list];
+    const marks = readMarks(), locals = readLocals();
+    const listName = /** @type {Record<ApfListName, string>} */ ({ owned: '持っている', wish: '気になる' })[auto.list];
     for (const c of auto.queue) {
       const r = auto.results[c];
       const mk = markActive(marks[c], r);
       const local = locals[c]?.v || '';
       const tail = [mk ? MARK_TEXT[mk].replace('✓ ', '') : '', listName, local];
+      /** @param {string} what */
       const blank = what => [c, what, '', '', '', '', '', '', '', ...tail, ''];
       if (!r) { if (!onlyFound) lines.push(blank('未検索')); continue; }
       if (!r.threads.length) { if (!onlyFound) lines.push(blank(r.error ? 'エラー' : 'なし')); continue; }
@@ -1222,6 +1348,7 @@ self.GptApfShim.ready.then(function () {
     }
     return lines;
   }
+  /** @param {boolean} onlyLatest */
   async function copyUrls(onlyLatest) {
     const lines = exportRows(true, onlyLatest).map(l => `${l[0]}\t${l[7]}\t${l[8]}`);
     try {
@@ -1267,6 +1394,13 @@ self.GptApfShim.ready.then(function () {
     .apf-auto tr.apf-marked td{opacity:.55}
   `;
 
+  // 要素を作る。attrs の class は className、on〜 は addEventListener、そのほかは属性。kids は中に入れる（null は飛ばす）
+  /**
+   * @param {string} tag
+   * @param {ApfElAttrs} [attrs]
+   * @param {...(Node | string | null | (Node | string | null)[])} kids
+   * @returns {HTMLElement}
+   */
   function el(tag, attrs, ...kids) {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) {
@@ -1278,12 +1412,14 @@ self.GptApfShim.ready.then(function () {
     return e;
   }
 
+  /** @param {string} code */
   function dlsiteUrl(code) {
     const site = code.startsWith('VJ') ? 'pro' : code.startsWith('BJ') ? 'books' : 'maniax';
     return `https://www.dlsite.com/${site}/work/=/product_id/${code}.html`;
   }
 
   let msgText = '';
+  /** @param {string} t */
   function autoMsg(t) {
     msgText = t;
     const m = panel?.querySelector('.apf-msg');
@@ -1292,6 +1428,7 @@ self.GptApfShim.ready.then(function () {
 
   // 件数の集計（パネルの見出しと、検索中の部分更新で使う）
   // 手元の版とASの最新を比べた結果（持っている作品のリストで使う）
+  /** @param {string} code @param {string | undefined} local @returns {ApfLocalCmp | null} */
   function localCmp(code, local) {
     const r = auto.results[code];
     if (!local || !r?.threads.length) return null;
@@ -1302,7 +1439,7 @@ self.GptApfShim.ready.then(function () {
   function panelStats() {
     const total = auto.queue.length;
     const left = pending().length;
-    const marks = readMap(MARKS_KEY), locals = readMap(LOCAL_KEY);
+    const marks = readMarks(), locals = readLocals();
     const found = auto.queue.filter(c => auto.results[c]?.threads.length);
     const staleMs = auto.staleDays * 86400000;
     return {
@@ -1319,6 +1456,7 @@ self.GptApfShim.ready.then(function () {
       etaMin: Math.ceil(left * (auto.interval + 1.5) / 60),
     };
   }
+  /** @param {ReturnType<typeof panelStats>} s */
   const summaryText = s =>
     `対象 ${s.total}件 ／ 検索済み ${s.done}件 ／ 見つかった作品 ${s.found}件（スレッド ${s.urls}件・未確認 ${s.unmarked}件）` +
     (s.newer ? ` ／ 手元より新しい版あり ${s.newer}件` : '') +
@@ -1326,6 +1464,7 @@ self.GptApfShim.ready.then(function () {
     (s.errors ? ` ／ エラー ${s.errors}件` : '') +
     (s.stale ? ` ／ ${auto.staleDays}日たって再検索の時期 ${s.stale}件` : '') +
     (s.left ? ` ／ 残り ${s.left}件（約${s.etaMin}分）` : '');
+  /** @param {ReturnType<typeof panelStats>} s */
   const progWidth = s => `${s.total ? (s.done / s.total) * 100 : 0}%`;
 
   // 検索中は、件数・進み具合・結果の表だけを差し替える。
@@ -1336,7 +1475,7 @@ self.GptApfShim.ready.then(function () {
     if (!sum) { renderPanel(); return; }
     const s = panelStats();
     sum.textContent = summaryText(s);
-    panel.querySelector('.apf-prog > div').style.width = progWidth(s);
+    /** @type {HTMLElement} */ (panel.querySelector('.apf-prog > div')).style.width = progWidth(s);
     const res = panel.querySelector('.apf-res');
     if (!force && res.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
     res.replaceChildren(resultTable());
@@ -1354,22 +1493,23 @@ self.GptApfShim.ready.then(function () {
     const other = auto.list === 'owned' ? 'wish' : 'owned';
     const orphans = orphanCodes(auto.results, [...auto.queue, ...auto.lists[other]], auto.titles);
 
-    const listSel = el('select', { onchange: e => switchList(e.target.value) },
+    const listSel = el('select', { onchange: e => switchList(/** @type {ApfListName} */ (e.target.value)) },
       ...Object.entries(LIST_NAMES).map(([v, t]) => el('option', { value: v, ...(auto.list === v ? { selected: '' } : {}) },
-        `${t}（${(v === auto.list ? auto.queue : auto.lists[v]).length}件）`)));
+        `${t}（${(v === auto.list ? auto.queue : auto.lists[/** @type {ApfListName} */ (v)]).length}件）`)));
 
     const startBtn = running
       ? el('button', { type: 'button', onclick: () => { requestStop(); autoMsg('止めています…'); } }, '一時停止')
       : el('button', { type: 'button', class: 'apf-primary', onclick: runAuto, ...(left ? {} : { disabled: '' }) },
           done ? '続きから開始' : '開始');
 
+    /** @param {'interval' | 'staleDays'} key @param {number} min @param {number} max @param {string} label @param {string} unit */
     const num = (key, min, max, label, unit) => el('label', {}, label + ' ',
       el('input', { type: 'number', min, max, value: auto[key], oninput: e => {
         const v = Number(e.target.value);
         if (v >= min && v <= max) mutateAuto(a => { a[key] = v; });
       } }), unit);
 
-    const ta = el('textarea', { oninput: e => { pasteText = e.target.value; } });
+    const ta = /** @type {HTMLTextAreaElement} */ (el('textarea', { oninput: e => { pasteText = e.target.value; } }));
     ta.value = pasteText;
     const paste = el('div', { style: pasteOpen ? '' : 'display:none' },
       el('div', {}, 'RJ番号を貼り付けてください（ほかの文字が混ざっていてもOK）。検索対象がこのリストに置き換わります。前回までの検索結果は残ります。' +
@@ -1432,12 +1572,13 @@ self.GptApfShim.ready.then(function () {
           if (running) { autoMsg('止めてから押してください。'); return; }
           if (!confirm(`どちらのリストにも入っていない ${orphans.length}件の検索結果・作品名・印・手元の版を消します。よろしいですか？`)) return;
           // 押すまでの間にほかのタブでリストに入った作品は消さないよう、読み直した中身で数え直す
+          /** @type {string[]} */
           let gone = [];
           mutateAuto(a => {
             gone = orphans.filter(c => !a.queue.includes(c) && !(a.lists[other] || []).includes(c));
             for (const c of gone) { delete a.results[c]; delete a.titles[c]; }
           });
-          const marks = readMap(MARKS_KEY), locals = readMap(LOCAL_KEY);
+          const marks = readMarks(), locals = readLocals();
           for (const c of gone) { delete marks[c]; delete locals[c]; }
           try { saveStore(MARKS_KEY, marks); saveStore(LOCAL_KEY, locals); } catch {}
           autoMsg(`${gone.length}件の古い結果を消しました。`); renderPanel();
@@ -1448,7 +1589,9 @@ self.GptApfShim.ready.then(function () {
   }
 
   // 「確認済み」「見送り」のボタン。押した印をもう一度押すと外す
+  /** @param {string} code @param {ApfMark['s'] | null} cur 今の印 @param {() => void} after 押したあと */
   function markButtons(code, cur, after) {
+    /** @param {ApfMark['s']} s */
     const set = s => () => {
       updateMap(MARKS_KEY, code, cur === s ? null : { s, at: Date.now() });
       after();
@@ -1460,6 +1603,7 @@ self.GptApfShim.ready.then(function () {
   }
 
   // 手元の版と最新の比べた結果のバッジ
+  /** @param {ApfLocalCmp | null} cmp @param {string} local @param {ApfThreadInfo | null} latest */
   function cmpBadge(cmp, local, latest) {
     if (!cmp) return null;
     const to = latest ? verLabel(latest) : '';
@@ -1468,8 +1612,9 @@ self.GptApfShim.ready.then(function () {
   }
 
   function resultTable() {
+    /** @type {HTMLElement[]} */
     const rows = [];
-    const marks = readMap(MARKS_KEY), locals = readMap(LOCAL_KEY);
+    const marks = readMarks(), locals = readLocals();
     const owned = auto.list === 'owned';
     for (const c of auto.queue) {
       const r = auto.results[c];
@@ -1522,11 +1667,14 @@ self.GptApfShim.ready.then(function () {
     return el('table', {}, el('tbody', {}, rows));
   }
 
+  /** @param {string} text */
   function importCodes(text) {
     return [...new Set((text.match(CODE_RE_G) || []).map(s => s.toUpperCase()))];
   }
   // 「RJ番号 [タブ] 作品名」の行から作品名を読む
+  /** @param {string} text @returns {Record<string, string>} 作品コードごとの作品名 */
   function importTitles(text) {
+    /** @type {Record<string, string>} */
     const out = {};
     for (const line of text.split(/\r?\n/)) {
       const m = line.match(/^\s*((?:RJ|VJ|BJ|RE)\d{6,8})\t+(.+?)\s*$/i);
@@ -1535,6 +1683,7 @@ self.GptApfShim.ready.then(function () {
     return out;
   }
   // 選んでいるリストを切り替える（それぞれのリストの中身は残る）
+  /** @param {ApfListName} name */
   function switchList(name) {
     if (running) { autoMsg('止めてから切り替えてください。'); renderPanel(); return false; }
     if (name !== auto.list) {
@@ -1546,6 +1695,7 @@ self.GptApfShim.ready.then(function () {
   }
   // リンク（URL の #）で渡されたリストに置き換えてよいか。今のリストから外れる作品があるときだけ聞く。
   // # はどのサイトのリンクからでも付けられるので、踏んだだけでリストが消えないようにする
+  /** @param {ApfListName} list @param {string[]} codes */
   function confirmReplace(list, codes) {
     const current = list === auto.list ? auto.queue : (auto.lists[list] || []);
     const dropped = droppedCodes(current, codes);
@@ -1554,6 +1704,7 @@ self.GptApfShim.ready.then(function () {
       + `今のリストの ${dropped.length}件 が外れます（その作品の検索結果は残ります）。\n\n置き換えますか？`);
   }
   function keptMsg() { autoMsg('リンクのリストには置き換えませんでした（今のリストのままです）。'); }
+  /** @param {string[]} codes @param {ApfListName} [list] 省くと今のリスト */
   function setQueue(codes, list) {
     if (running) { autoMsg('止めてから入れ替えてください。'); return; }
     mutateAuto(a => {
@@ -1567,8 +1718,9 @@ self.GptApfShim.ready.then(function () {
 
   // Ludifolio から渡された、フォルダ名から読んだ手元の版を入れる。手で入れた版は上書きしない。
   // フォルダ名から版が読めなくなった作品は、前にフォルダ名から入れた版を消す
+  /** @param {string[]} codes @param {Record<string, string>} versions */
   function setFolderVersions(codes, versions) {
-    const m = readMap(LOCAL_KEY);
+    const m = readLocals();
     for (const c of codes) {
       if (m[c]?.src === 'hand') continue;
       if (versions[c]) m[c] = { v: versions[c], src: 'folder' };
@@ -1629,7 +1781,9 @@ self.GptApfShim.ready.then(function () {
   // ---------- AS のフォーラム・スレッドのページ：持っている／気になる作品に印を付ける ----------
   function markForumPage() {
     addStyle();
+    /** @param {...(string | undefined)} ss */
     const codeIn = (...ss) => { for (const s of ss) { const c = s && parseCode(s); if (c) return c; } return null; };
+    /** @param {string} s */
     const safeDecode = s => { try { return decodeURIComponent(s); } catch { return s; } };
     // スレッドの一覧
     for (const item of document.querySelectorAll('.structItem--thread')) {
@@ -1698,6 +1852,7 @@ self.GptApfShim.ready.then(function () {
 
   // ---------- 起動 ----------
   // 部分ごとに分けて動かす（AS のページの形が変わって検索結果の整理が失敗しても、自動検索のパネルは開けるように）
+  /** @param {string} name @param {() => void} fn */
   const part = (name, fn) => { try { fn(); } catch (e) { console.error(`[AS Patch Finder] ${name} で失敗しました`, e); } };
   if (onSearch) {
     part('検索結果の整理', init);

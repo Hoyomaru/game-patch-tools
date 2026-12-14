@@ -38,16 +38,18 @@
       <div class="names"></div>
       <div class="row"><button class="go" hidden>実行する</button><button class="no">やめる</button></div>
     </div>`;
-  const msg = shadow.querySelector('.msg');
-  const names = shadow.querySelector('.names');
-  const go = shadow.querySelector('.go');
-  const no = shadow.querySelector('.no');
+  const msg = /** @type {HTMLElement} */ (shadow.querySelector('.msg'));
+  const names = /** @type {HTMLElement} */ (shadow.querySelector('.names'));
+  const go = /** @type {HTMLButtonElement} */ (shadow.querySelector('.go'));
+  const no = /** @type {HTMLButtonElement} */ (shadow.querySelector('.no'));
   document.documentElement.appendChild(host);
 
   const close = () => host.remove();
+  /** @param {string} text @param {boolean} [isErr] */
   const show = (text, isErr) => { msg.textContent = text; msg.classList.toggle('err', !!isErr); };
   no.addEventListener('click', (e) => { if (e.isTrusted) close(); });
 
+  /** @param {BookmarkPlan} p @returns {[number, string]} 対象の数と、パネルに出す文 */
   const describe = (p) => {
     const where = `お気に入り「${p.folderLabel}」`;
     if (payload.op === 'delete') return [p.remove.length, `${where}から次の ${p.remove.length} 件を消します。`];
@@ -55,7 +57,7 @@
     return [p.move.length, `${where}の中の次の ${p.move.length} 件を「${p.sub}」に移します。` + (p.createSub ? `\n（「${p.sub}」は新しく作ります）` : '')];
   };
 
-  chrome.runtime.sendMessage({ type: 'plan', hash }, (res) => {
+  chrome.runtime.sendMessage({ type: 'plan', hash }, (/** @type {BookmarkResponse | undefined} */ res) => {
     if (chrome.runtime.lastError || !res || res.error) { show('お気に入りを読めませんでした。何も変えていません。', true); no.textContent = '閉じる'; return; }
     const p = res.plan;
     if (p.error) { show(p.error, true); no.textContent = '閉じる'; return; }
@@ -71,7 +73,7 @@
     if (!e.isTrusted) return; // ページのスクリプトからの「押した」は受け付けない
     go.hidden = true; no.hidden = true;
     show('書き換えています…');
-    chrome.runtime.sendMessage({ type: 'apply', hash }, (res) => {
+    chrome.runtime.sendMessage({ type: 'apply', hash }, (/** @type {BookmarkResponse | undefined} */ res) => {
       no.hidden = false; no.textContent = '閉じる';
       names.textContent = '';
       if (chrome.runtime.lastError || !res || res.error) { show('書き換えられませんでした。', true); no.focus(); return; }

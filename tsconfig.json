@@ -4,10 +4,11 @@
     "checkJs": true,
     "noEmit": true,
     "strict": false,
+    "noImplicitAny": true,
     "target": "es2022",
     "lib": ["es2022", "dom", "dom.iterable"],
     "types": [],
     "skipLibCheck": true
   },
-  "include": ["types/*.d.ts", "edge-extension/apf-shim.js", "edge-extension/apf.js"]
+  "include": ["types/*.d.ts", "edge-extension/*.js"]
 }

@@ -4,10 +4,13 @@
 // - 通信：GM_xmlhttpRequest は service worker（background.js）に頼んで fetch してもらう。
 //   行き先は DLsite の更新情報の API と、Ludifolio（127.0.0.1）の /api/as-results だけ（ほかは background.js が断る）。
 'use strict';
+/** @param {WindowOrWorkerGlobalScope} root */
 (function (root) {
   const PREFIX = 'apf-';
+  /** @type {Record<string, unknown>} */
   const copy = {};
   // 自分で書いて、まだ onChanged で戻ってきていない値（キーごとに書いた順）
+  /** @type {Record<string, unknown[]>} */
   const pending = {};
 
   // 読めなかったら始めない（空の写しのまま書くと、保存してある結果を消してしまう）
@@ -31,10 +34,12 @@
     }
   });
 
+  /** @param {string} key @param {any} [def] @returns {any} */
   function GM_getValue(key, def) {
     return Object.prototype.hasOwnProperty.call(copy, key) ? copy[key] : def;
   }
 
+  /** @param {string} key @param {unknown} value */
   function GM_setValue(key, value) {
     copy[key] = value;
     if (!pending[key]) pending[key] = [];
@@ -47,9 +52,13 @@
   }
 
   // Tampermonkey と同じ形で受けて、同じ形で返す（onload に { status, responseText }、onerror・ontimeout）
+  /** @param {GmRequest} o */
   function GM_xmlhttpRequest(o) {
+    /** @type {ApfFetchRequest} */
     const req = { type: 'apf-fetch', method: o.method || 'GET', url: o.url, headers: o.headers || {}, data: o.data == null ? null : String(o.data), timeout: o.timeout || 0 };
+    /** @param {ApfFetchResponse | undefined} r */
     const fail = (r) => { try { o.onerror && o.onerror(r || {}); } catch (e) { console.error(e); } };
+    /** @type {Promise<ApfFetchResponse | undefined>} */
     let p;
     try { p = chrome.runtime.sendMessage(req); } catch (e) { fail({ error: String(e) }); return; }
     p.then((r) => {
