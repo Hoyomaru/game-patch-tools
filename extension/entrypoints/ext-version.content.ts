@@ -2,7 +2,8 @@
 // Ludifolio は AS・DLsite を開く URL の # の後ろに「&gpt-ext=<Ludifolio の中にある拡張機能の版>」を付ける。
 // document_start で、ページ（AS Patch Finder・ブックマーク係）が # を読む前にそれを外し、自分の版より新しければ
 // 「edge://extensions で再読み込みを押してください」と出す（展開して読み込んだ拡張機能は、ファイルを新しくしても自動では変わらない）。
-import { compareVersions, splitExt } from '../lib/ext-version.js';
+import { browser } from 'wxt/browser';
+import { compareVersions, splitExt } from '../lib/ext-version';
 
 export default defineContentScript({
   matches: ['https://www.anime-sharing.com/search/*', 'https://anime-sharing.com/search/*', 'https://www.dlsite.com/maniax/*'],
@@ -13,7 +14,7 @@ export default defineContentScript({
     const { hash, want } = splitExt(location.hash);
     if (!want) return;
     history.replaceState(history.state, '', location.pathname + location.search + hash);
-    const have = chrome.runtime.getManifest().version;
+    const have = browser.runtime.getManifest().version;
     if (compareVersions(want, have) <= 0) return;
 
     const show = () => {

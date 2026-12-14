@@ -13,7 +13,7 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `CHANGELOG.md` | 版ごとの変わったこと。Release の説明はここから作る（下の「版を出す」） |
 | `.github/dependabot.yml`・`.github/workflows/dependabot-auto-merge.yml` | GitHub Actions の版を毎月まとめて上げる PR（Dependabot）と、その PR に auto-merge を付ける仕組み。メジャーの更新は付けずに残すので、中身を見てから手でマージする |
 | `tests/` | 手元の片付け（`tools/clean.js`）のテスト（`node --test`。下の「テスト」） |
-| `extension/tests/`・`extension/vitest.config.ts` | 拡張機能のテスト（Vitest。下の「テスト」）。`as-patch-finder.test.js` は AS Patch Finder の「解析」、`apf-shim.test.js` は `apf-shim.js`（保存の写しと通信を頼む所）、`background.test.js` は `background.js` の通信の受け口、`ext-version.test.js` は版の受け渡し、`bookmark-ops.test.js` はブックマーク係の判定（`bookmark-ops.js`） |
+| `extension/tests/`・`extension/vitest.config.ts` | 拡張機能のテスト（Vitest。下の「テスト」）。`as-patch-finder.test.js` は AS Patch Finder の「解析」（`lib/apf/parse.ts`）、`apf-store.test.js` は保存の写し・`mutateAuto`（`lib/apf/store.ts`）と通信を頼む所（`lib/apf/fetch.ts`）、`background.test.js` は `background.ts` の通信の受け口、`ext-version.test.js` は版の受け渡し、`bookmark-ops.test.js` はブックマーク係の判定（`bookmark-ops.ts`）。テストは JavaScript のまま（型は確かめない） |
 | `.github/workflows/release.yml` | タグ `vX.Y.Z` の push で、Release を出して ZIP を付ける（下の「版を出す」） |
 | `docs/` | 使い方のページ（作業ごと。目次は `docs/README.md`。困ったときに見る所と不具合の知らせ方は `docs/troubleshooting.md`） |
 | `server/about.toml`・`server/about.hbs` | Release の ZIP に入れるライセンスの一覧（`THIRD-PARTY-LICENSES.html`）を `cargo about` で作るときの設定（使ってよいライセンス）とひな形。新しい依存のライセンスが `accepted` になければ、CI の `build` が落ちる。足してよいかを確かめてから足す |
@@ -31,12 +31,11 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `extension/` | Edge の拡張機能「Ludifolio」の元（WXT で組み立てる。`docs/dev/wxt-migration-design.md`）。`npm run build` で `extension/.output/chrome-mv3/` に組み立てた物ができ、Edge ではそれを読み込む。`.output/`・`.wxt/`（WXT が作る型）・`node_modules/` は git に入れない |
 | `extension/package.json`・`package-lock.json` | 拡張機能の版（WXT が manifest の `version` にする。`server/Cargo.toml` の版とそろえる）と、組み立ての道具（`wxt`・`typescript`）。`npm ci` のときに `wxt prepare` で `.wxt/` を作る |
 | `extension/wxt.config.ts` | manifest の中身（名前・説明・`key`・権限・アイコン）と、組み立てを縮めない設定。`key` は Edge・Chrome のときだけ入れる |
-| `extension/entrypoints/` | 入口。`background.js`（service worker。ブックマーク係の書き換えと、AS Patch Finder の通信の受け口）、`bookmark-panel.content.js`（ブックマーク係のパネル）、`apf.content.js`（AS Patch Finder を始める）、`ext-version.content.js`（Ludifolio が URL に付けた `&gpt-ext=<版>` をページが読む前に外し、拡張機能のほうが古ければ「再読み込みを押してください」と出す）。どのページで動くか（`matches`・`runAt`）は各ファイルに書く。ページやブラウザを触る処理は `main()` の中に書く（組み立てのときに Node で読まれるため） |
-| `extension/lib/bookmark-ops.js` | ブックマーク係の判定（何を消す・足す・移すか。画面もブラウザも触らない） |
-| `extension/lib/apf.js` | AS Patch Finder の本体（前の Tampermonkey 版 `as-patch-finder.user.js` から移したもの。「解析」と「表示」の印の間を tests/ が読み込む） |
-| `extension/lib/apf-shim.js` | Tampermonkey の `GM_getValue`・`GM_setValue`・`GM_xmlhttpRequest` の代わり（保存は `chrome.storage.local`、通信は `background.js` に頼む） |
-| `extension/lib/ext-version.js` | 版を比べる・URL の `#` から版を外す（`ext-version.content.js` とテストが使う） |
-| `extension/tsconfig.json`・`extension/types.d.ts` | 拡張機能の JavaScript の型の確かめ（`tsc`。下の「テスト」）の設定と、拡張機能が使う `chrome.*`・`GM_*` の型と、ファイルをまたいで使うデータの形（ブックマーク係の頼み、AS Patch Finder の保存など）。`chrome.*` は使う所だけを `types.d.ts` に書く（段 3 で TypeScript にするとき、WXT の `browser` の型にする） |
+| `extension/entrypoints/` | 入口（TypeScript）。`background.ts`（service worker。ブックマーク係の書き換えと、AS Patch Finder の通信の受け口）、`bookmark-panel.content.ts`（ブックマーク係のパネル）、`apf.content.ts`（AS Patch Finder を始める）、`ext-version.content.ts`（Ludifolio が URL に付けた `&gpt-ext=<版>` をページが読む前に外し、拡張機能のほうが古ければ「再読み込みを押してください」と出す）。どのページで動くか（`matches`・`runAt`）は各ファイルに書く。ページやブラウザを触る処理は `main()` の中に書く（組み立てのときに Node で読まれるため） |
+| `extension/lib/bookmark-ops.ts` | ブックマーク係の判定（何を消す・足す・移すか。画面もブラウザも触らない）と、頼み・答えの形 |
+| `extension/lib/apf/` | AS Patch Finder の本体（前の Tampermonkey 版 `as-patch-finder.user.js` から移したもの）。`index.ts`（ページを見て始める）、`types.ts`（保存の形などのデータの形）、`parse.ts`（解析。画面を触らない）、`store.ts`（保存の写しと `mutateAuto`）、`fetch.ts`（`background.ts` に頼む通信）、`revisions.ts`（DLsite の更新情報）、`works.ts`（作品の印）、`dom.ts`（画面の小さな部品）、`search-page.ts`（検索結果の整理）、`auto-panel.ts`（自動検索のパネル）、`forum-page.ts`（フォーラム・スレッドの印）、`dlsite-box.ts`（DLsite の作品ページの箱） |
+| `extension/lib/ext-version.ts` | 版を比べる・URL の `#` から版を外す（`ext-version.content.ts` とテストが使う） |
+| `extension/tsconfig.json` | 拡張機能の型の確かめ（`tsc`。`strict`。下の「テスト」）の設定 |
 | `extension/public/icons/` | 拡張機能のアイコン（16・32・48・128） |
 | `server/crates/core/src/version_check.rs` | Ludifolio 自身の新しい版の知らせの中身（版を比べる・7 日たったか・GitHub の答えを読む・`fetch_latest`）。道順（`GET`・`POST /api/version-check`、`data\update-check.json`）は `server/crates/app/src/version_check.rs`。道順は 1 つずつ順に動くので、GitHub に尋ねるのは画面（`server/crates/gui/src/api.rs` の `check_version_now`）が裏のスレッドで行い、結果を `Action::record` で書く |
 | `.github/ISSUE_TEMPLATE/` | issue のフォーム（`bug_report.yml`。日本語。版は必須）と、空の issue を止めて docs へ案内する `config.yml` |
@@ -97,7 +96,7 @@ JavaScript は Biome の lint でも確かめます（設定は `biome.json`。�
 npx --yes @biomejs/biome@2.6.10 lint
 ```
 
-拡張機能の JavaScript は、TypeScript の `tsc` で型も確かめます（`extension/tsconfig.json`。WXT の `.wxt/tsconfig.json` を引き継ぐ。ファイルは .js のまま）。型は JSDoc のコメント（`/** @type {HTMLInputElement} */ (…)` など）で書きます。`extension/entrypoints/`・`extension/lib/` の .js をすべて確かめます。設定はゆるめ（`strict: false`）ですが、`noImplicitAny` は入れているので、関数の引数や、あとで値を入れる変数には型を書きます（書かないと `any` になり、エラーになります）。`chrome.*`・`GM_*` を新しく使ったら、`extension/types.d.ts` にその型を足します。ファイルをまたいで使うデータの形（ブックマーク係の頼みと答え、AS Patch Finder のスレッド・検索結果・保存など）も、同じファイルに書いてあります。保存の形を変えたら、そこも直します。
+拡張機能は TypeScript で書き、`tsc` で型を確かめます（`extension/tsconfig.json`。WXT の `.wxt/tsconfig.json` を引き継ぐ。`strict: true`）。`extension/entrypoints/`・`extension/lib/` の .ts をすべて確かめます。ブラウザの API は `wxt/browser` の `browser` を `import` して使います（型も WXT から来ます。`chrome.*` は使いません）。データの形は、使う所の近くに書いてあります（AS Patch Finder の保存などは `extension/lib/apf/types.ts`、ブックマーク係の頼みと答えは `extension/lib/bookmark-ops.ts`、通信の頼みは `extension/lib/apf/fetch.ts`）。保存の形（`apf-*`）は前の版と同じにします。変えると、使っている人の保存が読めなくなります。
 
 ```
 cd extension
@@ -158,4 +157,4 @@ git config --global alias.gone "!git fetch --prune --quiet && git for-each-ref -
 
 - `extension/package.json` の `version` を上げます（WXT が manifest の版にします）。Ludifolio はこの版を AS・DLsite を開く URL に付けるので、「再読み込み」を押し忘れた拡張機能は「古いままです」と知らせます。`server/Cargo.toml` の `[workspace.package]` の `version` も同じ版にします（exe の版。新しい版の知らせは、これと GitHub のタグを比べます）
 - `extension/wxt.config.ts` の `key`（3.1.0 で入れた公開鍵）は消さない・作り直さないでください。拡張機能の ID（`kdgnakgbjhejkflgkjcnodfoloahhdjn`）はこれで決まり、変わると使っている人の保存が読めなくなります（`server/crates/core/tests/repo_files.rs` が確かめます）。秘密鍵は `.crx` に固めるときしか要らないので、持っていません
-- AS Patch Finder の本体は `extension/lib/apf.js` です（Tampermonkey 版の `as-patch-finder.user.js` は消しました）
+- AS Patch Finder の本体は `extension/lib/apf/` です（Tampermonkey 版の `as-patch-finder.user.js` は消しました）

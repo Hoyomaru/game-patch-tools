@@ -1,7 +1,7 @@
 # 拡張機能を WXT へ移す（設計）
 
 2026-12-14 に検討を始めたもの（作業の一覧の B）。GPUI の後片付け（A。#117〜#121）のあとに始める。
-下の「決めたこと」の形で進める。段 0〜2 で確かめたことは、それぞれの節にある。次は段 3。
+下の「決めたこと」の形で進める。段 0〜3 で確かめたことは、それぞれの節にある。残りは段 4（Firefox。後回し）。
 
 ## なぜ移すか
 
@@ -95,8 +95,24 @@
 - 送り元（`sender`）を決めて頼むときは、`runtime.onMessage.trigger(msg, sender, sendResponse)` を使う（`sendMessage` だと送り元が空になる）。`runtime.id` は `test-extension-id`
 - `fakeBrowser` にないもの：`runtime.getManifest`・`bookmarks.*`（呼ぶと「not implemented」）。版の受け渡しのテストは `getManifest` を足して使う。ページ（`location`・`history`・`document`）は `vi.stubGlobal` で作り物にした
 - `vi.unstubAllGlobals()` を呼ぶと、WXT が置いた `chrome` も外れる。呼ばない
-- テストのファイル：`as-patch-finder.test.js`（「解析」。印の間の切り出しは段 3 まで今のまま）・`apf-shim.test.js`・`background.test.js`・`ext-version.test.js`（前の `apf-extension.test.js` を 3 つに分けた）・`bookmark-ops.test.js`。67 件で、件数は前と同じ
+- テストのファイル：`as-patch-finder.test.js`（「解析」。印の間の切り出しは段 3 でやめた）・`apf-shim.test.js`（段 3 で `apf-store.test.js` にした）・`background.test.js`・`ext-version.test.js`（前の `apf-extension.test.js` を 3 つに分けた）・`bookmark-ops.test.js`。67 件で、件数は前と同じ
 - `tests/clean.test.js`（`tools/clean.js`）は根の `node --test` のまま。CI の `js` は `extension/` で `npm test` を回してから、根で `node --test` を回す
+
+## 段 3 で確かめたこと（2026-12-14）
+
+拡張機能を TypeScript（`strict: true`）にし、`apf.js`（1873 行）を `lib/apf/` に分けた。版は 3.4.0。
+
+- 分け方：`index.ts`（ページを見て始める）・`types.ts`（データの形）・`parse.ts`（解析。画面を触らない）・`store.ts`（保存の写しと `ApfData`。`mutateAuto` はここ）・`fetch.ts`（`background.ts` に頼む通信）・`revisions.ts`（DLsite の更新情報）・`works.ts`（作品の印。どのページでも使う）・`dom.ts`（`el`・バッジ・見た目）・`search-page.ts`・`auto-panel.ts`・`forum-page.ts`・`dlsite-box.ts`。ページの部品には `ApfContext`（保存と更新情報）を渡す。前の 1 つの関数の中の変数は、それぞれの部品の中に閉じた
+- `apf-shim.js` と `GM_*` はなくした。保存の写しの仕組み（自分の書き込みが戻るまで取り込まない）は `store.ts` の `openStore` にそのまま移した。保存の中身は前と同じ JSON の文字列で書く（キーも形も変えていない）。1.6.0 までの localStorage から移す所も残した
+- 通信は `bgFetch`（届いた・時間切れ・届かなかったを型で返す）にした。前は `onload`・`ontimeout`・`onerror` を渡していた
+- 検索結果の行に読んだ結果を持たせるのは、要素のプロパティ（`li._apf`）をやめて `WeakMap` にした
+- `innerHTML` の 2 か所（整理バーと、ブックマーク係のパネル）は、要素を 1 つずつ作る形にした。パネルの見た目は `<style>` の `textContent` に入れる
+- `chrome.*` は `wxt/browser` の `browser.*` にした。ブックマーク係のパネルの頼みは、`sendMessage` の Promise で受ける（前は `chrome.runtime.lastError` を見ていた）
+- `types.d.ts` は消した。データの形は使う所に置いた（`lib/apf/types.ts`・`lib/bookmark-ops.ts`・`lib/apf/fetch.ts`）
+- `noUncheckedIndexedAccess`（WXT の初めの設定ではオン）は切った。解析で決まった形の正規表現の結果を `m[1]` のように読む所が多く、全部に確かめを書くと読みにくくなるため
+- テストは JavaScript のまま（型は確かめない）。`as-patch-finder.test.js` は `lib/apf/parse.ts` を直接 `import` する。`apf-store.test.js` に、`mutateAuto` が読み直してから書くこと・前の版と同じ JSON の文字列で書くこと・localStorage から移すことのテストを足した（69 件）
+- Biome の注意は 13 件から 0 件になった（JSDoc の `any` がなくなった）
+- 段 1 と同じく、一時プロファイルの Edge で組み立てた物を作り物のページで動かした。33 項目すべて前と同じだった。段 1 の項目に、次を足した：前の版（3.3.0）の形で入れた保存（印・手元の版・リスト）を読む、自動検索の結果と印を前と同じ JSON の文字列で書く、手で入れた手元の版を上書きしない、整理バーの中身（`innerHTML` をやめた所）、スレッドのページの印と「確認済み」、`GM_*` がもうないこと
 
 ## 形
 
@@ -115,10 +131,12 @@ extension/                 ← 今の edge-extension/ のかわり（拡張機�
   lib/
     bookmark-ops.ts        ← 今の ops.js（判定。画面もブラウザも触らない）
     ext-version.ts         ← 版を比べる・# から外す所
-    apf/                   ← 今の apf.js を分けたもの（段 3）
+    apf/                   ← 前の apf.js を分けたもの（段 3。中身は「段 3 で確かめたこと」）
+      index.ts・types.ts
       parse.ts             ←「解析」の部分（版・日付・作品コード・並べ方）
-      store.ts             ← 保存（今の apf-shim.js の写しの仕組み・mutateAuto）
-      fetch.ts             ← background に頼む通信（今の GM_xmlhttpRequest）
+      store.ts             ← 保存（前の apf-shim.js の写しの仕組み・mutateAuto）
+      fetch.ts             ← background に頼む通信（前の GM_xmlhttpRequest）
+      revisions.ts・works.ts・dom.ts
       search-page.ts       ← 検索結果の整理（バー・バッジ）
       auto-panel.ts        ← 自動検索のパネル
       forum-page.ts・dlsite-box.ts
@@ -153,7 +171,7 @@ extension/                 ← 今の edge-extension/ のかわり（拡張機�
 | 0 | この設計書と、試作で、同じ `key` の拡張機能を別のフォルダから「展開して読み込み」したとき保存（`chrome.storage.local`）が残るかを確かめる（済み。残る） | 変わらない |
 | 1 | （済み。今と同じに動く）WXT に載せる。組み立てた物でブックマーク係と AS Patch Finder が今と同じに動くかも、ここで確かめる（「段 0 で確かめたこと」）。`edge-extension/` を `extension/` に移し、**JavaScript のまま**で WXT の形（`entrypoints/`・`lib/`・`public/`）にする。`importScripts` と `self.Gpt*` のグローバルは `import`・`export` にする。`apf-shim.js` は `apf.content.js` から先に読む形で残す。サーバー・`repo_files.rs`・CI・`release.yml`・README・docs/extension.md・CONTRIBUTING.md・AGENTS.md を直す。テストは `node --test` のまま、読む場所だけ直す（`apf.js` の印の間を読むのも今のまま）。版を上げる | 同じ（ZIP のフォルダ名だけ変わる） |
 | 2 | （済み）テストを Vitest にする。`tests/apf-extension.test.js`・`as-patch-finder.test.js`・`bookmark-ops.test.js` を `extension/tests/` へ。`chrome` の作り物（`vm` の中に置く物）は `fakeBrowser` にする | 変わらない |
-| 3 | TypeScript にする。`apf.js` を `lib/apf/` に分け、テストは印の間の切り出しをやめて部品を直接 `import` する。`apf-shim.js` をなくす（`GM_getValue` などをやめ、`lib/apf/store.ts` と `fetch.ts` を直接呼ぶ。保存の写しの仕組みと `mutateAuto` は残す）。`innerHTML`（2 か所）をやめる。`strict: true` にする。`types/edge-extension.d.ts` はデータの形だけを `lib/` の型に移して消す。`chrome.*` を `browser.*` にする | 変わらない（保存のキーと形は変えない） |
+| 3 | （済み）TypeScript にする。`apf.js` を `lib/apf/` に分け、テストは印の間の切り出しをやめて部品を直接 `import` する。`apf-shim.js` をなくす（`GM_getValue` などをやめ、`lib/apf/store.ts` と `fetch.ts` を直接呼ぶ。保存の写しの仕組みと `mutateAuto` は残す）。`innerHTML`（2 か所）をやめる。`strict: true` にする。`types/edge-extension.d.ts` はデータの形だけを `lib/` の型に移して消す。`chrome.*` を `browser.*` にする | 変わらない（保存のキーと形は変えない） |
 | 4 | （後回し）Firefox。AS Patch Finder だけを入れる（下の「Firefox で考えること」） | Firefox で使える |
 
 - 段 1〜3 の間、保存のキー（`apf-*`）と形、Ludifolio との約束（`#gpt-bookmarks=`・`#apf-auto`・`&gpt-ext=`・`/api/as-results` と `X-Owned-Token`）は変えない
