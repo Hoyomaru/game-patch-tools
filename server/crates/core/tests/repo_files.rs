@@ -69,11 +69,31 @@ fn source_files_are_not_ignored() {
 // ---------- Describe: 起動ファイル ----------
 
 #[test]
-fn launcher_bat_calls_owned_start() {
-    // It: Ludifolio.bat は owned-start.ps1 を呼ぶ（日本語の名前は .bat に書かない。日本語でない Windows で化ける）
-    let bytes = std::fs::read(root().join("Ludifolio.bat")).unwrap();
-    assert_eq!(bytes.iter().filter(|b| **b > 0x7f).count(), 0);
-    assert!(String::from_utf8_lossy(&bytes).contains("owned-start.ps1"));
+fn git_launcher_is_gone() {
+    // It: git で入れた人の起動（Ludifolio.bat・owned-start.ps1）と、Pester を回す test.ps1 はもうない。
+    // 使うのは Release の Ludifolio.exe か、自分で組み立てた exe だけ
+    for name in ["Ludifolio.bat", "owned-start.ps1", "test.ps1", "tests/owned-start.Tests.ps1"] {
+        assert!(!root().join(name).exists(), "{name} が残っている");
+    }
+}
+
+#[test]
+fn ps1_files_have_bom() {
+    // It: 残る PowerShell（tools/clean.ps1 など）は UTF-8（BOM 付き）。BOM がないと PowerShell 5.1 が CP932 として読んで日本語が化ける
+    let skip = |n: &str| [".git", "target", "node_modules"].contains(&n);
+    let mut files = Vec::new();
+    files_under(&root(), &skip, &mut files);
+    let ps1: Vec<&PathBuf> = files
+        .iter()
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ps1")))
+        .collect();
+    assert!(!ps1.is_empty());
+    let bad: Vec<String> = ps1
+        .iter()
+        .filter(|p| !std::fs::read(p).unwrap().starts_with(&[0xEF, 0xBB, 0xBF]))
+        .map(|p| rel(p))
+        .collect();
+    assert_eq!(bad, Vec::<String>::new(), "UTF-8（BOM 付き）でない");
 }
 
 #[test]
@@ -102,8 +122,8 @@ fn csharp_launcher_is_gone() {
 }
 
 #[test]
-fn only_start_and_test_scripts_at_root() {
-    // It: 前の PowerShell 版のサーバーと処理、コマンド版はもうない（サーバーは Rust 版の exe だけ）
+fn no_scripts_at_root() {
+    // It: 前の PowerShell 版のサーバーと処理、コマンド版、起動とテストの ps1 はもうない（サーバーは Rust 版の exe だけ）
     let mut left: Vec<String> = std::fs::read_dir(root())
         .unwrap()
         .filter_map(Result::ok)
@@ -112,7 +132,7 @@ fn only_start_and_test_scripts_at_root() {
         .filter(|n| n.to_ascii_lowercase().ends_with(".ps1"))
         .collect();
     left.sort();
-    assert_eq!(left.join(", "), "owned-start.ps1, test.ps1");
+    assert_eq!(left.join(", "), "");
 }
 
 #[test]

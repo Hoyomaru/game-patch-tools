@@ -12,14 +12,14 @@
   - 展開する前に、ZIP を右クリック →「プロパティ」→「許可する」にチェックを入れます。入れないと、起動するたびにセキュリティの警告が出ることがあります
   - GitHub の「Code」→「Download ZIP」や「Tags」の ZIP には、`Ludifolio.exe` が入っていません。Release の ZIP を使ってください
 - **git を使う場合**：`git clone https://github.com/Hoyomaru/ludifolio.git`
-  - `Ludifolio.exe` は git に入っていません。Rust（https://rustup.rs）を入れておくと、`Ludifolio.bat` から開いたときに組み立てて置きます。入れていなければ、Release の ZIP の `Ludifolio.exe` を clone したフォルダに置きます
+  - `Ludifolio.exe` は git に入っていません。Release の ZIP の `Ludifolio.exe` を clone したフォルダに置くか、Rust（https://rustup.rs）で組み立てて置きます（`server` フォルダで `cargo build --release` を回し、できた `server\target\release\owned-web.exe` を `Ludifolio.exe` の名前で写す）
 
-`Ludifolio.exe` をダブルクリックします（git の場合は初めだけ `Ludifolio.bat`）。Ludifolio の窓が開きます。
+`Ludifolio.exe` をダブルクリックします。Ludifolio の窓が開きます。
 
 - 初めて開いたときは、デスクトップに「Ludifolio」のショートカットを置きます。次からはそこから開けます。ショートカットを消しても、置き直しません（Ludifolio のフォルダの `Ludifolio.exe` から開けます）
-- `Ludifolio.exe` は窓を持たないので、ターミナルの窓は出ません（`.bat` から開くと、ターミナルの窓が一瞬出ます）
+- `Ludifolio.exe` は窓を持たないので、ターミナルの窓は出ません
 - 以前の版（PowerShell で動く画面）から使っている人も、デスクトップのショートカットはそのまま使えます（同じ `Ludifolio.exe` を開きます）
-- 以前の版の `所持チェック.exe`（PowerShell の画面を起動するもの）は、PowerShell の画面がなくなったので使えません。新しい Release の ZIP で上書きします。git の場合は、Rust があれば `Ludifolio.bat` が組み立てて置き換えます（なければ、置き換えるよう知らせます）
+- 以前の版の `所持チェック.exe`（PowerShell の画面を起動するもの）は、PowerShell の画面がなくなったので使えません。新しい Release の ZIP で上書きし、残った `所持チェック.exe` は消してかまいません
 - 2.2.0 までの名前は、リポジトリが game-patch-tools、Windows のアプリが「所持チェック」、拡張機能が「Game Patch Tools」でした
 
 - 窓を閉じると終わります。消す・名前を変えるなどの処理の途中なら、窓が消えたあと、区切りまで進めてから止まります
@@ -50,7 +50,7 @@
 
 **別のフォルダに展開しないでください**。新しいフォルダの Ludifolio は、設定やライブラリの目録が空の状態で始まります（`data` は古いほうのフォルダに残ります）。拡張機能も、Edge は古いほうのフォルダから読み込んだままなので、「再読み込み」を押しても新しい版になりません。もし別のフォルダに展開してしまったら、Ludifolio を終了して、古いほうの `data` フォルダを新しいほうへ写してください。
 
-- **git を使う場合**：`git pull` のあと、一度 `Ludifolio.bat` から開きます。Rust があれば、組み立て直して `Ludifolio.exe` を置き換えます（デスクトップのショートカットから開くと、前の exe のまま開きます）。Rust がなければ、Release の ZIP の `Ludifolio.exe` で置き換えます
+- **git を使う場合**：Ludifolio を終了して `git pull` し、`Ludifolio.exe` を新しい物に置き換えます（Release の ZIP の物か、[インストール](#インストール)と同じく組み立てた物）
 - git の場合も、更新したら Edge の `edge://extensions` で拡張機能「Ludifolio」の「再読み込み」を押します（[拡張機能](extension.md#入れ方更新)）
 
 ## 最初に：設定
