@@ -1,9 +1,9 @@
-# push と pull request のたびに、次をチェックする。必須のチェックは js・build・rust・pester（ルールセット protect-main）。
+# push と pull request のたびに、次をチェックする。必須のチェックは js・build・rust・pester・linux（ルールセット protect-main）。
 # - AS Patch Finder・拡張機能のテスト（node --test）・lint（Biome）・構文：Ubuntu（js）
 # - Ludifolio のサーバー（Rust。server\。GPUI の画面を含む）の組み立てと、ターミナルの窓を持たない exe か（build）：Windows
 # - サーバーの書き方と Rust のテスト（rust）：Windows。サーバーのテストは全部ここ（HTTP の振る舞い・exe そのものの動き・GPUI の画面の計算も）
 #   GPUI はまっさらからの組み立てに約 10 分かかるので、rust-cache を必ず使う
-# - サーバーが Linux でも組み立てられ、Linux で回せるテストが通るか（linux。必須ではない）：Ubuntu
+# - サーバーが Linux でも組み立てられ、Linux で回せるテストが通るか（linux）：Ubuntu
 # - PowerShell の構文・文字コード（UTF-8 BOM 付き）と、起動（owned-start.ps1）の Pester（pester）：Windows
 #   テストは Windows に最初から入っている Pester 3.4 の書き方なので、Windows PowerShell 5.1 で 3.4 を使って回す
 # PR で変わったのが文書だけ（docs/・*.md・LICENSE・.github の SECURITY.md と ISSUE_TEMPLATE）なら、build・pester・linux は飛ばし、
@@ -164,7 +164,7 @@ jobs:
         run: cargo test -p owned-core --test repo_files
 
   # Linux でも組み立てられ、Linux で回せるテストが通るか（OS の部品は server/crates/platform で、ほかの OS ではテスト用の代わりを使う）。
-  # Windows の答えに頼るテスト（ごみ箱・並び・プロセスの見張り。core の中のテストはパスを Windows の形で書いたもの）は、理由つきで ignore になる。必須のチェックではない
+  # Windows の答えに頼るテスト（ごみ箱・並び・プロセスの見張り・大文字小文字を区別しないファイルシステム）は、理由つきで ignore になる
   linux:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}

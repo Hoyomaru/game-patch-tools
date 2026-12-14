@@ -138,14 +138,16 @@ B 案のときは 3〜6 だけをして、7・8 はしない。
 
 ## CI
 
-| ジョブ | ランナー | 中身 |
-|---|---|---|
-| `js` | ubuntu | 今と同じ |
-| `core` | ubuntu | fmt・clippy・test（gui を除く Workspace。rust-cache、`CARGO_INCREMENTAL=0`） |
-| `repo` | ubuntu | owned-repo の確かめ、`*.ps1` の BOM と CRLF |
-| `win-build` | windows | release（LTO なし）で組み立て、PE のサブシステム、clippy（Windows 用の cfg も見る）、exe を渡す |
-| `win-test` | windows | Windows の結合テスト、PS 5.1 の構文、owned-start の Pester |
-| `gui-linux` | ubuntu | （GPUI のとき・任意）週 1 回か gui が変わったときに `cargo check -p gui`。必須にしない |
+移す前は、ジョブを `core`・`repo`・`win-build`・`win-test`・`gui-linux` に組み替える案だった。実際には、今までのジョブの名前のまま中身を移し、組み替えはしなかった（Windows のランナーも無料なので、組み替えても得るものが少ない）。今の形（`.github/workflows/ci.yml`）：
+
+| ジョブ | ランナー | 中身 | 必須 |
+|---|---|---|---|
+| `changes` | ubuntu | 変わったのが文書だけかを見分ける（文書だけなら `build`・`pester`・`linux` を飛ばし、`rust` は repo_files だけ） | — |
+| `js` | ubuntu | 拡張機能のテスト（node）・Biome・構文 | ○ |
+| `build` | windows | release（LTO なし）で組み立て（GPUI を含む）、PE のサブシステム、ライセンスの一覧（cargo about） | ○ |
+| `rust` | windows | fmt・clippy・`cargo test`（サーバーのテストは全部ここ） | ○ |
+| `pester` | windows | `*.ps1` の BOM と PS 5.1 の構文、owned-start の Pester 3.4 | ○ |
+| `linux` | ubuntu | gui を除く Workspace の clippy、platform・core・net のテスト、app の HTTP のテストと exe を起動するテスト（`CARGO_INCREMENTAL=0`）。Windows の答えに頼るテスト（ごみ箱・並び・プロセスの見張り・大文字小文字を区別しないファイルシステム）は理由つきで ignore | ○（あとから足した） |
 
 - 配る exe は今と同じく `release.yml` で `profile.dist`（LTO・`codegen-units = 1`、キャッシュなし）
 - CI では `debug = "line-tables-only"` でキャッシュを小さくする

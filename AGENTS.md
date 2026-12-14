@@ -21,7 +21,7 @@ Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「�
 ## 進め方
 
 - main へ直接 push しない（ルールセットで止まる）。ブランチを切って PR を作る。
-- 必須のチェック `js`・`build`・`rust`・`pester` が通ると auto-merge でマージされる（`gh pr merge --auto --squash`）。テストが落ちている PR に auto-merge を付けない。
+- 必須のチェック `js`・`build`・`rust`・`pester`・`linux` が通ると auto-merge でマージされる（`gh pr merge --auto --squash`）。テストが落ちている PR に auto-merge を付けない。
 - squash でマージされ、PR のタイトルと本文がそのままコミットになる。タイトルは「領域：何をするか（補足）」、本文は「## 内容」と「## 確かめたこと（手元）」。
 - Dependabot の PR は、メジャー以外は CI が通れば自動でマージされる（`.github/workflows/dependabot-auto-merge.yml`）。
 - 文章（README・docs・コメント・PR）は日本語で、むずかしい言葉を避けて書く。ファイルを足したら CONTRIBUTING.md の「ファイル」の表も直す。
