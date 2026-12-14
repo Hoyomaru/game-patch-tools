@@ -1,5 +1,5 @@
 # タグ vX.Y.Z を push したら、Release を作る。順番は、下書きの Release を作る → ZIP を付ける → 公開する。
-# ZIP は使う人に要る物だけ（Ludifolio.exe・edge-extension・docs（docs/dev は除く）・README・CHANGELOG・LICENSE）。
+# ZIP は使う人に要る物だけ（Ludifolio.exe・edge-extension・docs（docs/dev は除く）・README・CHANGELOG・LICENSE・THIRD-PARTY-LICENSES.html）。
 # 開発の物（server・tests・tools など）は入れない。ソース一式は GitHub が自動で付ける「Source code」にある。
 # Release の説明は CHANGELOG.md のその版の欄から作る。欄がない・版が manifest.json と違うときは止める。
 # 付け直したいときは、Actions の画面からタグを指定して動かす（同じ名前の ZIP は置き換える）
@@ -30,6 +30,13 @@ jobs:
       - name: 組み立て
         working-directory: server
         run: cargo build --profile dist
+      # exe に入っている依存のクレートのライセンスの一覧（設定は server/about.toml、形は server/about.hbs）。ZIP に入れる
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+      - name: ライセンスの一覧
+        working-directory: server
+        run: cargo about generate about.hbs -o target/THIRD-PARTY-LICENSES.html
       # Actions は run の中身を BOM なしの一時ファイルにして動かすので、日本語を含むこの段は PowerShell 7（pwsh）で動かす
       - name: ZIP にまとめて Release を出す
         shell: pwsh
@@ -61,7 +68,10 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $z = [IO.Compression.ZipFile]::Open($zip, 'Update')
-          try { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $exe, 'ludifolio/Ludifolio.exe', 'Optimal') } finally { $z.Dispose() }
+          try {
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $exe, 'ludifolio/Ludifolio.exe', 'Optimal')
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, (Resolve-Path server/target/THIRD-PARTY-LICENSES.html).Path, 'ludifolio/THIRD-PARTY-LICENSES.html', 'Optimal')
+          } finally { $z.Dispose() }
           # 同じ中身を、版の入らない名前でも付ける（README から releases/latest/download/Ludifolio-windows-x64.zip で取れる）
           $latest = Join-Path $PWD 'Ludifolio-windows-x64.zip'
           Copy-Item $zip $latest

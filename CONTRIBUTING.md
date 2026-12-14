@@ -13,6 +13,7 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `CHANGELOG.md` | 版ごとの変わったこと。Release の説明はここから作る（下の「版を出す」） |
 | `.github/workflows/release.yml` | タグ `vX.Y.Z` の push で、Release を出して ZIP を付ける（下の「版を出す」） |
 | `docs/` | 使い方のページ（作業ごと。目次は `docs/README.md`。困ったときに見る所と不具合の知らせ方は `docs/troubleshooting.md`） |
+| `server/about.toml`・`server/about.hbs` | Release の ZIP に入れるライセンスの一覧（`THIRD-PARTY-LICENSES.html`）を `cargo about` で作るときの設定（使ってよいライセンス）とひな形。新しい依存のライセンスが `accepted` になければ、CI の `build` が落ちる。足してよいかを確かめてから足す |
 | `.github/SECURITY.md` | 安全にかかわる不具合の知らせ方（非公開の「Report a vulnerability」へ案内する。GitHub の「Security」タブに出る） |
 | `docs/images/` | README と docs の画像。画面の画像は、作品名・表紙・番号をすべて作り物で撮り、名前に版を入れる（`main-3.1.png` なら 3.1 の画面）。`banner.png` は README の頭のバナー、`logo.svg` はロゴ（白い線の L）の元 |
 | `server/crates/bin/build.rs`・`server/crates/bin/assets/ludifolio.ico` | exe に入れるアイコンと名前（Windows で組み立てるときだけ。GPUI は窓のアイコンも exe の番号 1 のアイコンから読む） |
@@ -90,7 +91,9 @@ cd ..
 
 組み立ての設定は 2 つあります（`server/Cargo.toml`）。ふだんの `--release`（`test.ps1`・`owned-start.ps1`・CI の Pester が使う）は LTO をかけず、ソースを変えたあとの組み立てが速い（約 10 秒）。配る exe は `--profile dist`（LTO あり。`server\target\dist\owned-web.exe`）で、Release のときだけ組み立てます（一から 1〜2 分かかり、exe は 1 割ほど小さい）。Rust のテストと clippy は debug で回します（数秒で終わり、数のあふれも調べる）。debug のデバッグ情報は行番号だけ（依存のクレートは持たない）にして、`server\target` を小さくしています（テストの組み立ては一から約 6.7 GB → 約 3.0 GB）。デバッガで変数を見たいときは、`server/Cargo.toml` の `[profile.dev]` の `debug` を外します。
 
-GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の node のテスト・lint・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめます。Rust の書き方とテスト（サーバーのテストは全部ここ）はジョブ `rust`、Linux で組み立てて Linux で回せるテストを回すのはジョブ `linux`（必須ではない）です。Pester はジョブ `pester` で、`*.ps1` の構文・文字コード（UTF-8 BOM 付きか）も確かめます。必須のチェックは `js`・`build`・`rust`・`pester` です。`build` と `rust` は、依存のクレートの組み立てをキャッシュします（`Swatinem/rust-cache`。保存は main のときだけ）。
+GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の node のテスト・lint・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめます。Rust の書き方とテスト（サーバーのテストは全部ここ）はジョブ `rust`、Linux で組み立てて Linux で回せるテストを回すのはジョブ `linux`（必須ではない）です。Pester はジョブ `pester` で、`*.ps1` の構文・文字コード（UTF-8 BOM 付きか）も確かめます。必須のチェックは `js`・`build`・`rust`・`pester` です。`build` と `rust` は、依存のクレートの組み立てをキャッシュします（`Swatinem/rust-cache`。保存は main のときだけ）。`build` は、Release の ZIP に入れるライセンスの一覧が作れるか（`cargo about`）も確かめます。
+
+PR で変わったのが文書だけ（`docs/`・`*.md`・`LICENSE`・`.github/SECURITY.md`・`.github/ISSUE_TEMPLATE/`）のときは、ジョブ `changes` がそれを見分け、`build`・`pester`・`linux` を飛ばし、`rust` は文書を読むテスト（`repo_files.rs`）だけを回します。飛ばしたジョブは「通った」扱いなので、そのままマージできます。main への push では、いつも全部を回します。
 
 ## 版を出す
 
@@ -101,7 +104,7 @@ GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回しま
    - 下書きの Release を作り、説明は CHANGELOG のその版の欄にします（`docs/…` などのリンクは、そのタグの中を指すように直します）
    - ZIP を 2 つ付けます：`Ludifolio-X.Y.Z-windows-x64.zip` と、同じ中身の `Ludifolio-windows-x64.zip`（README から `releases/latest/download/` でいつも最新を取るため）
    - 最後に公開します
-4. ZIP の中は `ludifolio/` フォルダで、使う人に要る物だけです（`Ludifolio.exe`・`edge-extension`・`docs`（`docs/dev` は除く）・`README.md`・`CHANGELOG.md`・`LICENSE`）。開発の物は、GitHub が自動で付ける「Source code」にあります。ZIP に入れる物を変えるときは、`release.yml` の `git archive` の行を直します
+4. ZIP の中は `ludifolio/` フォルダで、使う人に要る物だけです（`Ludifolio.exe`・`edge-extension`・`docs`（`docs/dev` は除く）・`README.md`・`CHANGELOG.md`・`LICENSE`・`THIRD-PARTY-LICENSES.html`）。`THIRD-PARTY-LICENSES.html` は、exe に入っている依存のクレートのライセンスの一覧で、`release.yml` が `cargo about` で作ります（git には入れない）。開発の物は、GitHub が自動で付ける「Source code」にあります。ZIP に入れる物を変えるときは、`release.yml` の `git archive` の行を直します
 
 付け直したいときは、Actions の画面で「Release」をタグを指定して動かします（ZIP は置き換え、説明はそのまま）。
 

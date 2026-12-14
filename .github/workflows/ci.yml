@@ -6,6 +6,9 @@
 # - サーバーが Linux でも組み立てられ、Linux で回せるテストが通るか（linux。必須ではない）：Ubuntu
 # - PowerShell の構文・文字コード（UTF-8 BOM 付き）と、起動（owned-start.ps1）の Pester（pester）：Windows
 #   テストは Windows に最初から入っている Pester 3.4 の書き方なので、Windows PowerShell 5.1 で 3.4 を使って回す
+# PR で変わったのが文書だけ（docs/・*.md・LICENSE・.github の SECURITY.md と ISSUE_TEMPLATE）なら、build・pester・linux は飛ばし、
+# rust は文書を読むテスト（repo_files）だけを回す（changes）。飛ばしたジョブは「通った」扱いになるので、必須のチェックのままマージできる。
+# changes が失敗したときは、全部を回す（!= 'false' で見る）。main への push は、いつも全部を回す
 name: CI
 
 on:
@@ -22,6 +25,28 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # 変わったファイルが文書だけか（code が false なら文書だけ）
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then echo code=true >> "$GITHUB_OUTPUT"; exit 0; fi
+          files=$(git diff --name-only "$BASE...$HEAD")
+          echo "$files"
+          others=$(printf '%s\n' "$files" | grep -Ev '^(docs/.*|[^/]*\.md|LICENSE|\.github/SECURITY\.md|\.github/ISSUE_TEMPLATE/.*)$' || true)
+          if [ -n "$others" ]; then echo code=true; else echo code=false; fi >> "$GITHUB_OUTPUT"
+
   js:
     runs-on: ubuntu-latest
     steps:
@@ -38,6 +63,8 @@ jobs:
 
   # サーバーの exe（server\target\release\owned-web.exe。Ludifolio.exe の名前で置くもの）を、ふだんと同じ release で組み立てる
   build:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -58,10 +85,19 @@ jobs:
           $b = [IO.File]::ReadAllBytes((Resolve-Path server/target/release/owned-web.exe).Path)
           $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
           if ($sub -ne 2) { Write-Host "::error::owned-web.exe is not a GUI subsystem exe (subsystem $sub)"; exit 1 }
+      # Release の ZIP に入れるライセンスの一覧が作れるか（server/about.toml にないライセンスの依存が入ると、ここで止まる）
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+      - name: ライセンスの一覧が作れるか
+        working-directory: server
+        run: cargo about generate about.hbs -o target/THIRD-PARTY-LICENSES.html
 
   # PowerShell（owned-start.ps1・test.ps1・テスト）の構文と文字コード、起動（owned-start.ps1）の Pester。
   # サーバーのテストは Rust に移した（docs/dev/gpui-migration-design.md の段 6）。owned-start のテストは本物の exe を使わないので、build を待たない
   pester:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -98,8 +134,13 @@ jobs:
   # 各クレートの単体テスト、HTTP の振る舞い（crates/app/tests。exe を起動せず dispatch を直接呼ぶ）、
   # exe そのものの動き（crates/bin/tests。cargo が組み立てた exe を起動する）、リポジトリの形（crates/core/tests/repo_files.rs）。
   # 速さのため debug で回す（数のあふれも調べるので、テストはむしろ厳しい）
+  # 文書だけの PR では、文書を読むテスト（repo_files。もうないファイルを案内していないか）だけを回す
   rust:
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: windows-latest
+    env:
+      CODE: ${{ needs.changes.outputs.code != 'false' }}
     defaults:
       run:
         working-directory: server
@@ -110,15 +151,23 @@ jobs:
           workspaces: server
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: 書き方（rustfmt）
+        if: env.CODE == 'true'
         run: cargo fmt --check
       - name: clippy
+        if: env.CODE == 'true'
         run: cargo clippy --all-targets -- -D warnings
       - name: Rust のテスト
+        if: env.CODE == 'true'
         run: cargo test
+      - name: 文書を読むテスト（文書だけの PR）
+        if: env.CODE != 'true'
+        run: cargo test -p owned-core --test repo_files
 
   # Linux でも組み立てられ、Linux で回せるテストが通るか（OS の部品は server/crates/platform で、ほかの OS ではテスト用の代わりを使う）。
   # Windows の答えに頼るテスト（ごみ箱・並び・プロセスの見張り。core の中のテストはパスを Windows の形で書いたもの）は、理由つきで ignore になる。必須のチェックではない
   linux:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     defaults:
       run:
