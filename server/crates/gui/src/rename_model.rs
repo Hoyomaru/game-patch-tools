@@ -1,8 +1,12 @@
 // 「フォルダ名」の画面の中身（描かない計算。web/pages/rename.js と web/lib/format.js の同じ所）。テストはこのファイルの下
 
 use crate::api::encode;
-use crate::library_model::{date, fold, text};
+#[cfg(test)]
+use crate::library_model::text;
+use crate::library_model::{date, fold};
 use chrono::NaiveDateTime;
+use owned_app::tools::{Applied, RenameRowView, RenameView};
+use owned_app::updates::Undone;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -23,7 +27,7 @@ pub struct Word {
 }
 
 /// GET /api/rename の 1 行：名前を変えるフォルダ・ファイル
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
     /// サーバーの一覧の番号（/api/rename/{id}/code に使う）
     pub id: i64,
@@ -45,6 +49,42 @@ pub struct Row {
 }
 
 impl Row {
+    pub fn from_view(v: &RenameRowView) -> Row {
+        Row {
+            id: v.id as i64,
+            old_name: v.old_name.clone(),
+            path: v.path.clone(),
+            code: v.code.clone(),
+            code_label: v.code_label.clone(),
+            // 同じ番号はサーバーが 1 つにまとめて返す
+            choices: v
+                .choices
+                .iter()
+                .map(|c| Choice {
+                    code: c.code.clone(),
+                    label: c.label.clone(),
+                })
+                .collect(),
+            new_name: v.new_name.clone(),
+            clue_text: v.clue_text.unwrap_or_default().to_string(),
+            how: v.how.clone(),
+            state: v.state.clone(),
+            state_text: v.state_text.unwrap_or_default().to_string(),
+            auto: v.auto,
+            can_edit_code: v.can_edit_code,
+            words: v
+                .words
+                .iter()
+                .map(|w| Word {
+                    kind: w.kind.clone(),
+                    text: w.text.clone(),
+                    term: w.term.clone(),
+                })
+                .collect(),
+        }
+    }
+
+    #[cfg(test)]
     pub fn from_value(v: &Value) -> Row {
         let list = |k: &str| v[k].as_array().cloned().unwrap_or_default();
         Row {
@@ -107,7 +147,7 @@ impl Row {
 }
 
 /// 名前を変えた記録
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Log {
     pub name: String,
     pub path: String,
@@ -116,7 +156,7 @@ pub struct Log {
     pub count: i64,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Data {
     /// 対象を集めたか（起動してからまだなら false）
     pub collected: bool,
@@ -127,6 +167,25 @@ pub struct Data {
 }
 
 impl Data {
+    pub fn from_view(v: &RenameView) -> Data {
+        Data {
+            collected: v.collected,
+            generation: v.generation.clone(),
+            rows: v.rows.iter().map(Row::from_view).collect(),
+            logs: v
+                .logs
+                .iter()
+                .map(|l| Log {
+                    name: l.name.clone(),
+                    path: l.path.clone(),
+                    at: date(&Value::String(l.at.clone())),
+                    count: l.count as i64,
+                })
+                .collect(),
+        }
+    }
+
+    #[cfg(test)]
     pub fn from_value(v: &Value) -> Data {
         let list = |k: &str| v[k].as_array().cloned().unwrap_or_default();
         Data {
@@ -201,22 +260,22 @@ pub fn search_urls(term: &str) -> Option<(String, String)> {
     ))
 }
 
-/// 名前を変えた結果の文（POST /api/rename/apply の答え）。（文, うまくいかなかったものがあるか）
-pub fn apply_lines(r: &Value) -> (String, bool) {
-    let log = text(&r["log"]);
+/// 名前を変えた結果の文。（文, うまくいかなかったものがあるか）
+pub fn apply_lines(r: &Applied) -> (String, bool) {
+    let log = &r.log;
     let log_name = log.rsplit(['\\', '/']).next().unwrap_or("");
     let mut lines = vec![format!(
         "{} 件の名前を変えました。{}",
-        r["done"].as_i64().unwrap_or(0),
+        r.done,
         if log.is_empty() {
             String::new()
         } else {
             format!("（記録：{log_name}。下の「戻す」で戻せます）")
         }
     )];
-    let failed = r["failed"].as_array().cloned().unwrap_or_default();
+    let failed = &r.failed;
     for f in failed.iter().take(10) {
-        lines.push(format!("・{} → {}", text(&f["oldName"]), text(&f["reason"])));
+        lines.push(format!("・{} → {}", f.old_name, f.reason));
     }
     if failed.len() > 10 {
         lines.push(format!("…ほか {} 件", failed.len() - 10));
@@ -224,19 +283,20 @@ pub fn apply_lines(r: &Value) -> (String, bool) {
     (lines.join("\n"), !failed.is_empty())
 }
 
-/// 元の名前に戻した結果の文（POST /api/rename/undo の答え）。（文, 戻せなかったものがあるか）
-pub fn undo_lines(r: &Value) -> (String, bool) {
-    let mut lines = vec![format!("{} 件を元の名前に戻しました。", r["done"].as_i64().unwrap_or(0))];
-    let skipped = r["skipped"].as_array().cloned().unwrap_or_default();
-    for x in skipped.iter().take(10) {
-        lines.push(format!("・{} → {}", text(&x["name"]), text(&x["reason"])));
+/// 元の名前に戻した結果の文。（文, 戻せなかったものがあるか）
+pub fn undo_lines(r: &Undone) -> (String, bool) {
+    let mut lines = vec![format!("{} 件を元の名前に戻しました。", r.done)];
+    for x in r.skipped.iter().take(10) {
+        lines.push(format!("・{} → {}", x.name, x.reason));
     }
-    (lines.join("\n"), !skipped.is_empty())
+    (lines.join("\n"), !r.skipped.is_empty())
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Data, apply_lines, choose, search_urls, shown, sorted, undo_lines};
+    use owned_app::tools::{Applied, ClueWord, CodeChoice, FailedRename, RenameLog, RenameRowView, RenameView};
+    use owned_app::updates::{Skipped, Undone};
     use serde_json::json;
     use std::collections::BTreeSet;
 
@@ -313,16 +373,87 @@ mod tests {
 
     #[test]
     fn result_lines() {
-        let (t, warn) = apply_lines(&json!({ "done": 2, "log": "C:\\d\\rename-logs\\rename-1.json", "failed": [] }));
+        let (t, warn) = apply_lines(&Applied {
+            done: 2,
+            log: "C:\\d\\rename-logs\\rename-1.json".into(),
+            failed: vec![],
+        });
         assert_eq!(t, "2 件の名前を変えました。（記録：rename-1.json。下の「戻す」で戻せます）");
         assert!(!warn);
-        let failed: Vec<_> = (0..12).map(|i| json!({ "oldName": format!("f{i}"), "reason": "使用中" })).collect();
-        let (t, warn) = apply_lines(&json!({ "done": 0, "log": "", "failed": failed }));
+        let failed: Vec<_> = (0..12)
+            .map(|i| FailedRename {
+                old_name: format!("f{i}"),
+                reason: "使用中".into(),
+            })
+            .collect();
+        let (t, warn) = apply_lines(&Applied {
+            done: 0,
+            log: String::new(),
+            failed,
+        });
         assert!(warn);
         assert!(t.starts_with("0 件の名前を変えました。\n・f0 → 使用中"));
         assert!(t.ends_with("…ほか 2 件"));
-        let (t, warn) = undo_lines(&json!({ "done": 1, "skipped": [{ "name": "a", "reason": "ない" }] }));
+        let (t, warn) = undo_lines(&Undone {
+            done: 1,
+            skipped: vec![Skipped {
+                name: "a".into(),
+                reason: "ない".into(),
+            }],
+        });
         assert_eq!(t, "1 件を元の名前に戻しました。\n・a → ない");
         assert!(warn);
+    }
+
+    /// 型から読んだものと、同じ中身を JSON（GET /api/rename の形）にして読んだものが同じ
+    #[test]
+    fn from_view_same_as_json() {
+        let row = RenameRowView {
+            id: 3,
+            old_name: "Gamma".into(),
+            path: "X:\\g\\Gamma".into(),
+            is_archive: false,
+            code: String::new(),
+            code_label: String::new(),
+            choices: vec![CodeChoice {
+                code: "RJ01000004".into(),
+                label: "c".into(),
+            }],
+            new_name: String::new(),
+            clue: String::new(),
+            clue_text: Some("見つからなかった"),
+            how: String::new(),
+            state: "nocode".into(),
+            state_text: Some("RJ番号が決まっていない"),
+            auto: false,
+            can_edit_code: true,
+            words: vec![ClueWord {
+                kind: "フォルダ名".into(),
+                text: "Gamma".into(),
+                term: "gamma".into(),
+            }],
+        };
+        let v = RenameView {
+            collected: true,
+            generation: "ab12".into(),
+            rows: vec![
+                row.clone(),
+                RenameRowView {
+                    id: 4,
+                    clue_text: None,
+                    state_text: None,
+                    ..row
+                },
+            ],
+            logs: vec![RenameLog {
+                name: "rename-1.json".into(),
+                path: "x/rename-1.json".into(),
+                at: "2026-12-01T10:20:30".into(),
+                count: 2,
+            }],
+        };
+        let (a, b) = (Data::from_view(&v), Data::from_value(&serde_json::to_value(&v).unwrap()));
+        assert_eq!(a, b);
+        assert!(a.logs[0].at.is_some());
     }
 }

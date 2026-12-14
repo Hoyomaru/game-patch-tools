@@ -3,11 +3,12 @@
 
 use crate::library_model::{date, size_text, text};
 use chrono::{Datelike, NaiveDateTime};
+use owned_app::tools::{DedupeItemView, DedupeView};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
 /// 消すものの中の、セーブの数え
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Saves {
     pub count: i64,
     pub latest: Option<NaiveDateTime>,
@@ -15,7 +16,7 @@ pub struct Saves {
     pub too_big: bool,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Item {
     /// 「組-何番目」（POST /api/dedupe/delete の deletes に渡す）
     pub id: String,
@@ -32,14 +33,14 @@ pub struct Item {
     pub how: String,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Group {
     pub key: String,
     pub items: Vec<Item>,
 }
 
 /// GET /api/dedupe の中身
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Data {
     pub collected: bool,
     pub generation: String,
@@ -47,6 +48,26 @@ pub struct Data {
 }
 
 impl Item {
+    pub fn from_view(v: &DedupeItemView) -> Item {
+        Item {
+            id: v.id.clone(),
+            name: v.name.clone(),
+            path: v.path.clone(),
+            version: v.version.clone(),
+            size: v.size,
+            can_recycle: v.can_recycle,
+            delete: v.delete,
+            saves: v.saves.as_ref().map(|s| Saves {
+                count: s.count as i64,
+                // 日時のわからないものは 0001 年で来る
+                latest: date(&Value::String(s.latest.clone())).filter(|d| d.year() > 1900),
+                too_big: s.too_big,
+            }),
+            how: v.how.to_string(),
+        }
+    }
+
+    #[cfg(test)]
     pub fn from_value(v: &Value) -> Item {
         let s = &v["saves"];
         Item {
@@ -80,6 +101,22 @@ impl Group {
 }
 
 impl Data {
+    pub fn from_view(v: &DedupeView) -> Data {
+        Data {
+            collected: v.collected,
+            generation: v.generation.clone(),
+            groups: v
+                .groups
+                .iter()
+                .map(|g| Group {
+                    key: g.key.clone(),
+                    items: g.items.iter().map(Item::from_view).collect(),
+                })
+                .collect(),
+        }
+    }
+
+    #[cfg(test)]
     pub fn from_value(v: &Value) -> Data {
         let groups = v["groups"]
             .as_array()
@@ -284,6 +321,62 @@ mod tests {
                 ]}
             ]
         }))
+    }
+
+    /// 型から読んだものと、同じ中身を JSON（GET /api/dedupe の形）にして読んだものが同じ
+    #[test]
+    fn from_view_same_as_json() {
+        use owned_app::tools::{DedupeGroupView, DedupeItemView, DedupeSavesView, DedupeView};
+        let item = DedupeItemView {
+            id: "0-0".into(),
+            name: "架空の作品 v1.1".into(),
+            path: "D:\\g\\架空の作品 v1.1".into(),
+            version: "1.1".into(),
+            size: 2048,
+            can_recycle: true,
+            delete: false,
+            is_archive: false,
+            saves: None,
+            how: "番号が一致",
+        };
+        let v = DedupeView {
+            collected: true,
+            generation: "g1".into(),
+            groups: vec![DedupeGroupView {
+                id: 0,
+                key: "RJ01000001".into(),
+                how: "code".into(),
+                items: vec![
+                    item.clone(),
+                    DedupeItemView {
+                        id: "0-1".into(),
+                        size: -1,
+                        delete: true,
+                        saves: Some(DedupeSavesView {
+                            count: 3,
+                            bytes: 10,
+                            latest: "2026-11-30T08:00:00".into(),
+                            too_big: false,
+                        }),
+                        ..item.clone()
+                    },
+                    DedupeItemView {
+                        id: "0-2".into(),
+                        saves: Some(DedupeSavesView {
+                            count: 1,
+                            bytes: 1,
+                            latest: "0001-01-01T00:00:00".into(),
+                            too_big: true,
+                        }),
+                        ..item
+                    },
+                ],
+            }],
+        };
+        let (a, b) = (Data::from_view(&v), Data::from_value(&serde_json::to_value(&v).unwrap()));
+        assert_eq!(a, b);
+        assert!(a.groups[0].items[1].saves.as_ref().unwrap().latest.is_some());
+        assert!(a.groups[0].items[2].saves.as_ref().unwrap().latest.is_none());
     }
 
     #[test]

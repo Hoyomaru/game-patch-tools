@@ -484,24 +484,39 @@ fn not_found_job() -> ApiResult {
     })
 }
 
+/// 合図の答え
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Pong {
+    /// 起動してから、読めなかった保存ファイルを横に写したもの（画面が帯で知らせる）
+    pub broken: Vec<fsx::BrokenCopy>,
+    /// 窓を前に出すよう頼まれた回数（exe のテストが 2 つ目の起動を確かめる）
+    pub shown: u64,
+}
+
+/// 合図（生きているか）。終わる途中なら None
+pub fn ping(app: &App) -> Option<Pong> {
+    let mut life = app.life();
+    if !life.running {
+        return None;
+    }
+    life.last_ping = Instant::now();
+    life.ping_seen = true;
+    let shown = life.show_requests;
+    drop(life);
+    Some(Pong {
+        broken: fsx::broken_copies(&app.paths.data_dir, app.started_at),
+        shown,
+    })
+}
+
 fn register_core(app: &mut App) {
-    app.route("GET", "/api/ping", |app, _| {
-        let mut life = app.life();
+    app.route("GET", "/api/ping", |app, _| match ping(app) {
+        Some(p) => Ok(json!({ "ok": true, "broken": p.broken, "shown": p.shown }).into()),
         // 終わる途中なら 503。2 つ目の起動は、終わりかけのこちらを開かずに、新しく起動する
-        if !life.running {
-            return Ok(Reply {
-                status: 503,
-                body: json!({ "error": "Ludifolio を終了しています。" }),
-            });
-        }
-        life.last_ping = Instant::now();
-        life.ping_seen = true;
-        // 窓を前に出すよう頼まれた回数（exe のテストが 2 つ目の起動を確かめる）
-        let shown = life.show_requests;
-        drop(life);
-        // 起動してから、読めなかった保存ファイルを横に写したもの（画面が帯で知らせる）
-        let broken = fsx::broken_copies(&app.paths.data_dir, app.started_at);
-        Ok(json!({ "ok": true, "broken": broken, "shown": shown }).into())
+        None => Ok(Reply {
+            status: 503,
+            body: json!({ "error": "Ludifolio を終了しています。" }),
+        }),
     });
     // 2 つ目の起動が、開いている窓を前に出すよう頼む（窓は GPUI。-NoBrowser で窓がなければ数えるだけ）
     app.route("POST", "/api/show", |app, _| {

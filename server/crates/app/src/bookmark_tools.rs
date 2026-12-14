@@ -5,7 +5,7 @@
 // その様子は restore-status.json（「やめる」の印は restore-status.json.cancel）
 
 use crate::bookmark_file::{self, escape_data_string, folder_nodes, ps_compact_json};
-use crate::check;
+use crate::check::{self, WriteResult, results_reply};
 use crate::fsx;
 use crate::jobs::{JobError, Payload};
 use crate::owned;
@@ -16,6 +16,7 @@ use crate::updates::{body_get, body_text};
 use crate::values::{get_ci, get_ci_mut, items, ps_sort, ps_string, strict_bool, truthy};
 use crate::wishlist::{Wish, read_wishlist};
 use chrono::{Local, NaiveDateTime};
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -475,19 +476,25 @@ fn bookmark_write(
     folder: &str,
     edge_urls: Vec<String>,
     direct: impl FnOnce() -> Result<(usize, Option<PathBuf>), String>,
-) -> Result<Value, ApiError> {
+) -> Result<WriteResult, ApiError> {
     let s = settings::current(app)?;
     let p = Path::new(file);
     let profile = bookmark_file::edge_profile_dir(file);
     if !profile.is_empty() {
         if !s.extension_ready {
             let dir = app.paths.extension.to_string_lossy().into_owned();
-            return Ok(json!({ "kind": "needExtension", "file": file, "extensionDir": dir }));
+            return Ok(WriteResult::NeedExtension {
+                file: file.to_string(),
+                extension_dir: dir,
+            });
         }
         return check::new_op(app, p, profile, edge_urls, folder);
     }
     if bookmark_file::is_synced(p) {
-        return Ok(json!({ "kind": "skipped", "file": file, "reason": check::SYNCED_OTHER_BROWSER }));
+        return Ok(WriteResult::Skipped {
+            file: file.to_string(),
+            reason: check::SYNCED_OTHER_BROWSER.into(),
+        });
     }
     let running = if app.args.skip_browser_check {
         Vec::new()
@@ -495,11 +502,19 @@ fn bookmark_write(
         bookmark_file::running_browsers(p)
     };
     if !running.is_empty() {
-        return Ok(json!({ "kind": "browserRunning", "file": file, "browsers": running }));
+        return Ok(WriteResult::BrowserRunning {
+            file: file.to_string(),
+            browsers: running,
+        });
     }
     let (count, backup) = direct().map_err(ApiError::User)?;
     let backup = backup.map(|b| b.to_string_lossy().into_owned()).unwrap_or_default();
-    Ok(json!({ "kind": "done", "file": file, "count": count, "backup": backup }))
+    Ok(WriteResult::Done {
+        file: file.to_string(),
+        removed: None,
+        count: Some(count),
+        backup,
+    })
 }
 
 /// 下見（id → 何をするか）。鍵は大文字小文字を区別しない
@@ -521,18 +536,13 @@ fn new_plan_id() -> String {
     crate::web::hex(&crate::web::random_bytes::<6>())
 }
 
-fn take_plan_arg(req: &Req) -> String {
-    body_text(req, "planId")
-}
-
 fn no_plan() -> ApiError {
     ApiError::User("その下見はもうありません。もう一度、下見からやり直してください。".into())
 }
 
 /// 書き換えが済んだ（か拡張機能に渡した）ら、下見を捨てる
-fn drop_plan_if_done(app: &App, id: &str, r: &Value) {
-    let kind = r.get("kind").and_then(Value::as_str).unwrap_or_default();
-    if kind == "done" || kind == "edge" {
+fn drop_plan_if_done(app: &App, id: &str, r: &WriteResult) {
+    if r.handed_over() {
         app.plans().0.remove(&ci_key(id));
     }
 }
@@ -551,17 +561,47 @@ struct BulkOutput {
     missing: Vec<String>,
 }
 
+/// まとめて追加の下見に渡すもの
+#[derive(Debug, Clone, Default)]
+pub struct BulkAdd {
+    /// 貼り付けた文（DLsite の作品 URL を含む）
+    pub text: String,
+    /// 作品名がわからないものを DLsite に尋ねる（送るのは RJ 番号だけ）
+    pub fetch_titles: bool,
+    /// 持っている作品は足さない
+    pub skip_owned: bool,
+    /// 書き込み先（ブックマークが 1 つなら空でよい）
+    pub target: String,
+}
+
 fn post_bulk_preview(app: &App, req: &Req) -> ApiResult {
     let s = settings::current(app)?;
     if s.bookmark_folder.is_empty() {
-        return Err(ApiError::User(
-            "先に設定で「ブックマークのフォルダ」（追加先）を選んでください。".into(),
-        ));
+        return Err(no_folder_to_add());
     }
-    let file = resolve_target(app, &body_text(req, "target"))?;
-    let text = body_text(req, "text");
-    let fetch_titles = strict_bool(body_get(req, "fetchTitles"), "fetchTitles", Some(false))?;
-    let skip_owned = strict_bool(body_get(req, "skipOwned"), "skipOwned", Some(false))?;
+    let target = resolve_target(app, &body_text(req, "target"))?;
+    let b = BulkAdd {
+        text: body_text(req, "text"),
+        fetch_titles: strict_bool(body_get(req, "fetchTitles"), "fetchTitles", Some(false))?,
+        skip_owned: strict_bool(body_get(req, "skipOwned"), "skipOwned", Some(false))?,
+        target,
+    };
+    let id = start_bulk_preview(app, &b)?;
+    Ok(json!({ "id": id }).into())
+}
+
+fn no_folder_to_add() -> ApiError {
+    ApiError::User("先に設定で「ブックマークのフォルダ」（追加先）を選んでください。".into())
+}
+
+/// まとめて追加の下見をする裏の処理を始める。答えは処理の id（終わると、結果に下見の planId などが入る）
+pub fn start_bulk_preview(app: &App, b: &BulkAdd) -> Result<String, ApiError> {
+    let s = settings::current(app)?;
+    if s.bookmark_folder.is_empty() {
+        return Err(no_folder_to_add());
+    }
+    let file = resolve_target(app, &b.target)?;
+    let (text, fetch_titles, skip_owned) = (b.text.clone(), b.fetch_titles, b.skip_owned);
     let fake = crate::tools::read_fake_dlsite(app)?;
     // 照らし合わせで集めた候補が今の設定のものなら使い回す（空なら集め直す）
     let cands = check::cached_candidates(app, &s).filter(|c| !c.is_empty());
@@ -635,7 +675,7 @@ fn post_bulk_preview(app: &App, req: &Req) -> ApiResult {
             }),
         )
         .map_err(ApiError::User)?;
-    Ok(json!({ "id": id }).into())
+    Ok(id)
 }
 
 fn finish_bulk_preview(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, ApiError> {
@@ -659,8 +699,12 @@ fn finish_bulk_preview(app: &App, _: Value, payload: Option<Payload>) -> Result<
 }
 
 fn post_bulk_apply(app: &App, req: &Req) -> ApiResult {
-    let id = take_plan_arg(req);
-    let (file, folder, wishes) = match app.plans().0.get(&ci_key(&id)) {
+    results_reply(bulk_apply(app, &body_text(req, "planId"))?)
+}
+
+/// まとめて追加の下見（plan_id）のとおりに足す
+pub fn bulk_apply(app: &App, id: &str) -> Result<Vec<WriteResult>, ApiError> {
+    let (file, folder, wishes) = match app.plans().0.get(&ci_key(id)) {
         Some(Plan {
             file,
             folder,
@@ -683,13 +727,35 @@ fn post_bulk_apply(app: &App, req: &Req) -> ApiResult {
         let x = add_to_folder(p, &folder, &wishes, &backups, false)?;
         Ok((x.added.len(), x.backup))
     })?;
-    drop_plan_if_done(app, &id, &r);
-    Ok(json!({ "results": [r] }).into())
+    drop_plan_if_done(app, id, &r);
+    Ok(vec![r])
 }
 
 // ---------- AS で見つかった作品をまとめる ----------
 
+/// AS で見つかった作品をまとめる下見の答え
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MovePreview {
+    pub plan_id: String,
+    /// ブックマークのフォルダ（この中にサブフォルダを作る）
+    pub folder: String,
+    /// まとめる先のサブフォルダ
+    pub name: String,
+    /// 移す数
+    pub moved: usize,
+    /// サブフォルダを新しく作る
+    pub created: bool,
+    /// 「見送り」の印を付けたので移さない数
+    pub skipped_mark: usize,
+}
+
 fn post_as_move_preview(app: &App, req: &Req) -> ApiResult {
+    Ok(json!(as_move_preview(app, &body_text(req, "name"), &body_text(req, "target"))?).into())
+}
+
+/// 「持っていない作品を AS で検索」で見つかった作品を、ブックマークのフォルダの中のサブフォルダ（name）へ移す下見（変えない）
+pub fn as_move_preview(app: &App, name: &str, target: &str) -> Result<MovePreview, ApiError> {
     let s = settings::current(app)?;
     let results = check::results(app).filter(|r| !r.is_empty());
     let Some(results) = results else {
@@ -700,11 +766,11 @@ fn post_as_move_preview(app: &App, req: &Req) -> ApiResult {
             "先に設定で「ブックマークのフォルダ」を選んでください（その中にサブフォルダを作ります）。".into(),
         ));
     }
-    let name = body_text(req, "name").trim().to_string();
+    let name = name.trim().to_string();
     if name.is_empty() {
         return Err(ApiError::User("まとめる先のフォルダ名を入れてください。".into()));
     }
-    let file = resolve_target(app, &body_text(req, "target"))?;
+    let file = resolve_target(app, target)?;
     let info = crate::updates::as_info_for_check(app);
     // 持っている作品は消す対象なので除く。「見送り」の印を付けた作品も除く
     let rows: Vec<_> = results
@@ -738,15 +804,23 @@ fn post_as_move_preview(app: &App, req: &Req) -> ApiResult {
             what: PlanWhat::Move { codes, sub: name.clone() },
         },
     );
-    Ok(json!({
-        "planId": plan_id, "folder": s.bookmark_folder, "name": name, "moved": plan.moved.len(), "created": plan.created, "skippedMark": skip_n,
+    Ok(MovePreview {
+        plan_id,
+        folder: s.bookmark_folder.clone(),
+        name,
+        moved: plan.moved.len(),
+        created: plan.created,
+        skipped_mark: skip_n,
     })
-    .into())
 }
 
 fn post_as_move_apply(app: &App, req: &Req) -> ApiResult {
-    let id = take_plan_arg(req);
-    let (file, folder, codes, sub) = match app.plans().0.get(&ci_key(&id)) {
+    results_reply(as_move_apply(app, &body_text(req, "planId"))?)
+}
+
+/// まとめる下見（plan_id）のとおりに移す
+pub fn as_move_apply(app: &App, id: &str) -> Result<Vec<WriteResult>, ApiError> {
+    let (file, folder, codes, sub) = match app.plans().0.get(&ci_key(id)) {
         Some(Plan {
             file,
             folder,
@@ -761,8 +835,8 @@ fn post_as_move_apply(app: &App, req: &Req) -> ApiResult {
         let x = move_to_subfolder(p, &folder, &sub, &codes, &backups, false)?;
         Ok((x.moved.len(), x.backup))
     })?;
-    drop_plan_if_done(app, &id, &r);
-    Ok(json!({ "results": [r] }).into())
+    drop_plan_if_done(app, id, &r);
+    Ok(vec![r])
 }
 
 // ---------- バックアップから戻す ----------
@@ -865,11 +939,38 @@ fn restore_status(app: &App) -> Value {
     st
 }
 
+/// ブックマークの画面に渡すもの（GET /api/backups の中身）
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BackupsView {
+    /// バックアップ（新しい順）
+    pub items: Vec<BackupView>,
+    /// 書き込み先・戻し先にできるブックマークのファイル
+    pub targets: Vec<String>,
+    pub dir: String,
+    /// Edge のブックマークを戻す別プロセスの状態（restore-status.json の中身。なければ null）
+    pub restore: Value,
+}
+
+/// バックアップ 1 つ
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BackupView {
+    pub name: String,
+    pub at: String,
+    /// 名前の頭のブラウザ（Edge・Chrome。わからなければ空）
+    pub browser: String,
+    pub size: u64,
+}
+
 fn get_backups(app: &App, _: &Req) -> ApiResult {
+    Ok(json!(backups(app)?).into())
+}
+
+/// バックアップの一覧と、書き込み先・戻す処理の状態
+pub fn backups(app: &App) -> Result<BackupsView, ApiError> {
     let dir = &app.paths.backups;
     let dir_s = dir.to_string_lossy().into_owned();
     // （日時, 同じ秒の何本目か, 中身）。同じ秒に取った分は、名前の後ろの -2・-3 … で後先を決める（読んだ順まかせにしない）
-    let mut list: Vec<(String, u32, Value)> = Vec::new();
+    let mut list: Vec<(String, u32, BackupView)> = Vec::new();
     if dir.exists() {
         for name in crate::winsys::find_names(&dir_s, "Bookmarks-*", false) {
             if name.to_lowercase().ends_with(".tmp") {
@@ -896,15 +997,20 @@ fn get_backups(app: &App, _: &Req) -> ApiResult {
             };
             let browser = BACKUP_BROWSER_RE.captures(&name).map(|m| m[1].to_string()).unwrap_or_default();
             let size = meta.map_or(0, |m| m.len());
-            list.push((at.clone(), seq, json!({ "name": name, "at": at, "browser": browser, "size": size })));
+            list.push((at.clone(), seq, BackupView { name, at, browser, size }));
         }
         ps_sort(&mut list, &|a, b| {
             crate::winsys::compare_culture_ignore_case(&b.0, &a.0).then(b.1.cmp(&a.1))
         });
     }
-    let items: Vec<Value> = list.into_iter().map(|(_, _, v)| v).collect();
+    let items = list.into_iter().map(|(_, _, v)| v).collect();
     let targets = check::bookmark_sources(&settings::current(app)?);
-    Ok(json!({ "items": items, "targets": targets, "dir": dir_s, "restore": restore_status(app) }).into())
+    Ok(BackupsView {
+        items,
+        targets,
+        dir: dir_s,
+        restore: restore_status(app),
+    })
 }
 
 /// バックアップ（の名前）を、その戻し先に戻してよいか（Test-BackupFitsTarget）。名前の頭のブラウザと戻し先のブラウザが、
@@ -919,8 +1025,25 @@ fn backup_fits_target(name: &str, target: &str) -> Option<String> {
     }
 }
 
+/// バックアップから戻した答え
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Restored {
+    /// Edge のブックマーク：Edge が全部終わるのを別プロセスが待って戻す
+    EdgeWaiting { file: String, timeout_minutes: u64 },
+    /// ブラウザが起動中なので戻さなかった
+    BrowserRunning { file: String, browsers: Vec<String> },
+    /// 戻した（before：戻す前の分のバックアップの名前）
+    Done { file: String, before: String },
+}
+
 fn post_restore(app: &App, req: &Req) -> ApiResult {
-    let name = body_text(req, "name");
+    Ok(json!(restore(app, &body_text(req, "name"), &body_text(req, "target"))?).into())
+}
+
+/// バックアップ（name）で、ブックマークのファイル（target。1 つなら空でよい）を上書きする
+pub fn restore(app: &App, name: &str, target: &str) -> Result<Restored, ApiError> {
+    let name = name.to_string();
     let src = app.paths.backups.join(&name);
     let src_s = src.to_string_lossy().into_owned();
     let backups_s = app.paths.backups.to_string_lossy().into_owned();
@@ -930,7 +1053,7 @@ fn post_restore(app: &App, req: &Req) -> ApiResult {
     if !is_bookmarks_file(&src) {
         return Err(ApiError::User("このファイルはブックマークのバックアップではないようです。".into()));
     }
-    let target = resolve_target(app, &body_text(req, "target"))?;
+    let target = resolve_target(app, target)?;
     if let Some(from) = backup_fits_target(&name, &target) {
         let to = bookmark_file::browser_tag(Path::new(&target));
         return Err(ApiError::User(format!(
@@ -957,7 +1080,10 @@ fn post_restore(app: &App, req: &Req) -> ApiResult {
             let _ = write_status(app, &status("failed", &e));
             return Err(ApiError::User(format!("戻す処理を始められませんでした（{e}）。")));
         }
-        return Ok(json!({ "kind": "edgeWaiting", "file": target, "timeoutMinutes": RESTORE_TIMEOUT_SECONDS / 60 }).into());
+        return Ok(Restored::EdgeWaiting {
+            file: target,
+            timeout_minutes: RESTORE_TIMEOUT_SECONDS / 60,
+        });
     }
     let running = if app.args.skip_browser_check {
         Vec::new()
@@ -965,13 +1091,16 @@ fn post_restore(app: &App, req: &Req) -> ApiResult {
         bookmark_file::running_browsers(tp)
     };
     if !running.is_empty() {
-        return Ok(json!({ "kind": "browserRunning", "file": target, "browsers": running }).into());
+        return Ok(Restored::BrowserRunning {
+            file: target,
+            browsers: running,
+        });
     }
     let before = bookmark_file::backup_file(tp, &app.paths.backups, "before-restore")
         .map_err(|e| ApiError::User(format!("ブックマークのバックアップを取れません: {e}")))?;
     std::fs::copy(&src, tp).map_err(|e| ApiError::User(format!("バックアップを戻せません: {}", fsx::error_text(&e))))?;
     let before = before.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    Ok(json!({ "kind": "done", "file": target, "before": before }).into())
+    Ok(Restored::Done { file: target, before })
 }
 
 /// 自分の exe を「-Restore」付きで起動する（restore.rs。窓は出さない。画面を開かないテストのときは、知らせの窓も出さない）
@@ -1009,6 +1138,11 @@ fn start_restore_helper(app: &App, src: &str, target: &str) -> Result<(), String
 }
 
 fn post_restore_cancel(app: &App, _: &Req) -> ApiResult {
+    Ok(json!({ "ok": true, "tooLate": restore_cancel(app)? }).into())
+}
+
+/// Edge のブックマークを戻す別プロセスに「やめる」を頼む。答えは、もう戻し終わっていたか（tooLate）
+pub fn restore_cancel(app: &App) -> Result<bool, ApiError> {
     // 先に「やめる」の印を置く。別プロセスは起動したとき・waiting を書いたあと・待つ間・戻す直前に印を見て、戻さずに終わる
     //（状態の cancelled だけだと、別プロセスが同じころに waiting を書いて上書きし、やめたのに戻すことがあった）
     fsx::write_text_safely(&cancel_path(app), "cancel").map_err(|e| ApiError::User(fsx::error_text(&e)))?;
@@ -1033,14 +1167,19 @@ fn post_restore_cancel(app: &App, _: &Req) -> ApiResult {
         }
     }
     // 押したときにはもう戻し終わっていたら done のまま（tooLate）
-    let too_late = read_status(app).is_some_and(|a| ci_eq(&st_text(&a, "state"), "done"));
-    Ok(json!({ "ok": true, "tooLate": too_late }).into())
+    Ok(read_status(app).is_some_and(|a| ci_eq(&st_text(&a, "state"), "done")))
 }
 
 fn post_backups_open(app: &App, _: &Req) -> ApiResult {
+    open_backups(app)?;
+    Ok(json!({ "ok": true }).into())
+}
+
+/// ブックマークのバックアップの置き場をエクスプローラーで開く
+pub fn open_backups(app: &App) -> Result<(), ApiError> {
     std::fs::create_dir_all(&app.paths.backups).map_err(|e| ApiError::Bug(fsx::error_text(&e)))?;
     crate::winsys::shell_open("explorer.exe", Some(&format!("\"{}\"", app.paths.backups.display())));
-    Ok(json!({ "ok": true }).into())
+    Ok(())
 }
 
 pub fn register(app: &mut App) {

@@ -12,6 +12,7 @@ use crate::values::{items, ps_string, strict_bool, strict_int};
 use crate::winsys;
 use crate::wishlist::{Wish, read_wishlist};
 use chrono::Local;
+use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -132,6 +133,21 @@ fn run_check(
 }
 
 fn post_run(app: &App, req: &Req) -> ApiResult {
+    let want_reuse = strict_bool(
+        req.body.as_ref().and_then(|b| crate::values::get_ci(b.as_object()?, "reuse")),
+        "reuse",
+        Some(false),
+    )?;
+    let (id, key) = start_run_keyed(app, want_reuse)?;
+    Ok(json!({ "id": id, "key": key }).into())
+}
+
+/// 照らし合わせる裏の処理を始める（reuse：前回の手元の候補を使う）。答えは処理の id
+pub fn start_run(app: &App, reuse: bool) -> Result<String, ApiError> {
+    start_run_keyed(app, reuse).map(|(id, _)| id)
+}
+
+fn start_run_keyed(app: &App, want_reuse: bool) -> Result<(String, String), ApiError> {
     let s = settings::current(app)?;
     if s.sources.is_empty() {
         return Err(ApiError::User("設定で「気になるリスト」を足してください。".into()));
@@ -140,11 +156,6 @@ fn post_run(app: &App, req: &Req) -> ApiResult {
         return Err(ApiError::User("設定で「ゲームフォルダ」を足してください。".into()));
     }
     let key = cand_key(&s);
-    let want_reuse = strict_bool(
-        req.body.as_ref().and_then(|b| crate::values::get_ci(b.as_object()?, "reuse")),
-        "reuse",
-        Some(false),
-    )?;
     let reuse = {
         let st = app.check();
         match &st.cands {
@@ -164,7 +175,7 @@ fn post_run(app: &App, req: &Req) -> ApiResult {
             }),
         )
         .map_err(ApiError::User)?;
-    Ok(json!({ "id": id, "key": key }).into())
+    Ok((id, key))
 }
 
 /// 照らし合わせの後始末：結果と候補を覚える（候補の鍵は、終わったときの設定で作る）
@@ -197,48 +208,112 @@ pub(crate) fn bookmark_sources(s: &Settings) -> Vec<String> {
 }
 
 /// JSON の数。整数なら整数で書く（PowerShell の ConvertTo-Json と同じく 1.0 を 1 と書く）
-fn num(x: f64) -> Value {
+fn num<S: Serializer>(x: &f64, s: S) -> Result<S::Ok, S::Error> {
     if x.fract() == 0.0 && x.abs() < 1e15 {
-        json!(x as i64)
+        s.serialize_i64(*x as i64)
     } else {
-        json!(x)
+        s.serialize_f64(*x)
     }
+}
+
+/// 照らし合わせの画面に渡すもの（GET /api/check の中身）
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckView {
+    /// 照らし合わせたか（起動してからまだなら false）
+    pub ran: bool,
+    pub ran_at: Option<String>,
+    pub wish_count: usize,
+    pub cand_count: usize,
+    pub missing_dirs: Vec<String>,
+    pub unreadable_dirs: Vec<String>,
+    pub rows: Vec<CheckRowView>,
+    pub bookmark_folder: String,
+    pub game_dir_count: usize,
+    #[serde(serialize_with = "num")]
+    pub threshold: f64,
+    pub can_delete: bool,
+    pub delete_note: String,
+    /// AS を開く URL に付ける（拡張機能が古ければ知らせるため）
+    pub extension_version: Option<String>,
+}
+
+/// 気になるリストの 1 作品
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckRowView {
+    pub code: String,
+    pub title: String,
+    /// https のものだけ（ほかは空）
+    pub url: String,
+    /// owned・maybe・notowned
+    pub status: String,
+    #[serde(serialize_with = "num")]
+    pub score: f64,
+    pub how: String,
+    /// 手元の候補と合っていると確かめた
+    pub confirmed: bool,
+    #[serde(rename = "match")]
+    pub match_name: String,
+    pub match_path: String,
+    pub near: String,
+    pub near_path: String,
+    #[serde(rename = "as")]
+    pub as_cell: Option<crate::updates::AsCellView>,
+    /// 最初から「消す」にチェックを付ける（持っている）
+    pub default_delete: bool,
 }
 
 fn is_https(url: &str) -> bool {
     url.get(..8).is_some_and(|h| h.eq_ignore_ascii_case("https://"))
 }
 
-fn check_dto(app: &App) -> ApiResult {
+/// 照らし合わせの画面に渡すもの
+pub fn view(app: &App) -> Result<CheckView, ApiError> {
     let s = settings::current(app)?;
     let can_delete = !bookmark_sources(&s).is_empty();
     // AS の結果（更新で受け取ったものと、読み込んだ「気になる」の結果）
     let info = crate::updates::as_info_for_check(app);
     let st = app.check();
-    let rows: Vec<Value> = st
+    let rows = st
         .results
         .iter()
         .flatten()
-        .map(|r| {
-            json!({
-                "code": r.code, "title": r.title, "url": if is_https(&r.url) { r.url.as_str() } else { "" },
-                "status": r.status, "score": num(r.score), "how": r.how, "confirmed": r.confirmed,
-                "match": r.match_name, "matchPath": r.match_path, "near": r.near_name, "nearPath": r.near_path,
-                "as": info.get(&r.code).map(crate::updates::as_dto),
-                "defaultDelete": r.status == "owned",
-            })
+        .map(|r| CheckRowView {
+            code: r.code.clone(),
+            title: r.title.clone(),
+            url: if is_https(&r.url) { r.url.clone() } else { String::new() },
+            status: r.status.to_string(),
+            score: r.score,
+            how: r.how.to_string(),
+            confirmed: r.confirmed,
+            match_name: r.match_name.clone(),
+            match_path: r.match_path.clone(),
+            near: r.near_name.clone(),
+            near_path: r.near_path.clone(),
+            as_cell: info.get(&r.code).map(crate::updates::as_cell),
+            default_delete: r.status == "owned",
         })
         .collect();
-    Ok(json!({
-        "ran": st.ran_at.is_some(), "ranAt": st.ran_at, "wishCount": st.wish_count,
-        "candCount": st.cands.as_ref().map_or(0, |c| c.len()), "missingDirs": st.missing, "unreadableDirs": st.unreadable,
-        "rows": rows, "bookmarkFolder": s.bookmark_folder, "gameDirCount": s.game_dirs.len(), "threshold": num(s.threshold),
-        "canDelete": can_delete,
-        "deleteNote": if can_delete { "" } else { DELETE_NOTE },
-        // AS を開く URL に付ける（拡張機能が古ければ知らせるため）
-        "extensionVersion": app.paths.extension_version(),
+    Ok(CheckView {
+        ran: st.ran_at.is_some(),
+        ran_at: st.ran_at.clone(),
+        wish_count: st.wish_count,
+        cand_count: st.cands.as_ref().map_or(0, |c| c.len()),
+        missing_dirs: st.missing.clone(),
+        unreadable_dirs: st.unreadable.clone(),
+        rows,
+        bookmark_folder: s.bookmark_folder.clone(),
+        game_dir_count: s.game_dirs.len(),
+        threshold: s.threshold,
+        can_delete,
+        delete_note: if can_delete { String::new() } else { DELETE_NOTE.into() },
+        extension_version: app.paths.extension_version(),
     })
-    .into())
+}
+
+fn check_dto(app: &App) -> ApiResult {
+    Ok(json!(view(app)?).into())
 }
 
 /// 対応を覚えたあと、その作品の行だけ比べ直す。作品ごとの比べ方はほかの作品に左右されないので、
@@ -271,14 +346,25 @@ fn post_link(app: &App, req: &Req) -> ApiResult {
     let body = req.body.as_ref().and_then(Value::as_object);
     let get = |name: &str| body.and_then(|b| crate::values::get_ci(b, name));
     let code = get("code").map(ps_string).unwrap_or_default();
-    let row = app
-        .check()
+    // 作品があるかを、same を読む前に確かめる（前と同じ順に断る）
+    find_row(app, &code)?;
+    let same = strict_bool(get("same"), "same", None)?;
+    Ok(json!(link(app, &code, same)?).into())
+}
+
+fn find_row(app: &App, code: &str) -> Result<CheckRow, ApiError> {
+    app.check()
         .results
         .iter()
         .flatten()
-        .find(|r| ci_eq(&r.code, &code))
+        .find(|r| ci_eq(&r.code, code))
         .cloned()
-        .ok_or_else(|| ApiError::User("その作品が見つかりません。照らし合わせ直してください。".into()))?;
+        .ok_or_else(|| ApiError::User("その作品が見つかりません。照らし合わせ直してください。".into()))
+}
+
+/// この候補で合っている（same）・別の作品だと覚える。答えは覚えたあとの一覧
+pub fn link(app: &App, code: &str, same: bool) -> Result<CheckView, ApiError> {
+    let row = find_row(app, code)?;
     let path = if row.match_path.is_empty() {
         row.near_path.clone()
     } else {
@@ -287,33 +373,80 @@ fn post_link(app: &App, req: &Req) -> ApiResult {
     if path.is_empty() {
         return Err(ApiError::User("この作品には手元の候補がありません。".into()));
     }
-    let same = strict_bool(get("same"), "same", None)?;
-    owned::update_links(&app.paths.links, |l| owned::set_link(l, &code, &path, same))
+    owned::update_links(&app.paths.links, |l| owned::set_link(l, code, &path, same))
         .map_err(|e| ApiError::User(format!("確かめた対応を保存できません: {e}")))?;
     update_row(app, &row)?;
-    check_dto(app)
+    view(app)
 }
 
 // ---------- ブックマークを消す ----------
 // Edge のブックマークは、同期のオン・オフにかかわらず拡張機能「Ludifolio」（ブックマーク係）で書き換える（画面が Edge で開いているので「Edge を終了してから」ができないため）。
 // Edge 以外で同期がオンのものは書き換えない。Edge 以外で同期がオフのものは、そのブラウザが起動していなければ直接書き換える
 
+/// ブックマークを書き換えた結果（1 つのファイルごと）。画面はこれを見て、拡張機能の入れ方・Edge の手順・結果の一言を出す
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum WriteResult {
+    /// 拡張機能がまだ入っていない（どのファイルも変えていない）
+    NeedExtension { file: String, extension_dir: String },
+    /// 拡張機能で書き換える（Edge で steps 回開く）
+    Edge {
+        id: String,
+        file: String,
+        folder: String,
+        steps: usize,
+    },
+    /// 直接書き換えた。消したものは removed、足した・移したものは count
+    Done {
+        file: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        removed: Option<usize>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        count: Option<usize>,
+        backup: String,
+    },
+    /// 書き換えなかった（同期がオンなど）
+    Skipped { file: String, reason: String },
+    /// ブラウザが起動中なので書き換えなかった
+    BrowserRunning { file: String, browsers: Vec<String> },
+}
+
+impl WriteResult {
+    /// 書き換えが済んだか、拡張機能に渡した
+    pub fn handed_over(&self) -> bool {
+        matches!(self, WriteResult::Done { .. } | WriteResult::Edge { .. })
+    }
+}
+
+/// 書き換えの結果の並び（道順の答え { results: [...] }）
+pub(crate) fn results_reply(r: Vec<WriteResult>) -> ApiResult {
+    Ok(json!({ "results": r }).into())
+}
+
 fn post_delete(app: &App, req: &Req) -> ApiResult {
+    let body = req.body.as_ref().and_then(Value::as_object);
+    let codes: Vec<String> = body
+        .and_then(|b| crate::values::get_ci(b, "codes"))
+        .map(|v| items(v).into_iter().map(ps_string).collect())
+        .unwrap_or_default();
+    results_reply(delete(app, &codes)?)
+}
+
+/// 選んだ作品（RJ 番号）のブックマークを消す
+pub fn delete(app: &App, codes: &[String]) -> Result<Vec<WriteResult>, ApiError> {
     let s = settings::current(app)?;
     let files = bookmark_sources(&s);
     if files.is_empty() {
         return Err(ApiError::User(DELETE_NOTE.into()));
     }
-    let body = req.body.as_ref().and_then(Value::as_object);
-    let mut codes: Vec<String> = Vec::new();
-    if let Some(v) = body.and_then(|b| crate::values::get_ci(b, "codes")) {
-        for x in items(v) {
-            let c = ps_string(x).trim().to_uppercase();
-            if !c.is_empty() && !codes.contains(&c) {
-                codes.push(c);
-            }
+    let mut picked: Vec<String> = Vec::new();
+    for c in codes {
+        let c = c.trim().to_uppercase();
+        if !c.is_empty() && !picked.contains(&c) {
+            picked.push(c);
         }
     }
+    let codes = picked;
     if codes.is_empty() {
         return Err(ApiError::User("消す作品にチェックを入れてください。".into()));
     }
@@ -322,7 +455,10 @@ fn post_delete(app: &App, req: &Req) -> ApiResult {
         && !s.extension_ready
     {
         let dir = app.paths.extension.to_string_lossy().into_owned();
-        return Ok(json!({ "results": [{ "kind": "needExtension", "file": edge, "extensionDir": dir }] }).into());
+        return Ok(vec![WriteResult::NeedExtension {
+            file: edge.clone(),
+            extension_dir: dir,
+        }]);
     }
     // 「たぶん持っている」を消すのは、その候補で合っていると確かめたということなので覚える
     let maybe: Vec<(String, String)> = app
@@ -353,7 +489,10 @@ fn post_delete(app: &App, req: &Req) -> ApiResult {
             continue;
         }
         if bookmark_file::is_synced(p) {
-            results.push(json!({ "kind": "skipped", "file": bf, "reason": SYNCED_OTHER_BROWSER }));
+            results.push(WriteResult::Skipped {
+                file: bf.clone(),
+                reason: SYNCED_OTHER_BROWSER.into(),
+            });
             continue;
         }
         let running = if app.args.skip_browser_check {
@@ -362,18 +501,26 @@ fn post_delete(app: &App, req: &Req) -> ApiResult {
             bookmark_file::running_browsers(p)
         };
         if !running.is_empty() {
-            results.push(json!({ "kind": "browserRunning", "file": bf, "browsers": running }));
+            results.push(WriteResult::BrowserRunning {
+                file: bf.clone(),
+                browsers: running,
+            });
             continue;
         }
         let r = bookmark_file::remove_by_code(p, &code_set, &app.paths.backups, folder).map_err(ApiError::User)?;
         let backup = r.backup.map(|b| b.to_string_lossy().into_owned()).unwrap_or_default();
-        results.push(json!({ "kind": "done", "file": bf, "removed": r.removed.len(), "backup": backup }));
+        results.push(WriteResult::Done {
+            file: bf.clone(),
+            removed: Some(r.removed.len()),
+            count: None,
+            backup,
+        });
     }
-    Ok(json!({ "results": results }).into())
+    Ok(results)
 }
 
 /// 拡張機能で書き換える操作を作る（バックアップを取ってから）。戻り値は画面に返す形
-pub(crate) fn new_op(app: &App, file: &Path, profile: String, urls: Vec<String>, folder: &str) -> Result<Value, ApiError> {
+pub(crate) fn new_op(app: &App, file: &Path, profile: String, urls: Vec<String>, folder: &str) -> Result<WriteResult, ApiError> {
     bookmark_file::backup_file(file, &app.paths.backups, "")
         .map_err(|e| ApiError::User(format!("ブックマークのバックアップを取れません: {e}")))?;
     let id = crate::web::hex(&crate::web::random_bytes::<6>());
@@ -387,34 +534,56 @@ pub(crate) fn new_op(app: &App, file: &Path, profile: String, urls: Vec<String>,
             before: HashMap::new(),
         },
     );
-    Ok(json!({ "kind": "edge", "id": id, "file": file.to_string_lossy(), "folder": folder, "steps": steps }))
+    Ok(WriteResult::Edge {
+        id,
+        file: file.to_string_lossy().into_owned(),
+        folder: folder.to_string(),
+        steps,
+    })
 }
 
-/// 操作と回の番号を確かめる
-fn op_step(app: &App, req: &Req) -> Result<(String, usize), ApiError> {
+/// 道順の id と step（回の番号）を読む。操作がなければ step を読む前に断る（前と同じ順）
+fn op_args(app: &App, req: &Req) -> Result<(String, i64), ApiError> {
     let id = req.params["id"].clone();
-    let st = app.check();
-    let Some(op) = st.ops.get(&id) else {
-        return Err(ApiError::User(
-            "その操作はもうありません。もう一度「消す」を押してください。".into(),
-        ));
-    };
+    no_op(app, &id)?;
     let step = req
         .body
         .as_ref()
         .and_then(Value::as_object)
         .and_then(|b| crate::values::get_ci(b, "step"));
-    let i = strict_int(step, "step")?;
-    if i < 0 || i as usize >= op.urls.len() {
+    Ok((id, strict_int(step, "step")? as i64))
+}
+
+fn no_op(app: &App, id: &str) -> Result<(), ApiError> {
+    if app.check().ops.contains_key(id) {
+        Ok(())
+    } else {
+        Err(ApiError::User(
+            "その操作はもうありません。もう一度「消す」を押してください。".into(),
+        ))
+    }
+}
+
+/// 操作と回の番号を確かめる
+fn op_step(app: &App, id: &str, step: i64) -> Result<usize, ApiError> {
+    no_op(app, id)?;
+    let st = app.check();
+    if step < 0 || step as usize >= st.ops[id].urls.len() {
         return Err(ApiError::User("回数が違います。".into()));
     }
-    Ok((id, i as usize))
+    Ok(step as usize)
 }
 
 fn post_op_open(app: &App, req: &Req) -> ApiResult {
-    let (id, i) = op_step(app, req)?;
+    let (id, step) = op_args(app, req)?;
+    Ok(json!({ "url": op_open(app, &id, step)? }).into())
+}
+
+/// 拡張機能で書き換える操作（id）の step 回目を Edge で開く。答えは開いた URL
+pub fn op_open(app: &App, id: &str, step: i64) -> Result<String, ApiError> {
+    let i = op_step(app, id, step)?;
     let mut st = app.check();
-    let op = st.ops.get_mut(&id).expect("確かめた");
+    let op = st.ops.get_mut(id).expect("確かめた");
     // 開く前の更新日時を覚える（前の回の書き出しを、この回の分と取り違えないように）
     let before = bookmark_file::modified(&op.file).ok_or_else(|| ApiError::User(format!("見つかりません: {}", op.file.display())))?;
     op.before.insert(i, before);
@@ -422,20 +591,26 @@ fn post_op_open(app: &App, req: &Req) -> ApiResult {
     if !app.args.no_browser {
         winsys::shell_open("msedge.exe", Some(&format!("--profile-directory=\"{}\" {url}", op.profile)));
     }
-    Ok(json!({ "url": url }).into())
+    Ok(url)
 }
 
 fn post_op_done(app: &App, req: &Req) -> ApiResult {
-    let (id, i) = op_step(app, req)?;
+    let (id, step) = op_args(app, req)?;
+    Ok(json!({ "changed": op_done(app, &id, step)? }).into())
+}
+
+/// 「済んだ」：Edge がブックマークを書き出すのを待つ（最大 10 秒）。答えはファイルが書き換わったか
+pub fn op_done(app: &App, id: &str, step: i64) -> Result<bool, ApiError> {
+    let i = op_step(app, id, step)?;
     let (file, before) = {
         let st = app.check();
-        let op = &st.ops[&id];
+        let op = &st.ops[id];
         (op.file.clone(), op.before.get(&i).copied())
     };
     let Some(before) = before else {
         return Err(ApiError::User("先に Edge で開いてください。".into()));
     };
-    Ok(json!({ "changed": bookmark_file::wait_file_changed(&file, before, Duration::from_secs(10)) }).into())
+    Ok(bookmark_file::wait_file_changed(&file, before, Duration::from_secs(10)))
 }
 
 pub fn register(app: &mut App) {

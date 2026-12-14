@@ -1,17 +1,19 @@
-// 画面から App の操作を呼ぶ。型のある操作（server::run で、dispatch と同じく 1 つずつ順に動かす）と、
-// まだ置き換えていない画面のための道順（/api/…。HTTP を通さずに同じプロセスの中の dispatch で呼ぶ）がある
-// （docs/dev/gpui-migration-design.md：最初は JSON のまま。画面ごとに型のある操作に置き換える）。
-// どちらも待つことがある（フォルダを選ぶ窓など）ので、画面のスレッドでは呼ばず、裏のスレッドから呼ぶ
+// 画面から App の操作を呼ぶ。どれも型のある操作で、server::run を通して dispatch と同じく 1 つずつ順に動かす
+// （docs/dev/gpui-migration-design.md：最初は JSON の道順（/api/…）で呼び、画面ごとに型のある操作に置き換えた。
+// 道順は拡張機能など HTTP で来るもののために残っている）。
+// 待つことがある（フォルダを選ぶ窓など）ので、画面のスレッドでは呼ばず、裏のスレッドから呼ぶ
 
+use owned_app::bookmark_tools::{BackupsView, BulkAdd, MovePreview, Restored};
+use owned_app::check::{CheckView, WriteResult};
 use owned_app::import::{ImportChoice, NewVersion, NewVersionPreview};
 use owned_app::jobs::JobView;
 use owned_app::library::{Launch, LibraryView};
-use owned_app::server::{self, ApiError, App, Incoming};
+use owned_app::server::{self, ApiError, App};
 use owned_app::settings::{BrowserBookmarks, Settings, SettingsPatch};
 use owned_app::shell::FileKind;
+use owned_app::tools::{Applied, CodeSet, DedupeDelete, DedupeView, RenameView};
 use owned_app::updates::{NamePreview, Renamed, Undone, UpdatesView};
 use owned_app::version_check::{Action, View};
-use serde_json::Value;
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -26,34 +28,6 @@ impl Api {
 
     pub fn app(&self) -> &App {
         &self.app
-    }
-
-    /// 道順を呼ぶ。path には ?a=b を付けてよい。失敗（400 以上）は、画面に出す文言を Err で返す
-    pub fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
-        let (path, query) = path.split_once('?').unwrap_or((path, ""));
-        let incoming = Incoming {
-            method: method.to_string(),
-            path: path.to_string(),
-            query: server::parse_query(query),
-            // 合言葉と待ち受けの場所は本物と同じに付ける（dispatch の確かめをそのまま通す）
-            host: format!("127.0.0.1:{}", self.app.port),
-            origin: String::new(),
-            token: self.app.token.clone(),
-            body: body.map(|b| serde_json::to_vec(b).unwrap_or_default()).unwrap_or_default(),
-        };
-        let out = server::dispatch(&self.app, incoming);
-        let v: Value = serde_json::from_slice(&out.body).unwrap_or(Value::Null);
-        if out.status >= 400 {
-            Err(v["error"]
-                .as_str()
-                .map_or_else(|| format!("失敗しました（{}）", out.status), str::to_string))
-        } else {
-            Ok(v)
-        }
-    }
-
-    pub fn get(&self, path: &str) -> Result<Value, String> {
-        self.call("GET", path, None)
     }
 
     /// 型のある操作を呼ぶ。changes（変える操作）は、終わる途中なら断られる
@@ -183,6 +157,171 @@ impl Api {
     /// セーブの退避先をエクスプローラーで開く
     pub fn open_save_backups(&self, dir: &str) -> Result<(), String> {
         self.run("退避先を開く", true, |app| owned_app::tools::open_save_backups(app, dir))
+    }
+
+    // ---------- 照らし合わせ ----------
+
+    pub fn check(&self) -> Result<CheckView, String> {
+        self.run("照らし合わせを読む", false, owned_app::check::view)
+    }
+
+    /// 照らし合わせる裏の処理を始める（reuse：前回の手元の候補を使う）。答えは処理の id
+    pub fn start_check_run(&self, reuse: bool) -> Result<String, String> {
+        self.run("照らし合わせる", true, |app| owned_app::check::start_run(app, reuse))
+    }
+
+    /// この候補で合っている（same）・別の作品だと覚える。答えは覚えたあとの一覧
+    pub fn check_link(&self, code: &str, same: bool) -> Result<CheckView, String> {
+        self.run("候補を覚える", true, |app| owned_app::check::link(app, code, same))
+    }
+
+    /// 選んだ作品のブックマークを消す
+    pub fn check_delete(&self, codes: &[String]) -> Result<Vec<WriteResult>, String> {
+        self.run("ブックマークを消す", true, |app| owned_app::check::delete(app, codes))
+    }
+
+    /// 「持っていない作品を AS で検索」の結果（TSV の中身）を読み込む。答えは作品の数
+    pub fn import_check_tsv(&self, text: &str) -> Result<usize, String> {
+        self.run("AS の結果を読み込む", true, |app| {
+            owned_app::updates::import_check_tsv(app, text)
+        })
+    }
+
+    /// AS で見つかった作品をサブフォルダ（name）へまとめる下見（変えない）
+    pub fn as_move_preview(&self, name: &str) -> Result<MovePreview, String> {
+        self.run("まとめる下見をする", true, |app| {
+            owned_app::bookmark_tools::as_move_preview(app, name, "")
+        })
+    }
+
+    pub fn as_move_apply(&self, plan_id: &str) -> Result<Vec<WriteResult>, String> {
+        self.run("ブックマークをまとめる", true, |app| {
+            owned_app::bookmark_tools::as_move_apply(app, plan_id)
+        })
+    }
+
+    // ---------- ブックマークを書き換える（拡張機能の手順） ----------
+
+    /// 拡張機能で書き換える操作（id）の step 回目を Edge で開く
+    pub fn bookmark_op_open(&self, id: &str, step: usize) -> Result<String, String> {
+        self.run("Edge で開く", true, |app| owned_app::check::op_open(app, id, step as i64))
+    }
+
+    /// Edge がブックマークを書き出すのを待つ。答えはファイルが書き換わったか
+    pub fn bookmark_op_done(&self, id: &str, step: usize) -> Result<bool, String> {
+        self.run("Edge の書き出しを待つ", true, |app| {
+            owned_app::check::op_done(app, id, step as i64)
+        })
+    }
+
+    // ---------- ブックマーク ----------
+
+    pub fn backups(&self) -> Result<BackupsView, String> {
+        self.run("バックアップを読む", false, owned_app::bookmark_tools::backups)
+    }
+
+    /// まとめて追加の下見をする裏の処理を始める。答えは処理の id
+    pub fn start_bulk_preview(&self, b: &BulkAdd) -> Result<String, String> {
+        self.run("まとめて追加の下見をする", true, |app| {
+            owned_app::bookmark_tools::start_bulk_preview(app, b)
+        })
+    }
+
+    pub fn bulk_apply(&self, plan_id: &str) -> Result<Vec<WriteResult>, String> {
+        self.run("まとめて追加する", true, |app| {
+            owned_app::bookmark_tools::bulk_apply(app, plan_id)
+        })
+    }
+
+    /// バックアップ（name）で、ブックマークのファイル（target）を上書きする
+    pub fn restore(&self, name: &str, target: &str) -> Result<Restored, String> {
+        self.run("バックアップから戻す", true, |app| {
+            owned_app::bookmark_tools::restore(app, name, target)
+        })
+    }
+
+    /// 戻す別プロセスに「やめる」を頼む。答えは、もう戻し終わっていたか
+    pub fn restore_cancel(&self) -> Result<bool, String> {
+        self.run("戻すのをやめる", true, owned_app::bookmark_tools::restore_cancel)
+    }
+
+    pub fn open_backups(&self) -> Result<(), String> {
+        self.run("バックアップの置き場を開く", true, owned_app::bookmark_tools::open_backups)
+    }
+
+    // ---------- フォルダ名をそろえる ----------
+
+    pub fn rename(&self) -> Result<RenameView, String> {
+        self.run("フォルダ名の一覧を読む", false, |app| {
+            Ok(owned_app::tools::rename_view(app))
+        })
+    }
+
+    /// 名前を変えるフォルダを集める裏の処理を始める。答えは処理の id
+    pub fn start_rename_collect(&self) -> Result<String, String> {
+        self.run("フォルダを集める", true, owned_app::tools::start_rename_collect)
+    }
+
+    /// DLsite で検索する裏の処理を始める。答えは処理の id
+    pub fn start_rename_search(&self) -> Result<String, String> {
+        self.run("DLsite で検索する", true, |app| {
+            owned_app::tools::start_rename_search(app).map(|(id, _)| id)
+        })
+    }
+
+    /// 作品名を取る裏の処理を始める（code が空なら、まだの番号を全部）。答えは処理の id
+    pub fn start_rename_titles(&self, code: &str) -> Result<String, String> {
+        self.run("作品名を取る", true, |app| owned_app::tools::start_rename_titles(app, code))
+    }
+
+    pub fn set_rename_code(&self, id: usize, generation: &str, text: &str) -> Result<CodeSet, String> {
+        self.run("番号を入れる", true, |app| {
+            owned_app::tools::set_rename_code(app, id, generation, text)
+        })
+    }
+
+    pub fn set_rename_manual(&self, id: usize, generation: &str, store: &str, title: &str) -> Result<RenameView, String> {
+        self.run("作品名を入れる", true, |app| {
+            owned_app::tools::set_rename_manual(app, id, generation, store, title)
+        })
+    }
+
+    pub fn apply_rename(&self, generation: &str, ids: &[i32]) -> Result<Applied, String> {
+        self.run("フォルダ名を変える", true, |app| {
+            owned_app::tools::apply_rename(app, generation, ids)
+        })
+    }
+
+    /// フォルダ名をそろえる画面から、名前を変えた記録で戻す
+    pub fn undo_rename_list(&self, log: &str) -> Result<Undone, String> {
+        self.run("フォルダ名を戻す", true, |app| owned_app::tools::undo_rename(app, log))
+    }
+
+    // ---------- 重なった作品 ----------
+
+    /// 重なった作品の一覧（code を渡すと、その作品を含む組だけ）
+    pub fn dedupe(&self, code: &str) -> Result<DedupeView, String> {
+        self.run("重なった作品を読む", false, |app| {
+            Ok(owned_app::tools::dedupe_view(app, code))
+        })
+    }
+
+    pub fn start_dedupe_collect(&self) -> Result<String, String> {
+        self.run("重なった作品を探す", true, owned_app::tools::start_dedupe_collect)
+    }
+
+    pub fn start_dedupe_delete(&self, d: &DedupeDelete) -> Result<String, String> {
+        self.run("重なった作品を消す", true, |app| {
+            owned_app::tools::start_dedupe_delete(app, d)
+        })
+    }
+
+    // ---------- 合図 ----------
+
+    /// サーバーが生きているか（終わる途中なら偽）
+    pub fn ping(&self) -> bool {
+        self.run("合図", false, |app| Ok(owned_app::server::ping(app)))
+            .is_ok_and(|p| p.is_some())
     }
 
     // ---------- 裏の処理 ----------

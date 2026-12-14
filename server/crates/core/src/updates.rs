@@ -570,8 +570,23 @@ pub fn checking(st: &WebState) -> bool {
 }
 
 /// 照らし合わせの行の「as」
-pub fn as_dto(a: &AsItem) -> Value {
-    json!({ "found": a.found, "kind": a.kind, "version": a.version, "url": if is_https(&a.url) { a.url.as_str() } else { "" } })
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct AsCellView {
+    pub found: bool,
+    /// 見つからなかったときの種類（「見つからない」など）
+    pub kind: String,
+    pub version: String,
+    /// https のものだけ（ほかは空）
+    pub url: String,
+}
+
+pub fn as_cell(a: &AsItem) -> AsCellView {
+    AsCellView {
+        found: a.found,
+        kind: a.kind.clone(),
+        version: a.version.clone(),
+        url: if is_https(&a.url) { a.url.clone() } else { String::new() },
+    }
 }
 
 /// 持っている作品の 1 件の場所を変える（名前を変えた・戻したあと）

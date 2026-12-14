@@ -269,14 +269,20 @@ pub fn import_tsv(app: &App, text: &str) -> Result<usize, ApiError> {
 
 /// 「持っていない作品を AS で検索」の結果（AS Patch Finder で保存した TSV）を読み込む。更新の結果とは別に残す
 fn post_check_as_import(app: &App, req: &Req) -> ApiResult {
-    let (head, rows) = split_tsv(&body_text(req, "text"))?;
+    let count = import_check_tsv(app, &body_text(req, "text"))?;
+    Ok(json!({ "ok": true, "count": count }).into())
+}
+
+/// 「持っていない作品を AS で検索」の結果（TSV の中身）を読み込む。答えは作品の数
+pub fn import_check_tsv(app: &App, text: &str) -> Result<usize, ApiError> {
+    let (head, rows) = split_tsv(text)?;
     let info = from_as_rows(&head, &rows).map_err(ApiError::User)?;
     let mut st = read_now(app);
     st.wish_head = head;
     st.wish_rows = rows;
     st.wish_received_at = Some(now_text());
     save_now(app, &st).map_err(|e| ApiError::Bug(format!("as-results.json を書けません: {e}")))?;
-    Ok(json!({ "ok": true, "count": info.len() }).into())
+    Ok(info.len())
 }
 
 fn version_plan(app: &App, code: &str, version: &str) -> Result<VersionPlan, ApiError> {
