@@ -7,7 +7,10 @@
 mod common;
 use common::*;
 use owned_app::args::Args;
-use serde_json::{Value, json};
+use owned_app::library::{self, ItemView, Launch};
+use owned_app::server;
+use owned_app::tools::{self, DedupeDelete};
+use serde_json::json;
 use std::path::PathBuf;
 
 struct Play {
@@ -33,13 +36,13 @@ fn start_play(p: &Play, seconds: u64, more: impl FnOnce(&mut Args)) -> Srv {
         a.play_poll_seconds = 1;
         more(a);
     });
-    srv.job_wait("/api/library/collect", &json!({}));
+    srv.job(library::start_collect);
     srv
 }
 
 /// ライブラリの RJ01000070 の行（Get-PlayRow）
-fn play_row(srv: &Srv) -> Value {
-    find(&srv.get("/api/library")["items"], "code", "RJ01000070").cloned().unwrap()
+fn play_row(srv: &Srv) -> ItemView {
+    srv.read(library::view).items.into_iter().find(|i| i.code == "RJ01000070").unwrap()
 }
 
 /// 記録（owned-library-notes.json）の中身。なければ空
@@ -47,8 +50,9 @@ fn notes_text(data: &std::path::Path) -> String {
     std::fs::read_to_string(data.join("owned-library-notes.json")).unwrap_or_default()
 }
 
-fn launch(srv: &Srv, path: &std::path::Path) -> Value {
-    srv.api("POST", "/api/library/launch", Some(&json!({ "path": s(path) })))
+/// 起動する。起動できたら真
+fn launch(srv: &Srv, path: &std::path::Path) -> bool {
+    matches!(srv.write(|app| library::launch(app, &s(path), "")), Launch::Started { .. })
 }
 
 #[test]
@@ -59,17 +63,17 @@ fn playing_is_watched() {
 
     // It: 起動する前は「遊んでいる」でない。遊んだ時間は返さない
     let r = play_row(&srv);
-    assert_eq!(r["playing"], false);
-    assert_eq!(r.get("playSeconds"), None);
+    assert!(!r.playing);
+    assert_eq!(json!(r).get("playSeconds"), None);
 
     // It: 起動すると「遊んでいる」になり、ランチャーが終わっても子が動いている間は続く
-    assert_eq!(launch(&srv, &d.work)["launched"], true);
-    assert_eq!(play_row(&srv)["playing"], true);
+    assert!(launch(&srv, &d.work));
+    assert!(play_row(&srv).playing);
     std::thread::sleep(std::time::Duration::from_secs(2));
-    assert_eq!(play_row(&srv)["playing"], true);
+    assert!(play_row(&srv).playing);
 
     // It: 終わったら「遊んでいる」でなくなる。遊んだ時間は記録に書かない
-    assert!(wait_until(30, || play_row(&srv)["playing"] == false));
+    assert!(wait_until(30, || !play_row(&srv).playing));
     assert!(!notes_text(&d.data).contains("playSeconds"));
 }
 
@@ -80,10 +84,11 @@ fn quit_while_playing_ends_soon() {
     let srv = start_play(&d, 20, |_| {});
 
     // It: 「終了」を押したら、ゲームが動いていても待たずに終わる
-    launch(&srv, &d.work);
-    assert_eq!(play_row(&srv)["playing"], true);
-    let q = srv.api("POST", "/api/quit", None);
-    assert_eq!(q["waiting"], false);
+    assert!(launch(&srv, &d.work));
+    assert!(play_row(&srv).playing);
+    // 窓を閉じたのと同じ（動いている裏の処理はない）
+    assert!(!srv.app.jobs.is_busy());
+    srv.app.life().running = false;
     assert!(srv.wait_exit(15));
     assert!(!notes_text(&d.data).contains("playSeconds"));
 }
@@ -95,8 +100,8 @@ fn idle_does_not_stop_while_playing() {
     let srv = start_play(&d, 8, |a| a.idle_seconds = 2);
 
     // It: 合図が途絶えても遊んでいる間は動き、遊び終わったら終わる
-    srv.get("/api/ping");
-    launch(&srv, &d.work);
+    assert!(srv.read(|app| Ok(server::ping(app))).is_some());
+    assert!(launch(&srv, &d.work));
     // ここから合図を送らない（画面を閉じたのと同じ）。合図の期限 2 秒を過ぎても終わらない
     assert!(!srv.wait_exit(5));
     assert!(srv.wait_exit(30));
@@ -128,44 +133,39 @@ fn playing_work_refuses_delete_and_rename() {
         x.fake_dlsite = true;
         x.no_recycle = true;
     });
-    srv.job_wait("/api/library/collect", &json!({}));
-    let err = |r: &Res| r.body["error"].as_str().unwrap_or("").to_string();
+    srv.job(library::start_collect);
+    let delete = |id: &str, generation: &str, saves_backup_only: bool| DedupeDelete {
+        generation: generation.to_string(),
+        deletes: vec![id.to_string()],
+        hard: true,
+        saves_backup_only,
+    };
+    let id_of = |d: &tools::DedupeView, p: &std::path::Path| d.groups[0].items.iter().find(|i| i.path == s(p)).unwrap().id.clone();
 
-    // It: 遊んでいる古い版は、重なった作品として消せない（400 で理由）
-    assert_eq!(launch(&srv, &old)["launched"], true);
-    srv.job_wait("/api/dedupe/collect", &json!({}));
-    let d = srv.get("/api/dedupe");
-    let oid = find(&d["groups"][0]["items"], "path", &s(&old)).unwrap()["id"].clone();
-    let r = srv.send(
-        "POST",
-        "/api/dedupe/delete",
-        Some(&json!({ "deletes": [oid], "hard": "yes", "gen": d["gen"], "saves": "backup" })),
-    );
-    assert_eq!(r.status, 400);
-    assert!(err(&r).contains("遊んでいる途中"), "{}", r.body);
+    // It: 遊んでいる古い版は、重なった作品として消せない（理由を返す）
+    assert!(launch(&srv, &old));
+    srv.job(tools::start_dedupe_collect);
+    let d = srv.read(|app| Ok(tools::dedupe_view(app, "")));
+    let x = delete(&id_of(&d, &old), &d.generation, true);
+    let e = srv.refused(|app| tools::start_dedupe_delete(app, &x));
+    assert!(e.contains("遊んでいる途中"), "{e}");
     assert!(old.exists());
 
     // It: セーブを写すときは、写し先（残すほう）を遊んでいても断る
-    let d = srv.get("/api/dedupe");
+    let d = srv.read(|app| Ok(tools::dedupe_view(app, "")));
     // 遊んでいるのは古い版。新しい版を消して古い版を残し、セーブを古い版へ写す、は断る
-    let nid = find(&d["groups"][0]["items"], "path", &s(&new)).unwrap()["id"].clone();
-    let r = srv.send(
-        "POST",
-        "/api/dedupe/delete",
-        Some(&json!({ "deletes": [nid], "hard": "yes", "gen": d["gen"], "saves": "copy" })),
-    );
-    assert_eq!(r.status, 400);
+    let x = delete(&id_of(&d, &new), &d.generation, false);
+    srv.refused(|app| tools::start_dedupe_delete(app, &x));
     assert!(new.exists());
 
-    // It: 遊んでいる作品のフォルダ名は変えない（400 で理由）
-    assert_eq!(launch(&srv, &a)["launched"], true);
-    srv.job_wait("/api/rename/collect", &json!({}));
-    srv.job_wait("/api/rename/titles", &json!({}));
-    let r = srv.get("/api/rename");
-    let row = find(&r["rows"], "oldName", "番号のない作品A").unwrap();
-    assert_eq!(row["state"], "ok");
-    let res = srv.send("POST", "/api/rename/apply", Some(&json!({ "ids": [row["id"]], "gen": r["gen"] })));
-    assert_eq!(res.status, 400);
-    assert!(err(&res).contains("遊んでいる途中"), "{}", res.body);
+    // It: 遊んでいる作品のフォルダ名は変えない（理由を返す）
+    assert!(launch(&srv, &a));
+    srv.job(tools::start_rename_collect);
+    srv.job(|app| tools::start_rename_titles(app, ""));
+    let r = srv.read(|app| Ok(tools::rename_view(app)));
+    let row = r.rows.iter().find(|x| x.old_name == "番号のない作品A").unwrap();
+    assert_eq!(row.state, "ok");
+    let e = srv.refused(|app| tools::apply_rename(app, &r.generation, &[row.id as i32]));
+    assert!(e.contains("遊んでいる途中"), "{e}");
     assert!(a.exists());
 }
