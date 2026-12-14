@@ -1,7 +1,5 @@
-// Ludifolio：AS Patch Finder を AS のページと DLsite の作品ページで動かす。
-// 先に Tampermonkey の GM_* の代わり（lib/apf-shim.js）を置いてから、本体（lib/apf.js）を始める。
-import { installApfShim } from '../lib/apf-shim.js';
-import { startApf } from '../lib/apf.js';
+// Ludifolio：AS Patch Finder を AS のページと DLsite の作品ページで動かす（本体は lib/apf/）。
+import { startApf } from '../lib/apf';
 
 export default defineContentScript({
   matches: [
@@ -17,7 +15,6 @@ export default defineContentScript({
   // WXT が「始まった」をページへ postMessage で知らせるのをやめる（ページのスクリプトに拡張機能の ID を見せない）
   noScriptStartedPostMessage: true,
   main() {
-    installApfShim(self);
     startApf();
   },
 });

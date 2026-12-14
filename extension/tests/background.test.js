@@ -1,10 +1,10 @@
-// 拡張機能「Ludifolio」の service worker（extension/entrypoints/background.js）の、AS Patch Finder の通信の受け口のテスト。
+// 拡張機能「Ludifolio」の service worker（extension/entrypoints/background.ts）の、AS Patch Finder の通信の受け口のテスト。
 // 実行: extension フォルダで npm test（Vitest）
 // chrome.* は WXT の作り物（fakeBrowser）、fetch は作り物。作品コード・port・合言葉はすべて架空のものです。
 import assert from 'node:assert/strict';
 import { beforeEach, test, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import background from '../entrypoints/background.js';
+import background from '../entrypoints/background';
 
 let fetched;
 beforeEach(() => {

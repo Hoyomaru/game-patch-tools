@@ -14,7 +14,7 @@ Ludifolio（Rust の `Ludifolio.exe`（`server/`）。画面は GPUI の窓で�
 cd extension && npm ci && cd ..   # 拡張機能の依存（最初と、package-lock.json が変わったとき）
 node --test "tests/*.test.js"   # 手元の片付け（tools/clean.js）のテスト
 npx --yes @biomejs/biome@2.6.10 lint   # JS の lint
-cd extension && npm test && npm run typecheck && npm run build && cd ..   # 拡張機能のテスト（Vitest。extension/tests）・JS の型（JSDoc）・組み立て（WXT。.output/chrome-mv3）
+cd extension && npm test && npm run typecheck && npm run build && cd ..   # 拡張機能のテスト（Vitest。extension/tests）・型（TypeScript。strict）・組み立て（WXT。.output/chrome-mv3）
 ```
 
 Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「テスト」にある Rust のコマンド（fmt・clippy・test）も通す。サーバーのテストは全部 Rust で、`cargo test` で回る。型のある操作と HTTP の 3 本（as-results・show・ping）は `server/crates/app/tests/`（exe を起動せず、画面と同じ操作や dispatch を直接呼ぶ）、exe そのものの動き（起動・二重起動・終わり方）は `server/crates/bin/tests/`（cargo が組み立てた exe をふだんと同じ形で起動する）。
@@ -40,7 +40,7 @@ Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「�
 - テストにドライブ文字（`E:` など）を決め打ちしない（CI で落ちる）。
 - 個人のデータ（`.gitignore` に並んでいるもの：設定・ライブラリの目録・ブックマークの写し・セーブの退避など）はコミットしない。テストのデータは作り物（架空の作品名・番号）だけを使う。
 - `bookmark-backups/` は「消したブックマーク＝持っている作品」の判定に使う。片付けや削除を勝手にしない。
-- 拡張機能（AS Patch Finder の本体 `extension/lib/apf.js` を含む）を変えたら `extension/package.json` の `version` を上げる（WXT が manifest の版にする。`server/Cargo.toml` の `[workspace.package]` の `version` も同じ版にする。ちがうと `repo_files.rs` が落ちる）（Ludifolio がこの版を URL に付け、「再読み込み」を押し忘れた拡張機能が「古い」と知らせる）。Tampermonkey 版の `as-patch-finder.user.js` と、そこから保存を移す仕組み（`apf-flag.js`・`apf-migrate.js`）は消した（引っ越し用の最後の版 2.1.0 はタグ `v2.1.0` にある）。
+- 拡張機能（AS Patch Finder の本体 `extension/lib/apf/` を含む。TypeScript で書き、ブラウザの API は `wxt/browser` の `browser` を使う）を変えたら `extension/package.json` の `version` を上げる（WXT が manifest の版にする。`server/Cargo.toml` の `[workspace.package]` の `version` も同じ版にする。ちがうと `repo_files.rs` が落ちる）（Ludifolio がこの版を URL に付け、「再読み込み」を押し忘れた拡張機能が「古い」と知らせる）。Tampermonkey 版の `as-patch-finder.user.js` と、そこから保存を移す仕組み（`apf-flag.js`・`apf-migrate.js`）は消した（引っ越し用の最後の版 2.1.0 はタグ `v2.1.0` にある）。
 - `extension/wxt.config.ts` の `key` は消さない・作り直さない（拡張機能の ID が変わり、保存が読めなくなる。`repo_files.rs` が確かめる）。
 - 拡張機能の組み立てた物（`extension/.output/`）は git に入れない。Release の ZIP には `release.yml` が組み立てて入れる。WXT の `entrypoints/` のファイルは組み立てのときに Node で読まれるので、ページやブラウザを触る処理は `main()` の中に書く（外に書くと組み立てが落ちる）。WXT は 0.x なので、上げるときは手で確かめる（Dependabot も自動でマージしない）。
 - AS Patch Finder の保存（`auto`）を変えるときは、必ず `mutateAuto(a => …)` を通す（読み直してから書く）。`auto` を直接書き換えて保存すると、AS のタブを 2 つ開いたときに、もう片方の結果や設定を消す。

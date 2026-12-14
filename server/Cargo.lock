@@ -4438,7 +4438,7 @@ dependencies = [
 
 [[package]]
 name = "net"
-version = "3.3.0"
+version = "3.4.0"
 dependencies = [
  "ureq",
 ]
@@ -5159,7 +5159,7 @@ dependencies = [
 
 [[package]]
 name = "owned-app"
-version = "3.3.0"
+version = "3.4.0"
 dependencies = [
  "chrono",
  "fancy-regex",
@@ -5173,7 +5173,7 @@ dependencies = [
 
 [[package]]
 name = "owned-core"
-version = "3.3.0"
+version = "3.4.0"
 dependencies = [
  "chrono",
  "fancy-regex",
@@ -5189,7 +5189,7 @@ dependencies = [
 
 [[package]]
 name = "owned-gui"
-version = "3.3.0"
+version = "3.4.0"
 dependencies = [
  "chrono",
  "gpui-kit",
@@ -5200,7 +5200,7 @@ dependencies = [
 
 [[package]]
 name = "owned-http"
-version = "3.3.0"
+version = "3.4.0"
 dependencies = [
  "axum",
  "owned-app",
@@ -5209,7 +5209,7 @@ dependencies = [
 
 [[package]]
 name = "owned-web"
-version = "3.3.0"
+version = "3.4.0"
 dependencies = [
  "chrono",
  "md-5 0.11.0",
@@ -5482,7 +5482,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "platform"
-version = "3.3.0"
+version = "3.4.0"
 dependencies = [
  "chrono",
  "encoding_rs",

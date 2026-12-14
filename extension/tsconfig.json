@@ -1,13 +1,11 @@
 {
-  // 拡張機能の JavaScript の型の確かめ（npm run typecheck）。.js のまま JSDoc で書き、組み立ては WXT がする。
-  // .wxt/tsconfig.json は npm ci（wxt prepare）で作られる。defineBackground・defineContentScript の型はそこから来る
+  // 拡張機能の型の確かめ（npm run typecheck）。組み立ては WXT がする。
+  // .wxt/tsconfig.json は npm ci（wxt prepare）で作られる。defineBackground・defineContentScript・browser の型はそこから来る
   "extends": "./.wxt/tsconfig.json",
   "compilerOptions": {
-    "allowJs": true,
-    "checkJs": true,
-    "strict": false,
-    "noImplicitAny": true,
+    "strict": true,
+    // 配列や正規表現の結果の [i] を「ないかもしれない」としない（AS Patch Finder の解析で、決まった形の match を読むため）
     "noUncheckedIndexedAccess": false
   },
-  "include": ["types.d.ts", ".wxt/wxt.d.ts", "entrypoints/**/*.js", "lib/**/*.js"]
+  "include": [".wxt/wxt.d.ts", "entrypoints/**/*.ts", "lib/**/*.ts"]
 }

@@ -63,9 +63,9 @@ jobs:
         run: npm test
       - name: 手元の片付けのテスト（node --test。tests/）
         run: node --test "tests/*.test.js"
-      - name: JavaScript の lint（Biome。設定は biome.json。根には package.json を作らず、版を固定して npx で動かす）
+      - name: JavaScript・TypeScript の lint（Biome。設定は biome.json。根には package.json を作らず、版を固定して npx で動かす）
         run: npx --yes @biomejs/biome@2.6.10 lint
-      - name: 拡張機能の JavaScript の型（tsc。設定は extension/tsconfig.json。.js のまま JSDoc で確かめる）
+      - name: 拡張機能の型（tsc。設定は extension/tsconfig.json。TypeScript・strict）
         working-directory: extension
         run: npm run typecheck
       - name: 拡張機能を組み立てられるか（WXT。extension/.output/chrome-mv3）

@@ -1,11 +1,11 @@
-// 拡張機能「Ludifolio」の版の受け渡し（extension/lib/ext-version.js・entrypoints/ext-version.content.js）のテスト。
+// 拡張機能「Ludifolio」の版の受け渡し（extension/lib/ext-version.ts・entrypoints/ext-version.content.ts）のテスト。
 // 実行: extension フォルダで npm test（Vitest）
 // ページ（location・history・document）は作り物。作品コード・port はすべて架空のものです。
 import assert from 'node:assert/strict';
 import { test, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import extVersion from '../entrypoints/ext-version.content.js';
-import { compareVersions, splitExt } from '../lib/ext-version.js';
+import extVersion from '../entrypoints/ext-version.content';
+import { compareVersions, splitExt } from '../lib/ext-version';
 
 // # が hash のページで、版が have の拡張機能の content script を動かす
 function run(hash, have) {

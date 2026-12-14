@@ -1,17 +1,9 @@
-// AS Patch Finder の「解析」部分（画面を触らない処理）のテスト。
+// AS Patch Finder の「解析」部分（extension/lib/apf/parse.ts。画面を触らない処理）のテスト。
 // 実行: extension フォルダで npm test（Vitest）
 // タイトルはすべて架空のものです。
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { test } from 'vitest';
-
-// 拡張機能の AS Patch Finder（extension/lib/apf.js）から「解析」〜「表示」の印の間を取り出して読み込む
-const src = fs.readFileSync(new URL('../lib/apf.js', import.meta.url), 'utf8');
-const start = src.indexOf('// ---------- 解析 ----------');
-const end = src.indexOf('// ---------- 表示 ----------');
-assert.ok(start >= 0 && end > start, '解析／表示の印が見つかりません');
-const apf = new Function(src.slice(start, end) +
-  '\nreturn { PATCH_RE, parseCode, hasCodeIn, parseVersion, parseDates, cmpVersion, newer, decidedBy, rankThreads, diffResults, mergeChanges, cutCode, orphanCodes, titleKeyword, titleMatches, codeOf, isRequest, orderGroup, parseRevisions, revDateOf, markActive, parseLocalVersion, compareLocal, parseOwnedList, splitReturn, droppedCodes, returnPayload, returnNote, errorResult, searchPageKind, retryAfterSec, floodWaitMs, FLOOD_MAX_WAIT_MS };')();
+import * as apf from '../lib/apf/parse';
 
 const T = (title, extra = {}) => Object.assign({ title, url: 'https://example.invalid/' + encodeURIComponent(title), hasCode: true, posted: 0, kind: 'thread' }, extra);
 const info = (title, posted = 0) => {
