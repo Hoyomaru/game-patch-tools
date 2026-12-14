@@ -13,5 +13,6 @@
 | [ブックマーク](bookmarks.md) | まとめて追加・バックアップから戻す・Edge のブックマークを書き換えるとき |
 | [拡張機能](extension.md) | 拡張機能「Ludifolio」の入れ方と更新・AS Patch Finder |
 | [保存されるもの・安全のこと](data-and-safety.md) | `data` フォルダに置く物・ネットに送る物・待ち受けのこと |
+| [困ったとき](troubleshooting.md) | 起動できない・途中で止まった・更新で設定が消えた・つながらない・不具合の知らせ方 |
 
 開発する人は [CONTRIBUTING.md](../CONTRIBUTING.md) を読んでください。

@@ -8,8 +8,6 @@ A Windows app and Edge extension that checks which games you already own and fin
 
 ![Ludifolio のライブラリの画面。持っている作品が表紙・版・大きさと並び、新しい版や翻訳の有無が印で出る（作品はすべて作り物）](docs/images/main-3.1.png)
 
-（2.2.0 までの名前は、リポジトリが game-patch-tools、Windows のアプリが「所持チェック」、拡張機能が「Game Patch Tools」でした）
-
 ## 何ができるか
 
 - **[ライブラリ](docs/library.md)**：持っている全作品を一覧にし、探す・絞り込む・起動する・印とメモを付ける
@@ -22,12 +20,13 @@ A Windows app and Edge extension that checks which games you already own and fin
 
 ## 最初に読むこと
 
-Ludifolio は、あなたの PC のファイルとブックマークを書き換えます。どれも、押す前に確かめの画面が出ます。
+> [!WARNING]
+> Ludifolio は、あなたの PC のファイルとブックマークを書き換えます。どれも、押す前に確かめの画面が出ます。
+> - **フォルダやアーカイブを消します**（「重なった作品」「更新」の取り込み）。ふだんはごみ箱へ送りますが、**USB メモリやネットワークのドライブのものは元に戻せません**。セーブは先に退避します
 
 - **フォルダの名前を変えます**（「フォルダ名」「更新」）。記録が残り、元に戻せます
-- **フォルダやアーカイブを消します**（「重なった作品」「更新」の取り込み）。ふだんはごみ箱へ送りますが、**USB メモリやネットワークのドライブのものは元に戻せません**。セーブは先に退避します
 - **ブックマークを消す・足す・移します**（「照らし合わせ」「ブックマーク」）。書き換える前に、毎回バックアップを取ります
-- ネットに送るのは、作品の番号（作品名や表紙を取るとき）と、DLsite で検索する言葉だけです。新しい版が出たかを GitHub に確かめるのは、最初に尋ねて「確かめる」と答えたときだけです（[保存されるもの・安全のこと](docs/data-and-safety.md)）
+- ネットに送るのは、作品の番号と検索の言葉だけです（[保存されるもの・安全のこと](docs/data-and-safety.md)）
 
 ## ダウンロード
 
@@ -35,8 +34,10 @@ Ludifolio は、あなたの PC のファイルとブックマークを書き換
 
 入手先は [GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) だけです。変わったことは [CHANGELOG.md](CHANGELOG.md) にあります。
 
-- GitHub の「Code」→「Download ZIP」や「Tags」の ZIP には、`Ludifolio.exe` が入っていません。Release の ZIP を使ってください
-- 必要なもの：Windows 10・11（64 ビット）、Edge、Chrome か Edge のブックマーク。追加のインストールは要りません
+> [!NOTE]
+> GitHub の「Code」→「Download ZIP」や「Tags」の ZIP には、`Ludifolio.exe` が入っていません。Release の ZIP を使ってください。
+
+必要なもの：Windows 10・11（64 ビット）、Edge、Chrome か Edge のブックマーク。追加のインストールは要りません。
 
 ## はじめての 5 分
 
@@ -46,17 +47,14 @@ Ludifolio は、あなたの PC のファイルとブックマークを書き換
 4. Edge で `edge://extensions` を開き、「開発者モード」をオン →「展開して読み込み」で、展開したフォルダの中の `edge-extension` を選びます（[拡張機能](docs/extension.md#入れ方更新)）
 5. 「ライブラリ」で「作品を集める」を押します。そのあと「照らし合わせ」や「更新」を使います
 
-**更新するとき**は、Ludifolio を終了してから、新しい ZIP を**同じフォルダに上書きで展開**し、Edge の拡張機能の画面で ↻ を押します。設定や記録は `data` フォルダにあり、ZIP には入っていないので消えません。別のフォルダに展開すると、設定や記録が古いほうに残るので気を付けてください（[更新のしかた](docs/install.md#更新)）。
+> [!IMPORTANT]
+> **更新するとき**は、Ludifolio を終了してから、新しい ZIP を**同じフォルダに上書きで展開**し、拡張機能の ↻ を押します。別のフォルダに展開すると、設定や記録が古いほうに残ります（[更新のしかた](docs/install.md#更新)）。
 
 ## 使い方・困ったとき
 
 - [使い方の目次（docs/）](docs/README.md)
 - [入れ方・更新・最初の設定](docs/install.md)（git で入れる場合も）
-- 起動できなかったときや途中で止まったときは、`data` フォルダの `owned-web-error.log` に理由が書いてあります
-
-## 不具合の知らせ方
-
-[Issues の「不具合・困っていること」のフォーム](https://github.com/Hoyomaru/ludifolio/issues/new/choose)から知らせてください。不具合かどうかわからないことでもかまいません。わからない欄は空のままで出せます。`owned-web-error.log` があれば、作品名などを消してから貼ってください。
+- [困ったとき](docs/troubleshooting.md)：起動できない・つながらない・[不具合の知らせ方](docs/troubleshooting.md#不具合の知らせ方)
 
 ## 開発する人へ
 
