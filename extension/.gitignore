@@ -1,0 +1,4 @@
+# WXT が組み立てた物・作る型・npm の依存（npm ci と npm run build で作る）
+.output/
+.wxt/
+node_modules/

@@ -7,8 +7,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-// 拡張機能の AS Patch Finder（edge-extension/apf.js）から「解析」〜「表示」の印の間を取り出して読み込む
-const src = fs.readFileSync(path.join(__dirname, '..', 'edge-extension', 'apf.js'), 'utf8');
+// 拡張機能の AS Patch Finder（extension/lib/apf.js）から「解析」〜「表示」の印の間を取り出して読み込む
+const src = fs.readFileSync(path.join(__dirname, '..', 'extension', 'lib', 'apf.js'), 'utf8');
 const start = src.indexOf('// ---------- 解析 ----------');
 const end = src.indexOf('// ---------- 表示 ----------');
 assert.ok(start >= 0 && end > start, '解析／表示の印が見つかりません');

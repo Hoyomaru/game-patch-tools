@@ -1,4 +1,4 @@
-// 拡張機能「Ludifolio」の AS Patch Finder まわり（edge-extension/apf-shim.js と background.js の通信の受け口、
+// 拡張機能「Ludifolio」の AS Patch Finder まわり（extension/lib/apf-shim.js と entrypoints/background.js の通信の受け口、
 // 版の受け渡し）のテスト。
 // chrome.* は作り物を渡す。作品コード・port・合言葉はすべて架空のものです。
 'use strict';
@@ -8,8 +8,34 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const dir = path.join(__dirname, '..', 'edge-extension');
-const read = (f) => fs.readFileSync(path.join(dir, f), 'utf8');
+const dir = path.join(__dirname, '..', 'extension');
+
+// 拡張機能のファイル（ES module）を vm の中で動かす。import・export を、vm の中で使える形に書き換える。
+// WXT の defineBackground・defineContentScript は、受け取った物をそのまま返す作り物にする。
+// 返すのは export した物（export default は default）
+function loadModule(file, ctx) {
+  if (!vm.isContext(ctx)) {
+    ctx.defineBackground = (main) => ({ main });
+    ctx.defineContentScript = (def) => def;
+    vm.createContext(ctx);
+  }
+  if (!ctx.__modules) ctx.__modules = {};
+  const cache = ctx.__modules;
+  const full = path.resolve(dir, file);
+  if (cache[full]) return cache[full];
+  const exp = {};
+  cache[full] = exp;
+  const names = [];
+  const src = fs.readFileSync(full, 'utf8')
+    .replace(/^import \{([^}]+)\} from '([^']+)';$/gm, (_m, n, f) => `const {${n}} = __import(${JSON.stringify(f)});`)
+    .replace(/^export default /m, '__exports.default = ')
+    .replace(/^export \{([^}]+)\};$/m, (_m, n) => `Object.assign(__exports, {${n}});`)
+    .replace(/^export function (\w+)/gm, (_m, n) => { names.push(n); return `function ${n}`; });
+  const tail = names.map((n) => `__exports.${n} = ${n};`).join('\n');
+  const run = vm.runInContext(`(function (__exports, __import) {\n${src}\n${tail}\n})`, ctx, { filename: full });
+  run(exp, (f) => loadModule(path.relative(dir, path.resolve(path.dirname(full), f)), ctx));
+  return exp;
+}
 const tick = () => new Promise((r) => setImmediate(r));
 
 // ---------- apf-shim.js ----------
@@ -32,7 +58,7 @@ function loadShim(initial) {
   };
   const ctx = { chrome, console };
   ctx.self = ctx;
-  vm.runInNewContext(read('apf-shim.js'), ctx);
+  loadModule('lib/apf-shim.js', ctx).installApfShim(ctx);
   const fire = (key, newValue) => { for (const fn of listeners) fn({ [key]: newValue === undefined ? {} : { newValue } }, 'local'); };
   return { ctx, stored, sets, sent, fire, setReply: (r) => { reply = r; } };
 }
@@ -80,7 +106,7 @@ test('apf-shim: 続けて書いたとき、前の書き込みの知らせで写�
 test('apf-shim: 保存を読めなければ ready が失敗する（空のまま始めない）', async () => {
   const ctx = { console, chrome: { storage: { local: { get: () => Promise.reject(new Error('x')) }, onChanged: { addListener() {} } }, runtime: {} } };
   ctx.self = ctx;
-  vm.runInNewContext(read('apf-shim.js'), ctx);
+  loadModule('lib/apf-shim.js', ctx).installApfShim(ctx);
   await assert.rejects(ctx.GptApfShim.ready);
 });
 
@@ -102,7 +128,7 @@ test('apf-shim: GM_xmlhttpRequest は service worker に頼み、答えを onloa
   assert.deepEqual(got, [['load', 200, 'ok'], ['timeout'], ['error']]);
 });
 
-// ---------- background.js の通信の受け口 ----------
+// ---------- entrypoints/background.js の通信の受け口 ----------
 function loadBackground() {
   let listener = null;
   const fetched = [];
@@ -112,9 +138,7 @@ function loadBackground() {
     fetch: async (url, init) => { fetched.push({ url, init }); return { status: 200, text: async () => 'body' }; },
   };
   ctx.self = ctx;
-  ctx.importScripts = (f) => vm.runInContext(read(f), ctx);
-  vm.createContext(ctx);
-  vm.runInContext(read('background.js'), ctx);
+  loadModule('entrypoints/background.js', ctx).default.main();
   // 答えは vm の中で作られた物なので、比べられるよう JSON で作り直す
   const send = (msg, sender) => new Promise((res) => {
     const async = listener(msg, sender, (r) => res(JSON.parse(JSON.stringify(r))));
@@ -170,7 +194,7 @@ test('background: AS Patch Finder の頼みでブックマーク係（plan・app
   assert.equal(await b.send({ type: 'apply', hash: '#gpt-bookmarks=%7B%7D' }, AS), '（答えなし）');
 });
 
-// ---------- 版の受け渡し（ext-version.js） ----------
+// ---------- 版の受け渡し（lib/ext-version.js・entrypoints/ext-version.content.js） ----------
 function loadExtVersion({ hash, have } = {}) {
   const ctx = { console };
   ctx.self = ctx;
@@ -185,8 +209,9 @@ function loadExtVersion({ hash, have } = {}) {
       document: { body: {}, createElement: el, documentElement: { appendChild() {} }, addEventListener() {} },
     });
   }
-  vm.runInNewContext(read('ext-version.js'), ctx);
-  return { api: ctx.GptExtVersion, replaced, shown };
+  const api = loadModule('lib/ext-version.js', ctx);
+  if (hash !== undefined) loadModule('entrypoints/ext-version.content.js', ctx).default.main();
+  return { api, replaced, shown };
 }
 
 test('ext-version: 版の比べ方と、# の後ろの版の取り出し', () => {

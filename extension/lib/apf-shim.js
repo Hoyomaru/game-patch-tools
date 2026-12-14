@@ -3,9 +3,9 @@
 //   GM_setValue は写しと chrome.storage.local の両方に書く。ほかのタブの書き込みは chrome.storage.onChanged で写しに取り込む。
 // - 通信：GM_xmlhttpRequest は service worker（background.js）に頼んで fetch してもらう。
 //   行き先は DLsite の更新情報の API と、Ludifolio（127.0.0.1）の /api/as-results だけ（ほかは background.js が断る）。
-'use strict';
+// entrypoints/apf.content.js が、apf.js より先に installApfShim(self) を呼ぶ。
 /** @param {WindowOrWorkerGlobalScope} root */
-(function (root) {
+export function installApfShim(root) {
   const PREFIX = 'apf-';
   /** @type {Record<string, unknown>} */
   const copy = {};
@@ -72,4 +72,4 @@
   root.GM_setValue = GM_setValue;
   root.GM_xmlhttpRequest = GM_xmlhttpRequest;
   root.GptApfShim = { ready };
-})(self);
+}

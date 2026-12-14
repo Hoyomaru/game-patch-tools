@@ -10,7 +10,7 @@ description: ludifolio で変更を PR にしてマージまで運ぶ手順。�
 2. 変える。ファイルを足したら `CONTRIBUTING.md` の「ファイル」の表も直す。使う人に見える変更は `CHANGELOG.md` の「未リリース」に書く
 3. push の前に確かめる
    - いつも：`node --test "tests/*.test.js"`
-   - 拡張機能の JS を変えたら：`npx --yes @biomejs/biome@2.6.10 lint`・`npx --yes -p typescript@7.0.2 tsc -p tsconfig.json`
+   - 拡張機能の JS を変えたら：`npx --yes @biomejs/biome@2.6.10 lint`・`extension` で `npm run typecheck`・`npm run build`
    - `server/` を変えたら：`server/` で `cargo fmt --check`・`cargo clippy --all-targets -- -D warnings`・`cargo test`
    - 文書だけなら：`server/` で `cargo test -p owned-core --test repo_files`（もうないファイルを案内していないか）
 4. PR を作る

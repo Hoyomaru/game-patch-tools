@@ -1,6 +1,6 @@
 # 拡張機能「Ludifolio」（AS Patch Finder・ブックマーク係）
 
-Edge の拡張機能「Ludifolio」（`edge-extension/`）には、2 つの係が入っています。
+Edge の拡張機能「Ludifolio」（`extension/`）には、2 つの係が入っています。
 
 - **AS Patch Finder**：フォーラムの検索結果を作品ごとにまとめて、最新版をハイライトします（下の「[AS Patch Finder](#as-patch-finder)」）
 - **ブックマーク係**：同期がオンの Edge のブックマークを、Ludifolio に代わって書き換えます（[ブックマーク](bookmarks.md#edge-のブックマークを書き換えるとき拡張機能)）
@@ -11,7 +11,7 @@ Edge の拡張機能「Ludifolio」（`edge-extension/`）には、2 つの係�
 
 1. Edge のアドレス欄に `edge://extensions` と入れて開きます
 2. 左の下の「開発者モード」をオンにします（下の画像の ①）
-3. 上に出る「展開して読み込み」を押し（②）、Ludifolio のフォルダ（`Ludifolio.exe` のあるフォルダ）の中の `edge-extension` フォルダを選びます
+3. 上に出る「展開して読み込み」を押し（②）、Ludifolio のフォルダ（`Ludifolio.exe` のあるフォルダ）の中の `extension` フォルダを選びます（3.2.0 までは `edge-extension` でした。git で入れた人は、組み立てた `extension\.output\chrome-mv3` を選びます。[git を使う場合](install.md#インストール)）
 
 ![Edge の拡張機能の画面。① 左の下の「開発者モード」をオンにし、② 上の「展開して読み込み」を押す。読み込むと「Ludifolio」が並ぶ](images/extension-install-3.1.png)
 
@@ -24,9 +24,17 @@ Ludifolio を更新したら、`edge://extensions` で「Ludifolio」の「再�
 
 押し忘れていると、Ludifolio から AS や DLsite を開いたときに、ページの上に「拡張機能が古いままです」と出ます（Ludifolio が開く URL の `#` の後ろに、Ludifolio の中にある拡張機能の版を付けて渡し、拡張機能が自分の版と比べます。拡張機能 2.1.0 から）。
 
+**3.2.0 以前から 3.3.0 以降に更新するときだけ**は、拡張機能のフォルダの名前が `edge-extension` から `extension` に変わったので、「再読み込み」ではなく、次のようにします。
+
+1. 新しい ZIP を、いつもどおり同じフォルダに上書きで展開します（古い `edge-extension` フォルダは残ります）
+2. `edge://extensions` で、**「Ludifolio」の「削除」は押さず**に、「展開して読み込み」で新しい `extension` フォルダを選びます。今の「Ludifolio」が、新しいフォルダから読んだものに置き換わります
+3. 「Ludifolio」の版が 3.3.0 以上になったことを確かめたら、古い `edge-extension` フォルダは消してかまいません
+
+拡張機能の ID が同じなので、AS Patch Finder の保存（印・手元の版・自動検索の結果など）はそのまま残ります。「削除」を押すと保存も消えるので、押さないでください。古い `edge-extension` を読んだままだと、「拡張機能が古いままです」と出ます。
+
 - AS Patch Finder の保存（自動検索の結果・リスト・印・手元の版・DLsite の更新情報）は、拡張機能の保存領域（`chrome.storage.local`）に置きます。保存は拡張機能の ID ごとに分かれます
 - 拡張機能の ID は、3.1.0 から `kdgnakgbjhejkflgkjcnodfoloahhdjn` に決まっています（`manifest.json` の `key` で決まり、置いたフォルダでは変わりません）。前は置いたフォルダで ID が決まっていました
-- **3.0.0 以前から 3.1.0 に更新するときだけ**は、再読み込みではなく、`edge://extensions` で「Ludifolio」を「削除」してから、上の 3 で `edge-extension` フォルダを読み込み直します。ID が変わるので、AS Patch Finder の保存は空から始まります（「確認済み」「見送り」の印・手元の版・自動検索の結果は引き継ぎません）。2 つのリストは、Ludifolio の「照らし合わせ」の「持っていない作品を AS で検索」と、「更新」の「AS で更新を調べる」から開き直すと戻ります
+- **3.0.0 以前から 3.1.0 に更新するときだけ**は、再読み込みではなく、`edge://extensions` で「Ludifolio」を「削除」してから、上の 3 で拡張機能のフォルダ（そのときの名前は `edge-extension`）を読み込み直します。ID が変わるので、AS Patch Finder の保存は空から始まります（「確認済み」「見送り」の印・手元の版・自動検索の結果は引き継ぎません）。2 つのリストは、Ludifolio の「照らし合わせ」の「持っていない作品を AS で検索」と、「更新」の「AS で更新を調べる」から開き直すと戻ります
 - Tampermonkey 版から保存を移す仕組み（`apf-flag.js`・`apf-migrate.js`）は、拡張機能 2.2.0 で消しました。まだ Tampermonkey 版の保存を移していないときは、タグ `v2.1.0` の README の「Tampermonkey 版からの引っ越し」の手順で、その版の拡張機能を使って移してから更新します
 
 ## つながらないとき
@@ -46,7 +54,7 @@ AS のパネルに「Ludifolio に届きませんでした」「Ludifolio に断
 
 ## AS Patch Finder
 
-フォーラムの検索結果で、タイトルからバージョン・日付・作品コードを抜き出し、作品ごとにまとめて最新版をハイライトします。2.0.0 から、ブックマーク係と同じ Edge の拡張機能「Ludifolio」（`edge-extension/`）に入っています。前は Tampermonkey のユーザースクリプト（`as-patch-finder.user.js`）でした。ユーザースクリプトはリポジトリから消しました（最後の版 2.1.0 は、タグ `v2.1.0` に残っています）。
+フォーラムの検索結果で、タイトルからバージョン・日付・作品コードを抜き出し、作品ごとにまとめて最新版をハイライトします。2.0.0 から、ブックマーク係と同じ Edge の拡張機能「Ludifolio」（`extension/`）に入っています。前は Tampermonkey のユーザースクリプト（`as-patch-finder.user.js`）でした。ユーザースクリプトはリポジトリから消しました（最後の版 2.1.0 は、タグ `v2.1.0` に残っています）。
 
 以下の節の「（1.7.0〜）」などは、Tampermonkey 版のときの版です。
 

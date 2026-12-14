@@ -123,7 +123,8 @@ fn delete_edge_with_extension() {
     let WriteResult::NeedExtension { extension_dir, .. } = &x[0] else {
         panic!("{x:?}")
     };
-    assert!(extension_dir.ends_with("edge-extension"), "{x:?}");
+    // リポジトリでは、WXT が組み立てる所（Edge で読み込むフォルダ）を案内する
+    assert!(extension_dir.replace('\\', "/").ends_with("extension/.output/chrome-mv3"), "{x:?}");
 
     // It: 入れたと答えると、Edge で開く URL ができ、書き換わらなければ「変わった」が偽
     let p = SettingsPatch {

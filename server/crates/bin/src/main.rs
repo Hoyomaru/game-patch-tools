@@ -70,7 +70,8 @@ fn fail(data_dir: &Path, no_browser: bool, msg: &str) -> ! {
     std::process::exit(1)
 }
 
-/// 拡張機能（edge-extension/manifest.json）のある場所。exe の置き場から上へ探す（開発中は server\target\release の上）。
+/// 拡張機能のフォルダ（extension\）のある場所。exe の置き場から上へ探す（開発中は server\target\release の上）。
+/// 目印は、ZIP では extension\manifest.json（組み立てた物）、リポジトリでは extension\wxt.config.ts（組み立てる前でも見つかるように）。
 /// 見つからなければ exe の置き場。設定などは、この中の data\ に置く
 fn find_app_root() -> PathBuf {
     let exe = std::env::current_exe()
@@ -78,7 +79,10 @@ fn find_app_root() -> PathBuf {
         .and_then(|p| p.parent().map(Path::to_path_buf))
         .unwrap_or_else(|| PathBuf::from("."));
     exe.ancestors()
-        .find(|d| d.join("edge-extension").join("manifest.json").is_file())
+        .find(|d| {
+            let ext = d.join("extension");
+            ext.join("manifest.json").is_file() || ext.join("wxt.config.ts").is_file()
+        })
         .map(Path::to_path_buf)
         .unwrap_or(exe)
 }

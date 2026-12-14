@@ -3,7 +3,7 @@
 AI のエージェント（Claude Code・Codex など）がこのリポジトリで作業するときの手引き。Claude Code は `CLAUDE.md` からこのファイルを読む。
 決まった作業の手順は `.claude/skills/`（版を出す・PR を出す・画面を写す）、人が AI に頼むときの例は `docs/dev/prompts.md` にある。
 
-Ludifolio（Rust の `Ludifolio.exe`（`server/`）。画面は GPUI の窓で、HTTP は拡張機能などのための 3 本だけ受ける。手元の片付けは Node の `tools/clean.js`。PowerShell はもう使わない）と、Edge の拡張機能「Ludifolio」（`edge-extension/`。AS Patch Finder とブックマーク係。AS Patch Finder は前は Tampermonkey のユーザースクリプト）。
+Ludifolio（Rust の `Ludifolio.exe`（`server/`）。画面は GPUI の窓で、HTTP は拡張機能などのための 3 本だけ受ける。手元の片付けは Node の `tools/clean.js`。PowerShell はもう使わない）と、Edge の拡張機能「Ludifolio」（`extension/`。WXT で組み立てる。AS Patch Finder とブックマーク係。AS Patch Finder は前は Tampermonkey のユーザースクリプト）。
 使い方は README.md と docs/、ファイルの役割・文字コード・テストは CONTRIBUTING.md にある。触る前にそこを読む。
 
 ## 確かめるコマンド
@@ -11,9 +11,10 @@ Ludifolio（Rust の `Ludifolio.exe`（`server/`）。画面は GPUI の窓で�
 変えたら push の前にこれを通す（CI と同じもの）。
 
 ```
+cd extension && npm ci && cd ..   # 拡張機能の依存（最初と、package-lock.json が変わったとき）
 node --test "tests/*.test.js"   # 拡張機能（JS）のテスト
 npx --yes @biomejs/biome@2.6.10 lint   # JS の lint
-npx --yes -p typescript@7.0.2 tsc -p tsconfig.json   # 拡張機能の JS の型（JSDoc。組み立てはしない）
+cd extension && npm run typecheck && npm run build && cd ..   # 拡張機能の JS の型（JSDoc）と組み立て（WXT。.output/chrome-mv3）
 ```
 
 Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「テスト」にある Rust のコマンド（fmt・clippy・test）も通す。サーバーのテストは全部 Rust で、`cargo test` で回る。型のある操作と HTTP の 3 本（as-results・show・ping）は `server/crates/app/tests/`（exe を起動せず、画面と同じ操作や dispatch を直接呼ぶ）、exe そのものの動き（起動・二重起動・終わり方）は `server/crates/bin/tests/`（cargo が組み立てた exe をふだんと同じ形で起動する）。
@@ -39,7 +40,8 @@ Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「�
 - テストにドライブ文字（`E:` など）を決め打ちしない（CI で落ちる）。
 - 個人のデータ（`.gitignore` に並んでいるもの：設定・ライブラリの目録・ブックマークの写し・セーブの退避など）はコミットしない。テストのデータは作り物（架空の作品名・番号）だけを使う。
 - `bookmark-backups/` は「消したブックマーク＝持っている作品」の判定に使う。片付けや削除を勝手にしない。
-- 拡張機能（AS Patch Finder の本体 `edge-extension/apf.js` を含む）を変えたら `edge-extension/manifest.json` の `version` を上げる（`server/Cargo.toml` の `[workspace.package]` の `version` も同じ版にする。ちがうと `repo_files.rs` が落ちる）（Ludifolio がこの版を URL に付け、「再読み込み」を押し忘れた拡張機能が「古い」と知らせる）。Tampermonkey 版の `as-patch-finder.user.js` と、そこから保存を移す仕組み（`apf-flag.js`・`apf-migrate.js`）は消した（引っ越し用の最後の版 2.1.0 はタグ `v2.1.0` にある）。
-- `edge-extension/manifest.json` の `key` は消さない・作り直さない（拡張機能の ID が変わり、保存が読めなくなる。`repo_files.rs` が確かめる）。
+- 拡張機能（AS Patch Finder の本体 `extension/lib/apf.js` を含む）を変えたら `extension/package.json` の `version` を上げる（WXT が manifest の版にする。`server/Cargo.toml` の `[workspace.package]` の `version` も同じ版にする。ちがうと `repo_files.rs` が落ちる）（Ludifolio がこの版を URL に付け、「再読み込み」を押し忘れた拡張機能が「古い」と知らせる）。Tampermonkey 版の `as-patch-finder.user.js` と、そこから保存を移す仕組み（`apf-flag.js`・`apf-migrate.js`）は消した（引っ越し用の最後の版 2.1.0 はタグ `v2.1.0` にある）。
+- `extension/wxt.config.ts` の `key` は消さない・作り直さない（拡張機能の ID が変わり、保存が読めなくなる。`repo_files.rs` が確かめる）。
+- 拡張機能の組み立てた物（`extension/.output/`）は git に入れない。Release の ZIP には `release.yml` が組み立てて入れる。WXT の `entrypoints/` のファイルは組み立てのときに Node で読まれるので、ページやブラウザを触る処理は `main()` の中に書く（外に書くと組み立てが落ちる）。WXT は 0.x なので、上げるときは手で確かめる（Dependabot も自動でマージしない）。
 - AS Patch Finder の保存（`auto`）を変えるときは、必ず `mutateAuto(a => …)` を通す（読み直してから書く）。`auto` を直接書き換えて保存すると、AS のタブを 2 つ開いたときに、もう片方の結果や設定を消す。
 - 「開けないフォルダ」のテストを作るときは、`icacls` で自分に読めない（deny）を付けて作り、`finally` で外す。外さないと一時フォルダを消せない。

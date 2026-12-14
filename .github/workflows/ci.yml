@@ -1,5 +1,5 @@
 # push と pull request のたびに、次をチェックする。必須のチェックは js・build・rust・linux（ルールセット protect-main）。
-# - AS Patch Finder・拡張機能と手元の片付け（tools/clean.js）のテスト（node --test）・lint（Biome）・拡張機能の型（tsc）・構文：Ubuntu（js）
+# - AS Patch Finder・拡張機能と手元の片付け（tools/clean.js）のテスト（node --test）・lint（Biome）・拡張機能の型（tsc）と組み立て（WXT）・構文：Ubuntu（js）
 # - Ludifolio のサーバー（Rust。server\。GPUI の画面を含む）の組み立てと、ターミナルの窓を持たない exe か（build）：Windows
 # - サーバーの書き方と Rust のテスト（rust）：Windows。サーバーのテストは全部ここ（HTTP の振る舞い・exe そのものの動き・GPUI の画面の計算も）
 #   GPUI はまっさらからの組み立てに約 10 分かかるので、rust-cache を必ず使う
@@ -52,14 +52,24 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24.x'
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      # 拡張機能（extension\）の依存。WXT の型（.wxt\）も、ここで作られる（package.json の postinstall の wxt prepare）
+      - name: 拡張機能の依存（npm ci）
+        working-directory: extension
+        run: npm ci
       - name: JavaScript のテスト
         run: node --test "tests/*.test.js"
-      - name: JavaScript の lint（Biome。設定は biome.json。package.json は作らず、版を固定して npx で動かす）
+      - name: JavaScript の lint（Biome。設定は biome.json。根には package.json を作らず、版を固定して npx で動かす）
         run: npx --yes @biomejs/biome@2.6.10 lint
-      - name: 拡張機能の JavaScript の型（tsc。設定は tsconfig.json。.js のまま JSDoc で確かめ、組み立てはしない）
-        run: npx --yes -p typescript@7.0.2 tsc -p tsconfig.json
-      - name: JavaScript の構文
-        run: for f in edge-extension/*.js tools/*.js; do node --check "$f"; done
+      - name: 拡張機能の JavaScript の型（tsc。設定は extension/tsconfig.json。.js のまま JSDoc で確かめる）
+        working-directory: extension
+        run: npm run typecheck
+      - name: 拡張機能を組み立てられるか（WXT。extension/.output/chrome-mv3）
+        working-directory: extension
+        run: npm run build
+      - name: 手元の道具（tools\）の構文
+        run: for f in tools/*.js; do node --check "$f"; done
 
   # サーバーの exe（server\target\release\owned-web.exe。Ludifolio.exe の名前で置くもの）を、ふだんと同じ release で組み立てる
   build:

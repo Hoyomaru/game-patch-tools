@@ -1,0 +1,13 @@
+{
+  // 拡張機能の JavaScript の型の確かめ（npm run typecheck）。.js のまま JSDoc で書き、組み立ては WXT がする。
+  // .wxt/tsconfig.json は npm ci（wxt prepare）で作られる。defineBackground・defineContentScript の型はそこから来る
+  "extends": "./.wxt/tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "strict": false,
+    "noImplicitAny": true,
+    "noUncheckedIndexedAccess": false
+  },
+  "include": ["types.d.ts", ".wxt/wxt.d.ts", "entrypoints/**/*.js", "lib/**/*.js"]
+}

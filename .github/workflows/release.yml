@@ -1,7 +1,8 @@
 # タグ vX.Y.Z を push したら、Release を作る。順番は、下書きの Release を作る → ZIP を付ける → 公開する。
-# ZIP は使う人に要る物だけ（Ludifolio.exe・edge-extension・docs（docs/dev は除く）・README・CHANGELOG・LICENSE・THIRD-PARTY-LICENSES.html）。
+# ZIP は使う人に要る物だけ（Ludifolio.exe・extension・docs（docs/dev は除く）・README・CHANGELOG・LICENSE・THIRD-PARTY-LICENSES.html）。
+# extension は、WXT で組み立てた物（extension/.output/chrome-mv3 の中身）を入れる。元のファイル（extension/ の中）は入れない。
 # 開発の物（server・tests・tools など）は入れない。ソース一式は GitHub が自動で付ける「Source code」にある。
-# Release の説明は CHANGELOG.md のその版の欄から作る。欄がない・版が manifest.json と違うときは止める。
+# Release の説明は CHANGELOG.md のその版の欄から作る。欄がない・版が組み立てた manifest.json と違うときは止める。
 # 付け直したいときは、Actions の画面からタグを指定して動かす（同じ名前の ZIP は置き換える）
 name: Release
 
@@ -37,6 +38,15 @@ jobs:
       - name: ライセンスの一覧
         working-directory: server
         run: cargo about generate about.hbs -o target/THIRD-PARTY-LICENSES.html
+      # 拡張機能を WXT で組み立てる（extension/.output/chrome-mv3。版は extension/package.json から入る）
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.x'
+      - name: 拡張機能の組み立て
+        working-directory: extension
+        run: |
+          npm ci
+          npm run build
       # Actions は run の中身を BOM なしの一時ファイルにして動かすので、日本語を含むこの段は PowerShell 7（pwsh）で動かす
       - name: ZIP にまとめて Release を出す
         shell: pwsh
@@ -46,8 +56,9 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $ver = $env:TAG -replace '^v', ''
           # タグと拡張機能の版がそろっているか（Ludifolio は manifest の版を見て、↻ し忘れを知らせる）
-          $mv = (Get-Content edge-extension/manifest.json -Raw -Encoding utf8 | ConvertFrom-Json).version
-          if ($mv -ne $ver) { Write-Host "::error::タグ $env:TAG と manifest.json の版 $mv がちがいます"; exit 1 }
+          $extDir = (Resolve-Path extension/.output/chrome-mv3).Path
+          $mv = (Get-Content (Join-Path $extDir manifest.json) -Raw -Encoding utf8 | ConvertFrom-Json).version
+          if ($mv -ne $ver) { Write-Host "::error::タグ $env:TAG と組み立てた manifest.json の版 $mv がちがいます"; exit 1 }
           # Release の説明：CHANGELOG.md の「## [X.Y.Z]」から次の「## 」の前まで
           $lines = Get-Content CHANGELOG.md -Encoding utf8
           $start = [array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($l) $l.StartsWith("## [$ver]") })
@@ -64,13 +75,18 @@ jobs:
           $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
           if ($sub -ne 2) { Write-Host "::error::窓を持たない exe ではありません（サブシステム $sub）"; exit 1 }
           $zip = Join-Path $PWD "Ludifolio-$ver-windows-x64.zip"
-          git archive --format=zip --prefix=ludifolio/ -o $zip HEAD -- README.md CHANGELOG.md LICENSE edge-extension docs ':(exclude)docs/dev' ':(exclude)docs/_config.yml'
+          git archive --format=zip --prefix=ludifolio/ -o $zip HEAD -- README.md CHANGELOG.md LICENSE docs ':(exclude)docs/dev' ':(exclude)docs/_config.yml'
           if ($LASTEXITCODE) { exit 1 }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $z = [IO.Compression.ZipFile]::Open($zip, 'Update')
           try {
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $exe, 'ludifolio/Ludifolio.exe', 'Optimal')
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, (Resolve-Path server/target/THIRD-PARTY-LICENSES.html).Path, 'ludifolio/THIRD-PARTY-LICENSES.html', 'Optimal')
+            # 組み立てた拡張機能を ludifolio/extension/ に入れる（使う人は、このフォルダを Edge で「展開して読み込み」する）
+            foreach ($f in Get-ChildItem $extDir -Recurse -File) {
+              $rel = $f.FullName.Substring($extDir.Length + 1).Replace('\', '/')
+              [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $f.FullName, "ludifolio/extension/$rel", 'Optimal')
+            }
           } finally { $z.Dispose() }
           # 同じ中身を、版の入らない名前でも付ける（README から releases/latest/download/Ludifolio-windows-x64.zip で取れる）
           $latest = Join-Path $PWD 'Ludifolio-windows-x64.zip'
