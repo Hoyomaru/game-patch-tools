@@ -72,7 +72,7 @@ impl Paths {
     }
 
     /// Ludifolio が AS・DLsite を開く URL の後ろに、拡張機能の版を付ける（&gpt-ext=<版>）。
-    /// 拡張機能は自分の版と比べ、古ければ「↻ を押してください」と出す（付けた分は、ページが読む前に拡張機能が外す）
+    /// 拡張機能は自分の版と比べ、古ければ「再読み込みを押してください」と出す（付けた分は、ページが読む前に拡張機能が外す）
     pub fn with_extension_version(&self, url: &str) -> String {
         match self.extension_version() {
             Some(v) => format!("{url}&gpt-ext={v}"),
