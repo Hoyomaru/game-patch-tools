@@ -6,6 +6,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [3.2.0] - 2026-12-14
+
 ### 追加
 
 - 困ったときに見る所をまとめたページを足しました（[困ったとき](docs/troubleshooting.md)）
@@ -67,6 +69,7 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v3.1.0...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/Hoyomaru/ludifolio/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/Hoyomaru/ludifolio/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/Hoyomaru/ludifolio/releases/tag/v3.0.0
