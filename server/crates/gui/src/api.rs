@@ -3,6 +3,8 @@
 // （docs/dev/gpui-migration-design.md：最初は JSON のまま。画面ごとに型のある操作に置き換える）。
 // どちらも待つことがある（フォルダを選ぶ窓など）ので、画面のスレッドでは呼ばず、裏のスレッドから呼ぶ
 
+use owned_app::jobs::JobView;
+use owned_app::library::{Launch, LibraryView};
 use owned_app::server::{self, ApiError, App, Incoming};
 use owned_app::settings::{BrowserBookmarks, Settings, SettingsPatch};
 use owned_app::shell::FileKind;
@@ -92,6 +94,54 @@ impl Api {
         self.run("新しい版の知らせを書く", true, |app| {
             owned_app::version_check::act(app, a)
         })
+    }
+
+    // ---------- ライブラリ ----------
+
+    pub fn library(&self) -> Result<LibraryView, String> {
+        self.run("ライブラリを読む", false, owned_app::library::view)
+    }
+
+    /// 作品（key）の印とメモを書く
+    pub fn save_note(&self, key: &str, mark: &str, memo: &str) -> Result<(), String> {
+        self.run("印とメモを書く", true, |app| {
+            owned_app::library::save_note(app, key, mark, memo)
+        })
+    }
+
+    /// 作品を起動する。exe は選んだもの（空なら覚えたもの・1 つだけのもの）
+    pub fn launch(&self, path: &str, exe: &str) -> Result<Launch, String> {
+        self.run("作品を起動する", true, |app| owned_app::library::launch(app, path, exe))
+    }
+
+    /// ゲームフォルダの中のものをエクスプローラーで開く
+    pub fn open_folder(&self, path: &str) -> Result<(), String> {
+        self.run("フォルダを開く", true, |app| owned_app::updates::open_folder(app, path))
+    }
+
+    /// 作品を集め直す裏の処理を始める。答えは処理の id
+    pub fn start_collect(&self) -> Result<String, String> {
+        self.run("作品を集める", true, owned_app::library::start_collect)
+    }
+
+    /// 表紙を取る裏の処理を始める。答えは処理の id
+    pub fn start_covers(&self) -> Result<String, String> {
+        self.run("表紙を取る", true, owned_app::library::start_covers)
+    }
+
+    // ---------- 裏の処理 ----------
+
+    /// 裏の処理の様子
+    pub fn job_status(&self, id: &str) -> Result<JobView, String> {
+        self.run("裏の処理の様子を見る", false, |app| {
+            owned_app::server::job_status(app, id)
+        })?
+        .ok_or_else(|| "その処理はありません".to_string())
+    }
+
+    /// 裏の処理に「やめる」を頼む（終わっていれば何もしない）
+    pub fn job_cancel(&self, id: &str) -> Result<bool, String> {
+        self.run("裏の処理をやめる", false, |app| owned_app::server::job_cancel(app, id))
     }
 
     // ---------- 選ぶ窓 ----------

@@ -17,6 +17,7 @@ use crate::updates::{self, AsInfo, folder_version};
 use crate::values::{get_ci, items, ps_string, truthy};
 use chrono::{DateTime, Local, NaiveDateTime};
 use fancy_regex::Regex;
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -26,7 +27,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const DATE_FORMAT: &str = "%Y-%m-%dT%H:%M:%S";
 
 fn date_text(d: Option<NaiveDateTime>) -> Value {
-    d.map_or(Value::Null, |d| json!(d.format(DATE_FORMAT).to_string()))
+    d.map_or(Value::Null, |d| json!(date_str(d)))
+}
+
+fn date_str(d: NaiveDateTime) -> String {
+    d.format(DATE_FORMAT).to_string()
 }
 
 pub fn now_text() -> String {
@@ -495,9 +500,87 @@ fn exists(p: &str) -> bool {
     !p.is_empty() && Path::new(p).exists()
 }
 
+/// ライブラリの画面に渡すもの（GET /api/library の中身）
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryView {
+    pub scanned_at: Option<String>,
+    pub missing_dirs: Vec<String>,
+    pub unreadable_dirs: Vec<String>,
+    /// AS の結果を受け取った日時（まだなら None）
+    pub as_received_at: Option<String>,
+    pub marks: Vec<MarkView>,
+    pub items: Vec<ItemView>,
+}
+
+/// 印の値と名前
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MarkView {
+    pub value: String,
+    pub label: String,
+}
+
+/// 印の一覧（MARKS）を画面に渡す形にする
+pub fn mark_views() -> Vec<MarkView> {
+    MARKS
+        .iter()
+        .map(|(v, l)| MarkView {
+            value: v.to_string(),
+            label: l.to_string(),
+        })
+        .collect()
+}
+
+/// ライブラリの 1 行（画面に渡す形）
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemView {
+    /// 印とメモの鍵（番号。なければパス）
+    pub key: String,
+    pub path: String,
+    pub name: String,
+    /// 表紙を取ったときのお店の作品名（なければ name）
+    pub title: String,
+    pub code: String,
+    pub version: String,
+    pub is_archive: bool,
+    pub exists: bool,
+    /// まだ数えていなければ -1
+    pub size: i64,
+    pub modified: Option<String>,
+    pub saves: Option<SavesView>,
+    #[serde(rename = "as")]
+    pub as_info: Option<AsView>,
+    /// 表紙の URL（/covers/…）
+    pub cover: Option<String>,
+    pub mark: String,
+    pub memo: String,
+    pub exe: String,
+    pub playing: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SavesView {
+    pub count: i64,
+    pub bytes: i64,
+    pub latest: Option<String>,
+}
+
+/// AS の結果（その作品のぶん）
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AsView {
+    pub found: bool,
+    pub kind: String,
+    pub cmp: String,
+    /// AS で見つかった版
+    pub latest: String,
+    pub patch: bool,
+    pub url: String,
+}
+
 /// 目録の行に、AS の結果・印とメモ・表紙を付ける。あるかないかもここで確かめる。
 /// sessions（遊んでいるもの）にあれば playing を真にする
-pub fn library_dtos(items: &[Item], info: Option<&AsInfo>, notes: &Notes, covers: &CoverIndex, sessions: &Sessions) -> Vec<Value> {
+pub fn library_dtos(items: &[Item], info: Option<&AsInfo>, notes: &Notes, covers: &CoverIndex, sessions: &Sessions) -> Vec<ItemView> {
     items
         .iter()
         .map(|it| {
@@ -514,18 +597,37 @@ pub fn library_dtos(items: &[Item], info: Option<&AsInfo>, notes: &Notes, covers
                 };
                 format!("/covers/{}{v}", c.file)
             });
-            json!({
-                "key": key, "path": it.path, "name": it.name,
-                "title": c.filter(|c| !c.title.is_empty()).map_or(it.name.clone(), |c| c.title.clone()),
-                "code": it.code, "version": it.version, "isArchive": it.is_archive,
-                "exists": exists(&it.path), "size": it.size, "modified": date_text(it.modified),
-                "saves": it.saves.as_ref().map(|s| json!({ "count": s.count, "bytes": s.bytes, "latest": date_text(s.latest) })),
-                "as": a.map(|a| json!({ "found": a.found, "kind": a.kind, "cmp": a.cmp, "latest": a.version, "patch": a.patch, "url": a.url })),
-                "cover": cover,
-                "mark": n.map_or("", |n| n.mark.as_str()), "memo": n.map_or("", |n| n.memo.as_str()),
-                "exe": n.map_or("", |n| n.exe.as_str()),
-                "playing": sessions.contains_key(&key),
-            })
+            let note = |f: fn(&Note) -> &String| n.map(f).cloned().unwrap_or_default();
+            ItemView {
+                playing: sessions.contains_key(&key),
+                key,
+                path: it.path.clone(),
+                name: it.name.clone(),
+                title: c.filter(|c| !c.title.is_empty()).map_or(it.name.clone(), |c| c.title.clone()),
+                code: it.code.clone(),
+                version: it.version.clone(),
+                is_archive: it.is_archive,
+                exists: exists(&it.path),
+                size: it.size,
+                modified: it.modified.map(date_str),
+                saves: it.saves.as_ref().map(|s| SavesView {
+                    count: s.count,
+                    bytes: s.bytes,
+                    latest: s.latest.map(date_str),
+                }),
+                as_info: a.map(|a| AsView {
+                    found: a.found,
+                    kind: a.kind.clone(),
+                    cmp: a.cmp.clone(),
+                    latest: a.version.clone(),
+                    patch: a.patch,
+                    url: a.url.clone(),
+                }),
+                cover,
+                mark: note(|n| &n.mark),
+                memo: note(|n| &n.memo),
+                exe: note(|n| &n.exe),
+            }
         })
         .collect()
 }
@@ -943,12 +1045,15 @@ mod tests {
         );
         let mut s = Sessions::new();
         playtime::add_session(&mut s, "RJ01000060", r"C:\g\[RJ01000060] 館", 0, None, Local::now());
-        let d = &library_dtos(&[it], None, &n, &covers, &s)[0];
-        assert_eq!(d["title"], "館（DLsite）");
-        assert_eq!(d["cover"], "/covers/RJ01000060.jpg?v=2026-12-01T10%3A00%3A00");
+        let v = &library_dtos(&[it], None, &n, &covers, &s)[0];
+        assert_eq!(v.title, "館（DLsite）");
+        assert_eq!(v.cover.as_deref(), Some("/covers/RJ01000060.jpg?v=2026-12-01T10%3A00%3A00"));
+        assert!(v.playing);
+        assert!(!v.exists);
+        // 画面に渡す JSON の形（as は null。遊んだ秒数は付けない）
+        let d = serde_json::to_value(v).unwrap();
         assert_eq!(d.get("playSeconds"), None);
-        assert_eq!(d["playing"], true);
-        assert_eq!(d["exists"], false);
         assert_eq!(d["as"], Value::Null);
+        assert_eq!(d["isArchive"], false);
     }
 }

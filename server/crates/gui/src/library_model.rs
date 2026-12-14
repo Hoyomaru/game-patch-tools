@@ -2,6 +2,7 @@
 // web/lib/library.js と web/lib/format.js の、ライブラリで使うものと同じ中身
 
 use chrono::{Duration, NaiveDateTime};
+use owned_app::library::{ItemView, LibraryView};
 use serde_json::Value;
 use std::cmp::Ordering;
 use std::path::PathBuf;
@@ -10,7 +11,8 @@ use unicode_normalization::UnicodeNormalization;
 /// サーバーの日時の形（crates/core の library.rs の DATE_FORMAT）
 const DATE_FORMAT: &str = "%Y-%m-%dT%H:%M:%S";
 
-/// GET /api/library の中身
+/// ライブラリの一覧（owned_app::library::LibraryView を画面で使う形にしたもの）
+#[derive(Debug, PartialEq)]
 pub struct Data {
     pub scanned_at: Option<NaiveDateTime>,
     pub missing_dirs: Vec<String>,
@@ -21,13 +23,13 @@ pub struct Data {
     pub items: Vec<Item>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Saves {
     pub count: i64,
     pub latest: Option<NaiveDateTime>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct AsInfo {
     pub found: bool,
     pub kind: String,
@@ -37,7 +39,7 @@ pub struct AsInfo {
     pub url: String,
 }
 
-#[derive(Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Item {
     pub key: String,
     pub path: String,
@@ -73,7 +75,45 @@ pub fn date(v: &Value) -> Option<NaiveDateTime> {
     v.as_str().and_then(|s| NaiveDateTime::parse_from_str(s, DATE_FORMAT).ok())
 }
 
+fn date_of(s: &Option<String>) -> Option<NaiveDateTime> {
+    s.as_deref().and_then(|s| NaiveDateTime::parse_from_str(s, DATE_FORMAT).ok())
+}
+
 impl Item {
+    pub fn from_view(v: &ItemView) -> Item {
+        Item {
+            key: v.key.clone(),
+            path: v.path.clone(),
+            name: v.name.clone(),
+            title: v.title.clone(),
+            code: v.code.clone(),
+            version: v.version.clone(),
+            is_archive: v.is_archive,
+            exists: v.exists,
+            size: v.size,
+            modified: date_of(&v.modified),
+            saves: v.saves.as_ref().map(|s| Saves {
+                count: s.count,
+                latest: date_of(&s.latest),
+            }),
+            as_info: v.as_info.as_ref().map(|a| AsInfo {
+                found: a.found,
+                kind: a.kind.clone(),
+                cmp: a.cmp.clone(),
+                latest: a.latest.clone(),
+                patch: a.patch,
+                url: a.url.clone(),
+            }),
+            cover: v.cover.clone().filter(|s| s.starts_with("/covers/")),
+            cover_file: None,
+            mark: v.mark.clone(),
+            memo: v.memo.clone(),
+            playing: v.playing,
+        }
+    }
+
+    /// テスト用：JSON の一部から作る（足りないものは空）
+    #[cfg(test)]
     pub fn from_value(v: &Value) -> Item {
         let a = &v["as"];
         Item {
@@ -114,6 +154,19 @@ impl Item {
 }
 
 impl Data {
+    pub fn from_view(v: &LibraryView) -> Data {
+        Data {
+            scanned_at: date_of(&v.scanned_at),
+            missing_dirs: v.missing_dirs.clone(),
+            unreadable_dirs: v.unreadable_dirs.clone(),
+            as_received: v.as_received_at.is_some(),
+            marks: v.marks.iter().map(|m| (m.value.clone(), m.label.clone())).collect(),
+            items: v.items.iter().map(Item::from_view).collect(),
+        }
+    }
+
+    /// テスト用：JSON（GET /api/library の形）から作る
+    #[cfg(test)]
     pub fn from_value(v: &Value) -> Data {
         let strings = |x: &Value| -> Vec<String> {
             x.as_array()
@@ -461,6 +514,67 @@ mod tests {
 
     fn item(v: Value) -> Item {
         Item::from_value(&v)
+    }
+
+    /// 型から読んだものと、同じ中身を JSON（GET /api/library の形）にして読んだものが同じ
+    #[test]
+    fn from_view_same_as_json() {
+        use owned_app::library::{AsView, MarkView, SavesView};
+        let full = ItemView {
+            key: "RJ01000001".into(),
+            path: "D:\\G\\a".into(),
+            name: "a".into(),
+            title: "架空の作品".into(),
+            code: "RJ01000001".into(),
+            version: "1.02".into(),
+            is_archive: false,
+            exists: true,
+            size: 2048,
+            modified: Some("2026-11-30T08:00:00".into()),
+            saves: Some(SavesView {
+                count: 3,
+                bytes: 10,
+                latest: Some("2026-11-30T09:00:00".into()),
+            }),
+            as_info: Some(AsView {
+                found: true,
+                kind: String::new(),
+                cmp: "新しい版あり".into(),
+                latest: "1.10".into(),
+                patch: true,
+                url: "https://example.com/".into(),
+            }),
+            cover: Some("/covers/RJ01000001.jpg?v=x".into()),
+            mark: "later".into(),
+            memo: "途中".into(),
+            exe: String::new(),
+            playing: true,
+        };
+        let empty = ItemView {
+            key: "D:\\G\\b".into(),
+            modified: None,
+            saves: None,
+            as_info: None,
+            cover: Some("C:\\x.jpg".into()),
+            size: -1,
+            playing: false,
+            ..full.clone()
+        };
+        let v = LibraryView {
+            scanned_at: Some("2026-12-01T10:00:00".into()),
+            missing_dirs: vec!["X:\\Games".into()],
+            unreadable_dirs: vec![],
+            as_received_at: Some("2026-12-01T11:00:00".into()),
+            marks: vec![MarkView {
+                value: "later".into(),
+                label: "あとで".into(),
+            }],
+            items: vec![full, empty],
+        };
+        let (a, b) = (Data::from_view(&v), Data::from_value(&serde_json::to_value(&v).unwrap()));
+        assert_eq!(a, b);
+        assert!(a.as_received);
+        assert_eq!(a.items[1].cover, None);
     }
 
     #[test]

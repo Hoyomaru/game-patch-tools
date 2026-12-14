@@ -3,7 +3,8 @@
 // 処理は JobCtx に進み具合を書き、check_cancel() で区切りのよいところで止まる。戻り値が result になる
 
 use chrono::{DateTime, Local};
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 use std::any::Any;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -93,13 +94,45 @@ impl Job {
         self.cancel.store(true, Ordering::SeqCst)
     }
 
-    /// 画面に渡す形（id・kind・state・message・done・total・result・error）
-    pub fn dto(&self) -> Value {
+    /// 画面に渡す形
+    pub fn view(&self) -> JobView {
         let d = self.data();
-        json!({
-            "id": self.id, "kind": self.kind, "state": d.state.as_str(), "message": d.message,
-            "done": d.done, "total": d.total, "result": d.result, "error": d.error,
-        })
+        JobView {
+            id: self.id.clone(),
+            kind: self.kind.clone(),
+            state: d.state,
+            message: d.message.clone(),
+            done: d.done,
+            total: d.total,
+            result: d.result.clone(),
+            error: d.error.clone(),
+        }
+    }
+
+    /// 画面に渡す形の JSON（id・kind・state・message・done・total・result・error）
+    pub fn dto(&self) -> Value {
+        serde_json::to_value(self.view()).unwrap_or(Value::Null)
+    }
+}
+
+/// 裏の処理の様子（画面に渡す形）
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct JobView {
+    pub id: String,
+    pub kind: String,
+    pub state: JobState,
+    pub message: String,
+    pub done: i64,
+    pub total: i64,
+    /// 終わったときの結果（それまでは null）
+    pub result: Value,
+    /// 失敗したときの文言
+    pub error: String,
+}
+
+impl Serialize for JobState {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
     }
 }
 
@@ -350,6 +383,7 @@ pub fn panic_text(p: &Box<dyn std::any::Any + Send>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::time::{Duration, Instant};
 
     fn wait_idle(h: &JobHost) {

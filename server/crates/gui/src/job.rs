@@ -1,4 +1,4 @@
-// 裏の処理（/api/jobs）を始めて、終わるまで見守る。進み具合の帯と「やめる」（web/lib/job.js に当たるもの）。
+// 裏の処理（App の jobs。様子は Api::job_status）を始めて、終わるまで見守る。進み具合の帯と「やめる」（web/lib/job.js に当たるもの）。
 // ライブラリ（集める・表紙を取る）と更新（AS で調べる・新しい版を取り込む）で使う
 
 use crate::api::Api;
@@ -7,6 +7,7 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use owned_app::jobs::JobState;
 use serde_json::Value;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,12 +34,35 @@ pub trait JobPage: Sized + 'static {
     fn job(&mut self) -> &mut Option<Job>;
 }
 
-/// 裏の処理を始め（POST path に body を送る）、終わるまで進み具合を出す。終わったら done を呼ぶ。
-/// 同じ画面でほかの処理が動いていれば、始めずに done に Err（BUSY）を渡す
+/// 裏の処理を始める操作（答えは処理の id）。裏のスレッドで呼ぶ
+pub trait Begin: FnOnce(&Api) -> Result<String, String> + Send + 'static {}
+impl<F: FnOnce(&Api) -> Result<String, String> + Send + 'static> Begin for F {}
+
+/// 裏の処理を始め（POST path に body を送る）、終わるまで進み具合を出す（まだ型のある操作にしていない画面のため）
 pub fn start<T: JobPage>(
     page: &mut T,
     path: &'static str,
     body: Value,
+    title: &str,
+    window: &mut Window,
+    cx: &mut Context<T>,
+    done: impl FnOnce(&mut T, Result<Value, String>, &mut Window, &mut Context<T>) + 'static,
+) {
+    let begin = move |api: &Api| {
+        let started = api.call("POST", path, Some(&body))?;
+        started["id"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| "処理を始められませんでした。".to_string())
+    };
+    start_with(page, begin, title, window, cx, done);
+}
+
+/// 裏の処理を begin で始め、終わるまで進み具合を出す。終わったら done に結果を渡す。
+/// 同じ画面でほかの処理が動いていれば、始めずに done に Err（BUSY）を渡す
+pub fn start_with<T: JobPage>(
+    page: &mut T,
+    begin: impl Begin,
     title: &str,
     window: &mut Window,
     cx: &mut Context<T>,
@@ -59,7 +83,7 @@ pub fn start<T: JobPage>(
     });
     cx.notify();
     cx.spawn_in(window, async move |this, cx| {
-        let r = follow(api, path, body, cancel, &this, cx).await;
+        let r = follow(api, begin, cancel, &this, cx).await;
         let _ = this.update_in(cx, |this, window, cx| {
             *this.job() = None;
             done(this, r, window, cx);
@@ -71,47 +95,45 @@ pub fn start<T: JobPage>(
 
 async fn follow<T: JobPage>(
     api: Api,
-    path: &'static str,
-    body: Value,
+    begin: impl Begin,
     cancel: Arc<AtomicBool>,
     this: &WeakEntity<T>,
     cx: &mut AsyncWindowContext,
 ) -> Result<Value, String> {
     let a = api.clone();
-    let started = cx
-        .background_executor()
-        .spawn(async move { a.call("POST", path, Some(&body)) })
-        .await?;
-    let id = started["id"]
-        .as_str()
-        .ok_or_else(|| "処理を始められませんでした。".to_string())?
-        .to_string();
+    let id = cx.background_executor().spawn(async move { begin(&a) }).await?;
     let mut cancel_sent = false;
     loop {
         cx.background_executor().timer(POLL).await;
         if cancel.load(Ordering::Relaxed) && !cancel_sent {
             cancel_sent = true;
-            let (a, p) = (api.clone(), format!("/api/jobs/{id}/cancel"));
+            let (a, id) = (api.clone(), id.clone());
             // 終わっていれば何もしない
-            let _ = cx.background_executor().spawn(async move { a.call("POST", &p, None) }).await;
+            let _ = cx.background_executor().spawn(async move { a.job_cancel(&id) }).await;
         }
-        let (a, p) = (api.clone(), format!("/api/jobs/{id}"));
-        let j = cx.background_executor().spawn(async move { a.get(&p) }).await?;
+        let (a, i) = (api.clone(), id.clone());
+        let j = cx.background_executor().spawn(async move { a.job_status(&i) }).await?;
         let _ = this.update(cx, |this, cx| {
             if let Some(job) = this.job() {
-                if let Some(msg) = j["message"].as_str().filter(|s| !s.is_empty() && !cancel_sent) {
-                    job.message = msg.to_string();
+                if !j.message.is_empty() && !cancel_sent {
+                    job.message = j.message.clone();
                 }
-                job.done = j["done"].as_i64().unwrap_or(0);
-                job.total = j["total"].as_i64().unwrap_or(0);
+                job.done = j.done;
+                job.total = j.total;
             }
             cx.notify();
         });
-        match j["state"].as_str() {
-            Some("done") => return Ok(j["result"].clone()),
-            Some("cancelled") => return Err(CANCELLED.into()),
-            Some("failed") => return Err(j["error"].as_str().unwrap_or("うまくいきませんでした。").to_string()),
-            _ => {}
+        match j.state {
+            JobState::Done => return Ok(j.result),
+            JobState::Cancelled => return Err(CANCELLED.into()),
+            JobState::Failed => {
+                return Err(if j.error.is_empty() {
+                    "うまくいきませんでした。".to_string()
+                } else {
+                    j.error
+                });
+            }
+            JobState::Running => {}
         }
     }
 }
