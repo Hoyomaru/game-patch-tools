@@ -290,7 +290,8 @@ self.GptApfShim.ready.then(function () {
     const info = { latest, basis: '', patchOnly: patches.length > 0, byTitle: byTitle.length > 0, count: cands.length, mixed: isMixed(cands) };
     if (latest) latest.isLatest = true;
     if (latest && cands.length > 1) info.basis = decidedBy(latest, sorted[1]);
-    list.sort((a, b) => (b.isLatest - a.isLatest) || (b.hasCode - a.hasCode) || (!!b.byTitle - !!a.byTitle) || newer(b, a));
+    const n = v => (v ? 1 : 0);
+    list.sort((a, b) => (n(b.isLatest) - n(a.isLatest)) || (n(b.hasCode) - n(a.hasCode)) || (n(b.byTitle) - n(a.byTitle)) || newer(b, a));
     return { list, ...info };
   }
 
@@ -640,7 +641,7 @@ self.GptApfShim.ready.then(function () {
   // 検索語に入っている作品コード（RJ番号で検索したときなど）
   function queryCodes() {
     const p = new URLSearchParams(location.search);
-    const q = [p.get('q'), p.get('keywords'), document.querySelector('input[name=keywords]')?.value].filter(Boolean).join(' ');
+    const q = [p.get('q'), p.get('keywords'), /** @type {HTMLInputElement | null} */ (document.querySelector('input[name=keywords]'))?.value].filter(Boolean).join(' ');
     return (q.match(/\b(?:RJ|VJ|BJ|RE)\d{6,8}\b/gi) || []).map(c => c.toUpperCase());
   }
 
@@ -761,10 +762,10 @@ self.GptApfShim.ready.then(function () {
       status(`ページを読み込み中…（${n + 1}/${MAX_EXTRA_PAGES}）`);
       try {
         const res = await fetch(url, { credentials: 'same-origin', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-        if (!res.ok) throw new Error(res.status);
+        if (!res.ok) throw new Error(String(res.status));
         const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
         const base = rows.length;
-        doc.querySelectorAll(`${LIST_SEL} > ${ROW_SEL}`).forEach((li, i) => {
+        /** @type {NodeListOf<HTMLElement>} */ (doc.querySelectorAll(`${LIST_SEL} > ${ROW_SEL}`)).forEach((li, i) => {
           li.dataset.apfIndex = String(base + i);
           list.appendChild(document.adoptNode(li));
         });
@@ -778,7 +779,7 @@ self.GptApfShim.ready.then(function () {
       refresh();
       if (url && n < MAX_EXTRA_PAGES) await new Promise(r => setTimeout(r, PAGE_DELAY_MS));
     }
-    document.querySelectorAll('.pageNav').forEach(p => { p.style.opacity = '.4'; });
+    /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.pageNav')).forEach(p => { p.style.opacity = '.4'; });
     btn.textContent = url ? `さらに読み込む（あと最大${MAX_EXTRA_PAGES}ページ）` : '全ページ読み込み済み';
     btn.disabled = !url;
   }
@@ -803,19 +804,21 @@ self.GptApfShim.ready.then(function () {
       <button type="button" data-act="more">残りのページも読み込む</button>
       <span class="apf-status"></span>`;
     statusEl = bar.querySelector('.apf-status');
-    bar.querySelector('[data-k=sort]').value = state.sort;
-    bar.querySelector('[data-k=dim]').checked = state.dim;
-    bar.querySelector('[data-k=hideOld]').checked = state.hideOld;
-    bar.querySelector('[data-k=hideReq]').checked = state.hideReq;
-    bar.querySelector('[data-k=filter]').value = state.filter;
+    /** @type {HTMLSelectElement} */ (bar.querySelector('[data-k=sort]')).value = state.sort;
+    const input = k => /** @type {HTMLInputElement} */ (bar.querySelector(`[data-k=${k}]`));
+    input('dim').checked = state.dim;
+    input('hideOld').checked = state.hideOld;
+    input('hideReq').checked = state.hideReq;
+    input('filter').value = state.filter;
     bar.addEventListener('input', e => {
-      const k = e.target.dataset.k;
+      const t = /** @type {HTMLInputElement | HTMLSelectElement} */ (e.target);
+      const k = t.dataset.k;
       if (!k) return;
-      state[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+      state[k] = t instanceof HTMLInputElement && t.type === 'checkbox' ? t.checked : t.value;
       if (k !== 'filter') save();
       refresh();
     });
-    const more = bar.querySelector('[data-act=more]');
+    const more = /** @type {HTMLButtonElement} */ (bar.querySelector('[data-act=more]'));
     if (!nextPageUrl(document)) { more.textContent = '全ページ表示中'; more.disabled = true; }
     more.addEventListener('click', () => loadMore(more));
     return bar;
@@ -1166,6 +1169,7 @@ self.GptApfShim.ready.then(function () {
     const r = auto.returnTo;
     if (!r || returnBlocked || auto.list !== 'owned' || Date.now() - r.at > RETURN_TTL_MS || typeof GM_xmlhttpRequest !== 'function') return Promise.resolve('');
     const failed = () => { const first = !returnFailed; returnFailed = true; if (first && !done) autoMsg(msgText); res0(''); };
+    /** @type {(v: string) => void} */
     let res0 = () => {};
     // 合言葉を断られた（Ludifolio を起動し直した）ら、この送り先にはもう送らない（毎回すべての結果を送り直さない）
     const blocked = () => { returnBlocked = true; autoMsg(msgText); res0(''); };
@@ -1632,7 +1636,7 @@ self.GptApfShim.ready.then(function () {
       const t = item.querySelector('.structItem-title');
       const a = t?.querySelector('a[href^="/threads/"]');
       if (!t || !a || t.querySelector('.apf-fb')) continue;
-      const code = codeIn(a.textContent, item.querySelector('a.thread-thumbnail-link')?.title, safeDecode(a.getAttribute('href')));
+      const code = codeIn(a.textContent, /** @type {HTMLAnchorElement | null} */ (item.querySelector('a.thread-thumbnail-link'))?.title, safeDecode(a.getAttribute('href')));
       const bs = code ? workBadges(code) : [];
       if (bs.length) t.append(el('span', { class: 'apf-fb' }, ' ', ...bs));
     }

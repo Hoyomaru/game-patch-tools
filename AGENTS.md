@@ -13,6 +13,7 @@ Ludifolio（Rust の `Ludifolio.exe`（`server/`）。画面は GPUI の窓で�
 ```
 node --test "tests/*.test.js"   # 拡張機能（JS）のテスト
 npx --yes @biomejs/biome@2.6.10 lint   # JS の lint
+npx --yes -p typescript@7.0.2 tsc -p tsconfig.json   # 拡張機能の JS の型（JSDoc。組み立てはしない）
 ```
 
 Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「テスト」にある Rust のコマンド（fmt・clippy・test）も通す。サーバーのテストは全部 Rust で、`cargo test` で回る。HTTP の振る舞いは `server/crates/app/tests/`（exe を起動せず dispatch を直接呼ぶ）、exe そのものの動き（起動・二重起動・終了・`-Restore`）は `server/crates/bin/tests/`（cargo が組み立てた exe を起動する）。

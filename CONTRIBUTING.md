@@ -28,7 +28,8 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `edge-extension/` | Edge の拡張機能「Ludifolio」。ブックマーク係（同期がオンの Edge のブックマークを書き換える。`ops.js`・`content.js`）と AS Patch Finder（`apf.js`）。`background.js` は両方の service worker |
 | `edge-extension/apf.js` | AS Patch Finder の本体（前の Tampermonkey 版 `as-patch-finder.user.js` から移したもの。「解析」と「表示」の印の間を tests/ が読み込む） |
 | `edge-extension/apf-shim.js` | Tampermonkey の `GM_getValue`・`GM_setValue`・`GM_xmlhttpRequest` の代わり（保存は `chrome.storage.local`、通信は `background.js` に頼む） |
-| `edge-extension/ext-version.js` | Ludifolio が URL に付けた `&gpt-ext=<版>` を、ページが読む前に外し、拡張機能のほうが古ければ「↻ を押してください」と出す |
+| `edge-extension/ext-version.js` | Ludifolio が URL に付けた `&gpt-ext=<版>` を、ページが読む前に外し、拡張機能のほうが古ければ「再読み込みを押してください」と出す |
+| `tsconfig.json`・`types/edge-extension.d.ts` | 拡張機能の JavaScript の型の確かめ（`tsc`。下の「テスト」）の設定と、拡張機能が使う `chrome.*`・`GM_*` の型。確かめるファイルは `tsconfig.json` の `include` に並べる。`@types/chrome` は入れず（package.json を作らないため）、使う所だけを `types/edge-extension.d.ts` に書く |
 | `edge-extension/icons/` | 拡張機能のアイコン（16・32・48・128） |
 | `server/crates/core/src/version_check.rs` | Ludifolio 自身の新しい版の知らせの中身（版を比べる・7 日たったか・GitHub の答えを読む・`fetch_latest`）。道順（`GET`・`POST /api/version-check`、`data\update-check.json`）は `server/crates/app/src/version_check.rs`。道順は 1 つずつ順に動くので、GitHub に尋ねるのは画面（`server/crates/gui/src/api.rs` の `check_version_now`）が裏のスレッドで行い、結果を `Action::record` で書く |
 | `.github/ISSUE_TEMPLATE/` | issue のフォーム（`bug_report.yml`。日本語。版は必須）と、空の issue を止めて docs へ案内する `config.yml` |
@@ -69,6 +70,12 @@ JavaScript は Biome の lint でも確かめます（設定は `biome.json`。�
 
 ```
 npx --yes @biomejs/biome@2.6.10 lint
+```
+
+拡張機能の JavaScript は、TypeScript の `tsc` で型も確かめます（`tsconfig.json`。ファイルは .js のままで、組み立てはしません）。型は JSDoc のコメント（`/** @type {HTMLInputElement} */ (…)` など）で書きます。今は `apf.js`・`apf-shim.js` だけを、ゆるい設定（`strict: false`）で確かめています。`chrome.*`・`GM_*` を新しく使ったら、`types/edge-extension.d.ts` にその型を足します。
+
+```
+npx --yes -p typescript@7.0.2 tsc -p tsconfig.json
 ```
 
 Rust 版のサーバーは、書き方（rustfmt・clippy）と Rust のテスト（`cargo test`）でも確かめます。Rust 版は前の PowerShell 版と同じ答えになるように書き直し、段 8 までは同じ入力（作品名・気になるリスト・フォルダ・AS の結果・取り込みの計画・ライブラリ・ブックマークなど）を両方に通して比べていました。前の版を消したので、その比べるテストも消しました。.NET Framework と Rust で文字の扱いがちがう所（小文字にする表・NFKC・正規表現の文字の組）は、PowerShell 5.1 で全部の文字を試して作った表（`server/crates/core/src/dotnet_tables.rs`）で合わせています。作品名の `&amp;` などを戻す表（`server/crates/core/src/html_entities.rs`）は、.NET Framework の表から写したものです。PowerShell 5.1 の `Sort-Object` と同じ並べ替え（同じ値のものの並びも）は `server/crates/core/src/values.rs` の `ps_sort` です。
