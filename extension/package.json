@@ -8,10 +8,12 @@
     "build": "wxt build",
     "zip": "wxt zip",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "postinstall": "wxt prepare"
+    "postinstall": "wxt prepare",
+    "test": "vitest run"
   },
   "devDependencies": {
     "typescript": "7.0.2",
+    "vitest": "5.1.2",
     "wxt": "0.21.5"
   }
 }

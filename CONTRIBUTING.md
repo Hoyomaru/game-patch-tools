@@ -12,7 +12,8 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `CONTRIBUTING.md` | この手引き（ファイルの役割・文字コード・テスト・版を出す・片付け） |
 | `CHANGELOG.md` | 版ごとの変わったこと。Release の説明はここから作る（下の「版を出す」） |
 | `.github/dependabot.yml`・`.github/workflows/dependabot-auto-merge.yml` | GitHub Actions の版を毎月まとめて上げる PR（Dependabot）と、その PR に auto-merge を付ける仕組み。メジャーの更新は付けずに残すので、中身を見てから手でマージする |
-| `tests/` | JavaScript のテスト（`node --test`。下の「テスト」）。`as-patch-finder.test.js` は AS Patch Finder の「解析」、`apf-extension.test.js` は `apf-shim.js` と `background.js` の通信の受け口と版の受け渡し、`bookmark-ops.test.js` はブックマーク係の `ops.js`、`clean.test.js` は `tools/clean.js` |
+| `tests/` | 手元の片付け（`tools/clean.js`）のテスト（`node --test`。下の「テスト」） |
+| `extension/tests/`・`extension/vitest.config.ts` | 拡張機能のテスト（Vitest。下の「テスト」）。`as-patch-finder.test.js` は AS Patch Finder の「解析」、`apf-shim.test.js` は `apf-shim.js`（保存の写しと通信を頼む所）、`background.test.js` は `background.js` の通信の受け口、`ext-version.test.js` は版の受け渡し、`bookmark-ops.test.js` はブックマーク係の判定（`bookmark-ops.js`） |
 | `.github/workflows/release.yml` | タグ `vX.Y.Z` の push で、Release を出して ZIP を付ける（下の「版を出す」） |
 | `docs/` | 使い方のページ（作業ごと。目次は `docs/README.md`。困ったときに見る所と不具合の知らせ方は `docs/troubleshooting.md`） |
 | `server/about.toml`・`server/about.hbs` | Release の ZIP に入れるライセンスの一覧（`THIRD-PARTY-LICENSES.html`）を `cargo about` で作るときの設定（使ってよいライセンス）とひな形。新しい依存のライセンスが `accepted` になければ、CI の `build` が落ちる。足してよいかを確かめてから足す |
@@ -65,7 +66,14 @@ AS Patch Finder は 1 作品調べるたびに全部の結果を送ってくる�
 
 ## テスト
 
-AS Patch Finder のバージョンの読み取りや最新の判定、拡張機能のブックマーク係（`extension/lib/bookmark-ops.js`）、手元の片付け（`tools/clean.js`）を変えたら、次のコマンドで確かめます（Node.js 22 以上。22・24 はフォルダを渡すと読めないので、ファイルを glob で渡します）。拡張機能のテストは、`extension/` のファイル（ES module）を vm の中で動かします。
+拡張機能（AS Patch Finder のバージョンの読み取りや最新の判定、ブックマーク係の判定、通信の受け口など）を変えたら、`extension/` で Vitest のテストを回します（`extension/tests/`。最初に下の `npm ci` が要ります）。`chrome.*` は WXT の作り物（`fakeBrowser`。保存はメモリーの中で、テストごとに `fakeBrowser.reset()` でまっさらにする）になり、`defineBackground` などは自動で読み込まれます。
+
+```
+cd extension
+npm test
+```
+
+手元の片付け（`tools/clean.js`）を変えたら、根で `node --test` を回します（Node.js 22 以上。22・24 はフォルダを渡すと読めないので、ファイルを glob で渡します）。
 
 ```
 node --test "tests/*.test.js"
@@ -110,7 +118,7 @@ cd ..
 
 組み立ての設定は 2 つあります（`server/Cargo.toml`）。ふだんの `--release`（手元で使う exe と CI の `build`）は LTO をかけず、ソースを変えたあとの組み立てが速い（約 10 秒）。配る exe は `--profile dist`（LTO あり。`server\target\dist\owned-web.exe`）で、Release のときだけ組み立てます（一から 1〜2 分かかり、exe は 1 割ほど小さい）。Rust のテストと clippy は debug で回します（数秒で終わり、数のあふれも調べる）。debug のデバッグ情報は行番号だけ（依存のクレートは持たない）にして、`server\target` を小さくしています（テストの組み立ては一から約 6.7 GB → 約 3.0 GB）。デバッガで変数を見たいときは、`server/Cargo.toml` の `[profile.dev]` の `debug` を外します。
 
-GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の node のテスト・lint・拡張機能の型と組み立て・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめます。Rust の書き方とテスト（サーバーのテストは全部ここ）はジョブ `rust`、Linux で組み立てて Linux で回せるテストを回すのはジョブ `linux` です。必須のチェックは `js`・`build`・`rust`・`linux` です。`build` と `rust` は、依存のクレートの組み立てをキャッシュします（`Swatinem/rust-cache`。保存は main のときだけ）。`build` は、Release の ZIP に入れるライセンスの一覧が作れるか（`cargo about`）も確かめます。
+GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の拡張機能のテスト（Vitest）と node のテスト・lint・拡張機能の型と組み立て・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめます。Rust の書き方とテスト（サーバーのテストは全部ここ）はジョブ `rust`、Linux で組み立てて Linux で回せるテストを回すのはジョブ `linux` です。必須のチェックは `js`・`build`・`rust`・`linux` です。`build` と `rust` は、依存のクレートの組み立てをキャッシュします（`Swatinem/rust-cache`。保存は main のときだけ）。`build` は、Release の ZIP に入れるライセンスの一覧が作れるか（`cargo about`）も確かめます。
 
 PR で変わったのが文書だけ（`docs/`・`*.md`・`LICENSE`・`.github/SECURITY.md`・`.github/ISSUE_TEMPLATE/`）のときは、ジョブ `changes` がそれを見分け、`build`・`linux` を飛ばし、`rust` は文書を読むテスト（`repo_files.rs`）だけを回します。飛ばしたジョブは「通った」扱いなので、そのままマージできます。main への push では、いつも全部を回します。
 

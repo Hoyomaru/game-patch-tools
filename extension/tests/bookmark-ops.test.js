@@ -1,10 +1,9 @@
 // 拡張機能「Ludifolio」のブックマーク係の判定部分（extension/lib/bookmark-ops.js）のテスト。
-// 実行: node --test "tests/*.test.js"（Node.js 22 以上。22・24 はフォルダを渡すと読めないので、ファイルを glob で渡す）
+// 実行: extension フォルダで npm test（Vitest）
 // 作品名はすべて架空のものです。
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const ops = require('../extension/lib/bookmark-ops.js');
+import assert from 'node:assert/strict';
+import { test } from 'vitest';
+import * as ops from '../lib/bookmark-ops.js';
 
 const u = (code) => `https://www.dlsite.com/maniax/work/=/product_id/${code}.html`;
 const bm = (id, code, title) => ({ id, title: title || `架空 ${code}`, url: u(code) });
