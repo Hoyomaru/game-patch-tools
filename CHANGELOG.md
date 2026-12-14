@@ -1,6 +1,6 @@
 # 変わったこと
 
-Ludifolio（Windows のアプリと Edge の拡張機能）の版ごとの変わったことです。形は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に合わせています。版の番号は、Ludifolio の exe（`server/Cargo.toml`）と拡張機能（`edge-extension/manifest.json`）の版です。
+Ludifolio（Windows のアプリと Edge の拡張機能）の版ごとの変わったことです。形は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に合わせています。版の番号は、Ludifolio の exe（`server/Cargo.toml`）と拡張機能（`extension/package.json`。3.2.0 までは `edge-extension/manifest.json`）の版です。
 
 Release の説明は、ここのその版の欄から作ります。出す前の変更は「未リリース」に書きます。
 
@@ -8,6 +8,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ### 変更
 
+- **拡張機能のフォルダの名前を `edge-extension` から `extension` に変えました**。更新するときは、`edge://extensions` で「Ludifolio」の「削除」は押さずに、「展開して読み込み」で新しい `extension` フォルダを選び直します。ID が同じなので、AS Patch Finder の保存はそのまま残ります。古い `edge-extension` フォルダは、そのあと消してかまいません（[拡張機能](docs/extension.md#入れ方更新)）
+- 拡張機能を WXT という道具で組み立てるようにしました（あとで Firefox にも出せるようにするため）。動きは変わりません。ZIP の `extension` は組み立てた物です。git で入れた人は、`extension` フォルダで `npm ci` → `npm run build` を回し、`extension\.output\chrome-mv3` を読み込みます（[入れ方](docs/install.md#インストール)）
 - Edge のブックマークを戻すとき、Edge が終わるのを Ludifolio の中で待つようにしました（前は別のプロセスが待っていました）。待っている様子はブックマークの画面の上の帯に出し、「やめる」も帯のものを使います（[ブックマーク](docs/bookmarks.md)）
 - Edge が終わるのを待っている間に Ludifolio の窓を閉じると、確かめてから、戻さずに終わるようにしました（前は Ludifolio を閉じても、裏で待って戻していました）
 - Edge が終わるのを待っている間は、ほかの処理（集める・照らし合わせなど）を始められなくなりました

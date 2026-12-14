@@ -8,7 +8,7 @@ use crate::fsx;
 use crate::server::{ApiError, App};
 use crate::settings::read_json;
 
-/// 今の Ludifolio の版（server/Cargo.toml の workspace の版。edge-extension/manifest.json の版とそろえる）
+/// 今の Ludifolio の版（server/Cargo.toml の workspace の版。extension/package.json の版（拡張機能の manifest の版になる）とそろえる）
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 fn now() -> i64 {

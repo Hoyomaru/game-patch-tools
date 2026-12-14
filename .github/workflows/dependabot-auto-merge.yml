@@ -17,14 +17,15 @@ jobs:
     steps:
       - id: meta
         uses: dependabot/fetch-metadata@v3
-      - name: メジャー以外なら auto-merge を付ける
-        if: steps.meta.outputs.update-type != 'version-update:semver-major'
+      # wxt（拡張機能を組み立てる道具）は 0.x なので、小さな上げでも壊れることがある。いつも手で確かめてからマージする
+      - name: メジャー以外で、wxt でなければ auto-merge を付ける
+        if: steps.meta.outputs.update-type != 'version-update:semver-major' && steps.meta.outputs.dependency-names != 'wxt'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
         run: gh pr merge --auto --squash "$PR_URL"
-      - name: メジャーの更新は残す
-        if: steps.meta.outputs.update-type == 'version-update:semver-major'
+      - name: メジャーの更新と wxt は残す
+        if: steps.meta.outputs.update-type == 'version-update:semver-major' || steps.meta.outputs.dependency-names == 'wxt'
         env:
           NAMES: ${{ steps.meta.outputs.dependency-names }}
-        run: echo "メジャーの更新（$NAMES）なので auto-merge は付けません。中身を見てから手でマージしてください"
+        run: echo "メジャーの更新か wxt（$NAMES）なので auto-merge は付けません。中身を見てから手でマージしてください"

@@ -1,7 +1,7 @@
 # 拡張機能を WXT へ移す（設計）
 
 2026-12-14 に検討を始めたもの（作業の一覧の B）。GPUI の後片付け（A。#117〜#121）のあとに始める。
-下の「決めたこと」の形で進める。段 0 で確かめたことは「段 0 で確かめたこと」にある。次は段 1。
+下の「決めたこと」の形で進める。段 0・段 1 で確かめたことは、それぞれの節にある。次は段 2。
 
 ## なぜ移すか
 
@@ -60,9 +60,31 @@
 - 一時プロファイルでは、起動し直すと拡張機能が読み込まれなかった。開発者モードの設定が起動のときに外れるため（試し方の事情。ふだんの Edge は開発者モードがオンのまま）
 - 使う人への案内：**「削除」は押さない。** 新しい ZIP を展開し、`edge://extensions` で `ludifolio/extension` を「展開して読み込み」する。古い `edge-extension` フォルダは、そのあと消してよい
 
-### 組み立てた物が今と同じに動くか → 段 1 で確かめる
+### 組み立てた物が今と同じに動くか → 段 1 で確かめた（下）
 
-今の JavaScript を WXT の形に移さないと確かめられない（それが段 1 の中身）ので、段 1 の PR で確かめる。上と同じく一時プロファイルの Edge を CDP で動かし、DLsite・AS のページは CDP の `Fetch` で作り物（架空の作品）のページに差し替える。最後に、ふだんの Edge で手でも確かめる。
+## 段 1 で確かめたこと（2026-12-14）
+
+組み立てた物（`extension/.output/chrome-mv3`）を、段 0 と同じく一時プロファイルの Edge 160 に CDP で読み込み、AS・DLsite のページを CDP の `Fetch` で作り物（架空の作品）のページに差し替えて確かめた。外へ出ないよう、`--host-resolver-rules` で AS・DLsite の名前を 127.0.0.1 に向けた。Ludifolio の代わりに、`/api/as-results` を受けるだけの小さなサーバーを立てた。26 項目すべて今と同じだった。
+
+| 確かめたこと | 結果 |
+| --- | --- |
+| 読み込み・ID | 読み込めた。ID は今と同じ `kdgnakgbjhejkflgkjcnodfoloahhdjn`（`key` が入っている）。出てきた manifest は、版のほかは前の `manifest.json` と同じ中身 |
+| 版の知らせ（ext-version） | `&gpt-ext=` を外す。自分より新しい版なら「古いままです」を出し、同じ版なら出さない |
+| 検索結果の整理 | 整理バーが出て、行を読み、最新に印が付く |
+| 保存 | `GM_setValue` が `chrome.storage.local` に入る |
+| 自動検索と、Ludifolio へ送る | 「開始」で AS を引き、結果を保存し、background が `POST /api/as-results`（合言葉つき）で送った |
+| DLsite の作品ページ | AS の結果の箱が出る（最新の版と、手元の版との比べ） |
+| ブックマーク係 | パネルに何をするかが出て、「実行する」（人が押したのと同じ入力）で足した。もう一度開くと「当てはまるものはありません」。パネルは閉じた shadow root のまま |
+| ページへの漏れ | ページの側に `postMessage` は届かない（下の `noScriptStartedPostMessage`） |
+
+移すときに決めたこと・わかったこと：
+
+- WXT は組み立てのときに `entrypoints/` のファイルを Node で読む。ページやブラウザを触る処理は `main()` の中に入れた（`lib/` の部品は関数にして、`main()` から呼ぶ）
+- WXT は content script が始まったことを、ページへ `window.postMessage` で知らせる（拡張機能の ID が入る）。前はページに何も見せていなかったので、`noScriptStartedPostMessage: true` で止めた。`document` へのカスタムイベントは残る（名前に ID が入るので、知らないページからは聞けない）
+- ブックマーク係のパネルの入口を `bookmarks.content.js` にすると、根の `.gitignore` の `Bookmarks*`（Windows の git は大文字・小文字を区別しない）に当たって git に入らない（`repo_files.rs` が見つけた）。`bookmark-panel.content.js` にした
+- WXT は `chrome` をグローバルに型付けしない（`browser` を `import` する形）。段 1 では `chrome.*` の手書きの型（`extension/types.d.ts`）をそのまま使い、`tsc` は `extension/tsconfig.json`（`.wxt/tsconfig.json` を引き継ぐ）で回す
+- テスト（`node --test`）は、`extension/` の ES module を vm の中で動かす小さな読み込み役を `tests/apf-extension.test.js` に置いた（段 2 で Vitest にするときに消す）。`tests/bookmark-ops.test.js` は Node の `require(esm)` で読む
+- Ludifolio は、`extension/manifest.json` があれば `extension/`（ZIP）、なければ `extension/.output/chrome-mv3`（リポジトリ）を拡張機能のフォルダとして見る。置き場の目印は `extension/manifest.json` か `extension/wxt.config.ts`
 
 ## 形
 
@@ -75,7 +97,7 @@ extension/                 ← 今の edge-extension/ のかわり（拡張機�
   tsconfig.json            ← .wxt/tsconfig.json を引き継ぐ
   entrypoints/
     background.ts          ← 今の background.js
-    bookmarks.content.ts   ← 今の content.js（DLsite の maniax。ブックマーク係のパネル）
+    bookmark-panel.content.ts ← 今の content.js（DLsite の maniax。ブックマーク係のパネル。bookmarks… は .gitignore に当たるのでこの名前）
     apf.content.ts         ← 今の apf-shim.js＋apf.js（AS・DLsite の作品ページ）
     ext-version.content.ts ← 今の ext-version.js（document_start）
   lib/
@@ -93,7 +115,7 @@ extension/                 ← 今の edge-extension/ のかわり（拡張機�
   .output/・.wxt/・node_modules/   ← .gitignore で外す
 ```
 
-- `content_scripts` の 3 つのまとまりは、今の `matches`・`run_at` をそのまま `defineContentScript` に移す。今は `ops.js` と `content.js` を 1 つのまとまりで読んでいるが、WXT では `bookmarks.content.ts` が `lib/bookmark-ops.ts` を `import` する形になる
+- `content_scripts` の 3 つのまとまりは、今の `matches`・`run_at` をそのまま `defineContentScript` に移す。今は `ops.js` と `content.js` を 1 つのまとまりで読んでいるが、WXT では `bookmark-panel.content.ts` が `lib/bookmark-ops.ts` を `import` する形になる
 - `wxt.config.ts` の manifest は今の `manifest.json` の中身を移す。`key` は Edge・Chrome のときだけ、`gecko.id` は Firefox のときだけ入れる。`bookmarks` の権限も Edge・Chrome のときだけ（Firefox ではブックマーク係を入れない。段 4）
 - 組み立ては縮めない（`vite: () => ({ build: { minify: false } })`）。Edge の開発者ツールでエラーの場所を読めるように
 
@@ -117,7 +139,7 @@ extension/                 ← 今の edge-extension/ のかわり（拡張機�
 | 段 | すること | 動き |
 | --- | --- | --- |
 | 0 | この設計書と、試作で、同じ `key` の拡張機能を別のフォルダから「展開して読み込み」したとき保存（`chrome.storage.local`）が残るかを確かめる（済み。残る） | 変わらない |
-| 1 | WXT に載せる。組み立てた物でブックマーク係と AS Patch Finder が今と同じに動くかも、ここで確かめる（「段 0 で確かめたこと」）。`edge-extension/` を `extension/` に移し、**JavaScript のまま**で WXT の形（`entrypoints/`・`lib/`・`public/`）にする。`importScripts` と `self.Gpt*` のグローバルは `import`・`export` にする。`apf-shim.js` は `apf.content.js` から先に読む形で残す。サーバー・`repo_files.rs`・CI・`release.yml`・README・docs/extension.md・CONTRIBUTING.md・AGENTS.md を直す。テストは `node --test` のまま、読む場所だけ直す（`apf.js` の印の間を読むのも今のまま）。版を上げる | 同じ（ZIP のフォルダ名だけ変わる） |
+| 1 | （済み。今と同じに動く）WXT に載せる。組み立てた物でブックマーク係と AS Patch Finder が今と同じに動くかも、ここで確かめる（「段 0 で確かめたこと」）。`edge-extension/` を `extension/` に移し、**JavaScript のまま**で WXT の形（`entrypoints/`・`lib/`・`public/`）にする。`importScripts` と `self.Gpt*` のグローバルは `import`・`export` にする。`apf-shim.js` は `apf.content.js` から先に読む形で残す。サーバー・`repo_files.rs`・CI・`release.yml`・README・docs/extension.md・CONTRIBUTING.md・AGENTS.md を直す。テストは `node --test` のまま、読む場所だけ直す（`apf.js` の印の間を読むのも今のまま）。版を上げる | 同じ（ZIP のフォルダ名だけ変わる） |
 | 2 | テストを Vitest にする。`tests/apf-extension.test.js`・`as-patch-finder.test.js`・`bookmark-ops.test.js` を `extension/tests/` へ。`chrome` の作り物（`vm` の中に置く物）は `fakeBrowser` にする | 変わらない |
 | 3 | TypeScript にする。`apf.js` を `lib/apf/` に分け、テストは印の間の切り出しをやめて部品を直接 `import` する。`apf-shim.js` をなくす（`GM_getValue` などをやめ、`lib/apf/store.ts` と `fetch.ts` を直接呼ぶ。保存の写しの仕組みと `mutateAuto` は残す）。`innerHTML`（2 か所）をやめる。`strict: true` にする。`types/edge-extension.d.ts` はデータの形だけを `lib/` の型に移して消す。`chrome.*` を `browser.*` にする | 変わらない（保存のキーと形は変えない） |
 | 4 | （後回し）Firefox。AS Patch Finder だけを入れる（下の「Firefox で考えること」） | Firefox で使える |

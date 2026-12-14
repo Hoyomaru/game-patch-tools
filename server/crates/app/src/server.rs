@@ -10,7 +10,7 @@ use crate::web;
 use chrono::NaiveDateTime;
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 
@@ -42,10 +42,22 @@ pub struct Paths {
     pub version_check: PathBuf,
 }
 
+/// Edge で「展開して読み込み」する拡張機能のフォルダ。
+/// Release の ZIP では extension\（組み立てた物がそのまま入っていて、manifest.json がある）、
+/// リポジトリでは extension\.output\chrome-mv3（npm run build で WXT が組み立てる所。extension\ は元のファイル）
+pub fn extension_dir(app_root: &Path) -> PathBuf {
+    let dir = app_root.join("extension");
+    if dir.join("manifest.json").is_file() {
+        dir
+    } else {
+        dir.join(".output").join("chrome-mv3")
+    }
+}
+
 impl Paths {
     pub fn new(app_root: PathBuf, data_dir: PathBuf) -> Paths {
         Paths {
-            extension: app_root.join("edge-extension"),
+            extension: extension_dir(&app_root),
             lock: data_dir.join("owned-web.lock"),
             covers: data_dir.join("covers"),
             settings: data_dir.join("owned-gui-settings.json"),
@@ -61,7 +73,8 @@ impl Paths {
         }
     }
 
-    /// Ludifolio の中にある拡張機能の版（edge-extension/manifest.json の version）。読めない・形が違えば None
+    /// Ludifolio の中にある拡張機能の版（拡張機能のフォルダの manifest.json の version）。読めない・形が違えば None。
+    /// リポジトリで npm run build する前は、manifest.json がないので None（URL に版を付けない）
     pub fn extension_version(&self) -> Option<String> {
         let text = std::fs::read_to_string(self.extension.join("manifest.json")).ok()?;
         let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
@@ -528,6 +541,14 @@ mod tests {
             write(bad);
             assert_eq!(p.extension_version(), None, "{bad}");
         }
+        // リポジトリ（extension\ に manifest.json がない）なら、WXT が組み立てる所を見る
+        assert_eq!(p.extension, root.join("extension").join(".output").join("chrome-mv3"));
+        // ZIP（extension\ に組み立てた物がそのまま入っている）なら、extension\ を見る
+        std::fs::create_dir_all(root.join("extension")).unwrap();
+        std::fs::write(root.join("extension").join("manifest.json"), "{\"version\": \"3.3.0\"}").unwrap();
+        let zip = Paths::new(root.clone(), root.join("data"));
+        assert_eq!(zip.extension, root.join("extension"));
+        assert_eq!(zip.extension_version().as_deref(), Some("3.3.0"));
         let _ = std::fs::remove_dir_all(&root);
     }
 

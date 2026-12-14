@@ -21,7 +21,7 @@ pub use owned_core::testutil::long_temp_dir as temp_dir;
 const PORT: u16 = 18700;
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-/// リポジトリの根（拡張機能 edge-extension/ のある所）
+/// リポジトリの根（拡張機能 extension/ のある所）
 pub fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap()
 }

@@ -20,19 +20,23 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `docs/_config.yml`・`docs/favicon.ico` | GitHub Pages（https://hoyomaru.github.io/ludifolio/）の設定とタブのアイコン（`ludifolio.ico` の写し）。Pages は main の `docs/` をそのまま公開する（`docs/dev` は除く）。目次の `docs/README.md` がトップになる。docs から docs の外へのリンクは、Pages と ZIP で切れないよう GitHub の URL で書く。ZIP には入れない |
 | `docs/images/` | README と docs の画像。画面の画像は、作品名・表紙・番号をすべて作り物で撮り、名前に版を入れる（`main-3.1.png` なら 3.1 の画面）。`extension-install-*.png`・`extension-reload-*.png` は Edge の拡張機能の画面（ほかの拡張機能が入っていない、まっさらな Edge の利用者データで撮る。赤い枠と番号は後から描く）、`banner.png` は README の頭のバナー、`logo.svg` はロゴ（白い線の L）の元 |
 | `server/crates/bin/build.rs`・`server/crates/bin/assets/ludifolio.ico` | exe に入れるアイコンと名前（Windows で組み立てるときだけ。GPUI は窓のアイコンも exe の番号 1 のアイコンから読む） |
-| `tools/make-icon.py` | `ludifolio.ico` と拡張機能のアイコン（`edge-extension/icons/icon*.png`）を作り直す（Python と Pillow が要る）。ロゴの形を変えたら、`logo.svg` とこのファイルの点を両方直す |
+| `tools/make-icon.py` | `ludifolio.ico` と拡張機能のアイコン（`extension/public/icons/icon*.png`）を作り直す（Python と Pillow が要る）。ロゴの形を変えたら、`logo.svg` とこのファイルの点を両方直す |
 | `docs/dev/` | 開発の設計の記録（`gpui-migration-design.md`・`restore-in-process-design.md`・`http-three-paths-design.md`・`wxt-migration-design.md`）と、AI に作業を頼むときの例（`prompts.md`）。Pages と ZIP には載せない |
 | `AGENTS.md`・`CLAUDE.md` | AI のエージェントが作業するときの手引き（確かめるコマンド・進め方・気をつけること）。中身は `AGENTS.md` にあり、`CLAUDE.md` は Claude Code がそれを読むための 1 行（`@AGENTS.md`）だけ |
 | `.claude/skills/` | AI のエージェントが決まった作業をするときの手順（`pr`：PR を出す、`release`：版を出す、`screenshot`：docs の画面の画像を撮る。撮るための `cdp.mjs`・`mark.py` も） |
 | `Ludifolio.exe` | Ludifolio の本体（`server/` を組み立てた物。GPUI の窓を開き、ターミナルの窓は出さない）。Release の ZIP に入っている。git には入らない（git で使うときは、`server/` で `cargo build --release` を回し、`server\target\release\owned-web.exe` を写す） |
 | `tools/clean.js` | 手元の作業フォルダを片付ける（Node.js。下の「片付け」）。リポジトリの中身と個人のデータには触らない。git の出力を読む部分のテストは `tests/clean.test.js` |
 | `server/` | 画面のサーバー（Rust。前の PowerShell 版を書き直したもの。組み立てた物を `Ludifolio.exe` の名前で置く）。Cargo の Workspace で、根の `server/Cargo.toml` に依存の版と組み立ての設定をまとめ、中身は今は `server/crates/bin`（exe：起動）、`server/crates/app`（App の状態と道順・後始末・終わり方）、`server/crates/http`（HTTP の受け口）、`server/crates/core`（判定などの中身）、`server/crates/net`（ネットから取る）、`server/crates/platform`（OS の部品）の 6 つと、GPUI の画面 `server/crates/gui`（`docs/dev/gpui-migration-design.md`）。土台（待ち受け・合言葉・二重起動の防止・裏の処理・合図が途絶えたら終わる）と、作品名の整え・似かたの計算・設定の API・照らし合わせ（気になるリストの読み込み・手元の候補集め・確かめた対応）・ブックマークを消す API・更新（AS の結果の受け取り・持っている作品集め・版を直す・戻す・新しい版の取り込み）・ライブラリ（目録・印とメモ・起動・表紙・遊んでいる作品の見張り）・フォルダ名をそろえる・重なった作品・まとめて追加・AS で見つかった作品をまとめる・バックアップから戻す（裏の処理。Edge のときは、Edge が終わるのを待って戻す。`server/crates/app/src/edge_restore.rs`）・フォルダやファイルを選ぶ窓（エクスプローラーと同じ形）・初めてのときにデスクトップへ置くショートカット（置き場の `owned-first-run.done` で 1 回だけにする） |
-| `edge-extension/` | Edge の拡張機能「Ludifolio」。ブックマーク係（同期がオンの Edge のブックマークを書き換える。`ops.js`・`content.js`）と AS Patch Finder（`apf.js`）。`background.js` は両方の service worker |
-| `edge-extension/apf.js` | AS Patch Finder の本体（前の Tampermonkey 版 `as-patch-finder.user.js` から移したもの。「解析」と「表示」の印の間を tests/ が読み込む） |
-| `edge-extension/apf-shim.js` | Tampermonkey の `GM_getValue`・`GM_setValue`・`GM_xmlhttpRequest` の代わり（保存は `chrome.storage.local`、通信は `background.js` に頼む） |
-| `edge-extension/ext-version.js` | Ludifolio が URL に付けた `&gpt-ext=<版>` を、ページが読む前に外し、拡張機能のほうが古ければ「再読み込みを押してください」と出す |
-| `tsconfig.json`・`types/edge-extension.d.ts` | 拡張機能の JavaScript の型の確かめ（`tsc`。下の「テスト」）の設定と、拡張機能が使う `chrome.*`・`GM_*` の型と、ファイルをまたいで使うデータの形（ブックマーク係の頼み、AS Patch Finder の保存など）。確かめるファイルは `tsconfig.json` の `include` に並べる（今は `edge-extension/*.js` すべて）。`@types/chrome` は入れず（package.json を作らないため）、使う所だけを `types/edge-extension.d.ts` に書く |
-| `edge-extension/icons/` | 拡張機能のアイコン（16・32・48・128） |
+| `extension/` | Edge の拡張機能「Ludifolio」の元（WXT で組み立てる。`docs/dev/wxt-migration-design.md`）。`npm run build` で `extension/.output/chrome-mv3/` に組み立てた物ができ、Edge ではそれを読み込む。`.output/`・`.wxt/`（WXT が作る型）・`node_modules/` は git に入れない |
+| `extension/package.json`・`package-lock.json` | 拡張機能の版（WXT が manifest の `version` にする。`server/Cargo.toml` の版とそろえる）と、組み立ての道具（`wxt`・`typescript`）。`npm ci` のときに `wxt prepare` で `.wxt/` を作る |
+| `extension/wxt.config.ts` | manifest の中身（名前・説明・`key`・権限・アイコン）と、組み立てを縮めない設定。`key` は Edge・Chrome のときだけ入れる |
+| `extension/entrypoints/` | 入口。`background.js`（service worker。ブックマーク係の書き換えと、AS Patch Finder の通信の受け口）、`bookmark-panel.content.js`（ブックマーク係のパネル）、`apf.content.js`（AS Patch Finder を始める）、`ext-version.content.js`（Ludifolio が URL に付けた `&gpt-ext=<版>` をページが読む前に外し、拡張機能のほうが古ければ「再読み込みを押してください」と出す）。どのページで動くか（`matches`・`runAt`）は各ファイルに書く。ページやブラウザを触る処理は `main()` の中に書く（組み立てのときに Node で読まれるため） |
+| `extension/lib/bookmark-ops.js` | ブックマーク係の判定（何を消す・足す・移すか。画面もブラウザも触らない） |
+| `extension/lib/apf.js` | AS Patch Finder の本体（前の Tampermonkey 版 `as-patch-finder.user.js` から移したもの。「解析」と「表示」の印の間を tests/ が読み込む） |
+| `extension/lib/apf-shim.js` | Tampermonkey の `GM_getValue`・`GM_setValue`・`GM_xmlhttpRequest` の代わり（保存は `chrome.storage.local`、通信は `background.js` に頼む） |
+| `extension/lib/ext-version.js` | 版を比べる・URL の `#` から版を外す（`ext-version.content.js` とテストが使う） |
+| `extension/tsconfig.json`・`extension/types.d.ts` | 拡張機能の JavaScript の型の確かめ（`tsc`。下の「テスト」）の設定と、拡張機能が使う `chrome.*`・`GM_*` の型と、ファイルをまたいで使うデータの形（ブックマーク係の頼み、AS Patch Finder の保存など）。`chrome.*` は使う所だけを `types.d.ts` に書く（段 3 で TypeScript にするとき、WXT の `browser` の型にする） |
+| `extension/public/icons/` | 拡張機能のアイコン（16・32・48・128） |
 | `server/crates/core/src/version_check.rs` | Ludifolio 自身の新しい版の知らせの中身（版を比べる・7 日たったか・GitHub の答えを読む・`fetch_latest`）。道順（`GET`・`POST /api/version-check`、`data\update-check.json`）は `server/crates/app/src/version_check.rs`。道順は 1 つずつ順に動くので、GitHub に尋ねるのは画面（`server/crates/gui/src/api.rs` の `check_version_now`）が裏のスレッドで行い、結果を `Action::record` で書く |
 | `.github/ISSUE_TEMPLATE/` | issue のフォーム（`bug_report.yml`。日本語。版は必須）と、空の issue を止めて docs へ案内する `config.yml` |
 | `docs/dev/http-three-paths-design.md` | HTTP の道順を拡張機能と 2 つ目の起動が使う 3 本だけにし、テストを画面と同じ型のある操作で確かめ、`-TestApi` をなくす設計 |
@@ -61,26 +65,35 @@ AS Patch Finder は 1 作品調べるたびに全部の結果を送ってくる�
 
 ## テスト
 
-AS Patch Finder のバージョンの読み取りや最新の判定、拡張機能のブックマーク係（`edge-extension/ops.js`）、手元の片付け（`tools/clean.js`）を変えたら、次のコマンドで確かめます（Node.js 22 以上。追加のインストールは不要。22・24 はフォルダを渡すと読めないので、ファイルを glob で渡します）。
+AS Patch Finder のバージョンの読み取りや最新の判定、拡張機能のブックマーク係（`extension/lib/bookmark-ops.js`）、手元の片付け（`tools/clean.js`）を変えたら、次のコマンドで確かめます（Node.js 22 以上。22・24 はフォルダを渡すと読めないので、ファイルを glob で渡します）。拡張機能のテストは、`extension/` のファイル（ES module）を vm の中で動かします。
 
 ```
 node --test "tests/*.test.js"
+```
+
+拡張機能は WXT で組み立てます（`extension/`。Node.js 22 以上）。最初と `package-lock.json` が変わったときに `npm ci` を回し（WXT の型 `.wxt/` もできる）、変えたら `npm run build` で組み立てて、Edge の `edge://extensions` で「再読み込み」を押します。Edge には `extension\.output\chrome-mv3` を読み込みます。WXT の開発の起動（`wxt` / `npm run dev`。別のプロファイルの Edge を開く）は使いません。
+
+```
+cd extension
+npm ci
+npm run build
 ```
 
 サーバー（`server/`）を変えたら、下の Rust のテスト（`cargo test`）で確かめます。
 
 サーバーのテストは全部 Rust です（前は Pester。`docs/dev/gpui-migration-design.md` の段 6 で移し、最後に残った起動 `owned-start.ps1` のテストは、起動ごと消しました）。サーバーの振る舞いのテスト（`server/crates/app/tests/*.rs`。共通の部品は `server/crates/app/tests/common/mod.rs`）は、exe を起動せずに App を作って、画面と同じ型のある操作を呼びます（HTTP で来る 3 本は `dispatch` を直接呼ぶ）。`cargo test` で回ります。exe そのものを動かすテスト（起動・二重起動・合図が途絶えたら終わる・port がふさがっている・本物の HTTP の頭など）は `server/crates/bin/tests/*.rs` で、cargo が組み立てた exe をふだんと同じ形で起動します（Windows だけ）。Edge のブックマークを戻す処理のテストは、Edge の代わりに PING.EXE を毎回ちがう名前で写したものを使います（部品は `server/crates/app/tests/common/mod.rs` の `FakeWait`）。exe を起動するテストは同じプロセスの中で同時に動くので、テストごとに別の port を使います。Rust は https://rustup.rs から入れます。
 
-JavaScript は Biome の lint でも確かめます（設定は `biome.json`。書式は見ません）。package.json は作らず、版を固定して npx で動かします。指摘が誤りのときは、その行に `biome-ignore` と理由を書きます。
+JavaScript は Biome の lint でも確かめます（設定は `biome.json`。書式は見ません。`.ts` も見ます）。根には package.json を作らず、版を固定して npx で動かします。指摘が誤りのときは、その行に `biome-ignore` と理由を書きます。
 
 ```
 npx --yes @biomejs/biome@2.6.10 lint
 ```
 
-拡張機能の JavaScript は、TypeScript の `tsc` で型も確かめます（`tsconfig.json`。ファイルは .js のままで、組み立てはしません）。型は JSDoc のコメント（`/** @type {HTMLInputElement} */ (…)` など）で書きます。`edge-extension/` の .js をすべて確かめます。設定はゆるめ（`strict: false`）ですが、`noImplicitAny` は入れているので、関数の引数や、あとで値を入れる変数には型を書きます（書かないと `any` になり、エラーになります）。`chrome.*`・`GM_*` を新しく使ったら、`types/edge-extension.d.ts` にその型を足します。ファイルをまたいで使うデータの形（ブックマーク係の頼みと答え、AS Patch Finder のスレッド・検索結果・保存など）も、同じファイルに書いてあります。保存の形を変えたら、そこも直します。
+拡張機能の JavaScript は、TypeScript の `tsc` で型も確かめます（`extension/tsconfig.json`。WXT の `.wxt/tsconfig.json` を引き継ぐ。ファイルは .js のまま）。型は JSDoc のコメント（`/** @type {HTMLInputElement} */ (…)` など）で書きます。`extension/entrypoints/`・`extension/lib/` の .js をすべて確かめます。設定はゆるめ（`strict: false`）ですが、`noImplicitAny` は入れているので、関数の引数や、あとで値を入れる変数には型を書きます（書かないと `any` になり、エラーになります）。`chrome.*`・`GM_*` を新しく使ったら、`extension/types.d.ts` にその型を足します。ファイルをまたいで使うデータの形（ブックマーク係の頼みと答え、AS Patch Finder のスレッド・検索結果・保存など）も、同じファイルに書いてあります。保存の形を変えたら、そこも直します。
 
 ```
-npx --yes -p typescript@7.0.2 tsc -p tsconfig.json
+cd extension
+npm run typecheck
 ```
 
 Rust 版のサーバーは、書き方（rustfmt・clippy）と Rust のテスト（`cargo test`）でも確かめます。Rust 版は前の PowerShell 版と同じ答えになるように書き直し、段 8 までは同じ入力（作品名・気になるリスト・フォルダ・AS の結果・取り込みの計画・ライブラリ・ブックマークなど）を両方に通して比べていました。前の版を消したので、その比べるテストも消しました。.NET Framework と Rust で文字の扱いがちがう所（小文字にする表・NFKC・正規表現の文字の組）は、PowerShell 5.1 で全部の文字を試して作った表（`server/crates/core/src/dotnet_tables.rs`）で合わせています。作品名の `&amp;` などを戻す表（`server/crates/core/src/html_entities.rs`）は、.NET Framework の表から写したものです。PowerShell 5.1 の `Sort-Object` と同じ並べ替え（同じ値のものの並びも）は `server/crates/core/src/values.rs` の `ps_sort` です。
@@ -97,20 +110,20 @@ cd ..
 
 組み立ての設定は 2 つあります（`server/Cargo.toml`）。ふだんの `--release`（手元で使う exe と CI の `build`）は LTO をかけず、ソースを変えたあとの組み立てが速い（約 10 秒）。配る exe は `--profile dist`（LTO あり。`server\target\dist\owned-web.exe`）で、Release のときだけ組み立てます（一から 1〜2 分かかり、exe は 1 割ほど小さい）。Rust のテストと clippy は debug で回します（数秒で終わり、数のあふれも調べる）。debug のデバッグ情報は行番号だけ（依存のクレートは持たない）にして、`server\target` を小さくしています（テストの組み立ては一から約 6.7 GB → 約 3.0 GB）。デバッガで変数を見たいときは、`server/Cargo.toml` の `[profile.dev]` の `debug` を外します。
 
-GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の node のテスト・lint・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめます。Rust の書き方とテスト（サーバーのテストは全部ここ）はジョブ `rust`、Linux で組み立てて Linux で回せるテストを回すのはジョブ `linux` です。必須のチェックは `js`・`build`・`rust`・`linux` です。`build` と `rust` は、依存のクレートの組み立てをキャッシュします（`Swatinem/rust-cache`。保存は main のときだけ）。`build` は、Release の ZIP に入れるライセンスの一覧が作れるか（`cargo about`）も確かめます。
+GitHub に push すると、CI（`.github/workflows/ci.yml`）が次を回します。JavaScript（上の node のテスト・lint・拡張機能の型と組み立て・構文）は Ubuntu のジョブ `js`。サーバーの exe はジョブ `build` で組み立て、窓を持たない exe（ターミナルの窓を出さない）になっているかも確かめます。Rust の書き方とテスト（サーバーのテストは全部ここ）はジョブ `rust`、Linux で組み立てて Linux で回せるテストを回すのはジョブ `linux` です。必須のチェックは `js`・`build`・`rust`・`linux` です。`build` と `rust` は、依存のクレートの組み立てをキャッシュします（`Swatinem/rust-cache`。保存は main のときだけ）。`build` は、Release の ZIP に入れるライセンスの一覧が作れるか（`cargo about`）も確かめます。
 
 PR で変わったのが文書だけ（`docs/`・`*.md`・`LICENSE`・`.github/SECURITY.md`・`.github/ISSUE_TEMPLATE/`）のときは、ジョブ `changes` がそれを見分け、`build`・`linux` を飛ばし、`rust` は文書を読むテスト（`repo_files.rs`）だけを回します。飛ばしたジョブは「通った」扱いなので、そのままマージできます。main への push では、いつも全部を回します。
 
 ## 版を出す
 
-1. `CHANGELOG.md` の「## [未リリース]」を「## [X.Y.Z] - 日付」に変え、上に空の「## [未リリース]」を作ります。下のリンクの行も足します。`edge-extension/manifest.json` の `version` と、`server/Cargo.toml` の `[workspace.package]` の `version` が、どちらも X.Y.Z になっているかも見ます（2 つがちがうと `repo_files.rs` のテストが落ちます）。これを PR にしてマージします
+1. `CHANGELOG.md` の「## [未リリース]」を「## [X.Y.Z] - 日付」に変え、上に空の「## [未リリース]」を作ります。下のリンクの行も足します。`extension/package.json` の `version` と、`server/Cargo.toml` の `[workspace.package]` の `version` が、どちらも X.Y.Z になっているかも見ます（2 つがちがうと `repo_files.rs` のテストが落ちます）。これを PR にしてマージします
 2. main で注釈付きのタグを付けて push します：`git tag -a vX.Y.Z -m vX.Y.Z` → `git push origin vX.Y.Z`
-3. `.github/workflows/release.yml` が、配る exe（`--profile dist`）を組み立てて `Ludifolio.exe` にし、次の順に Release を出します
-   - タグと manifest の版がちがう、または CHANGELOG にその版の欄がないときは、何も作らずに止まります
+3. `.github/workflows/release.yml` が、配る exe（`--profile dist`）を組み立てて `Ludifolio.exe` にし、拡張機能を WXT で組み立て、次の順に Release を出します
+   - タグと組み立てた manifest の版がちがう、または CHANGELOG にその版の欄がないときは、何も作らずに止まります
    - 下書きの Release を作り、説明は CHANGELOG のその版の欄にします（`docs/…` などのリンクは、そのタグの中を指すように直します）
    - ZIP を 2 つ付けます：`Ludifolio-X.Y.Z-windows-x64.zip` と、同じ中身の `Ludifolio-windows-x64.zip`（README から `releases/latest/download/` でいつも最新を取るため）
    - 最後に公開します
-4. ZIP の中は `ludifolio/` フォルダで、使う人に要る物だけです（`Ludifolio.exe`・`edge-extension`・`docs`（`docs/dev` は除く）・`README.md`・`CHANGELOG.md`・`LICENSE`・`THIRD-PARTY-LICENSES.html`）。`THIRD-PARTY-LICENSES.html` は、exe に入っている依存のクレートのライセンスの一覧で、`release.yml` が `cargo about` で作ります（git には入れない）。開発の物は、GitHub が自動で付ける「Source code」にあります。ZIP に入れる物を変えるときは、`release.yml` の `git archive` の行を直します
+4. ZIP の中は `ludifolio/` フォルダで、使う人に要る物だけです（`Ludifolio.exe`・`extension`・`docs`（`docs/dev` は除く）・`README.md`・`CHANGELOG.md`・`LICENSE`・`THIRD-PARTY-LICENSES.html`）。`extension` は、組み立てた物（`extension/.output/chrome-mv3` の中身）です。`THIRD-PARTY-LICENSES.html` は、exe に入っている依存のクレートのライセンスの一覧で、`release.yml` が `cargo about` で作ります（git には入れない）。開発の物は、GitHub が自動で付ける「Source code」にあります。ZIP に入れる物を変えるときは、`release.yml` の `git archive` の行（拡張機能は、その下の `extension/` に入れる所）を直します
 
 付け直したいときは、Actions の画面で「Release」をタグを指定して動かします（ZIP は置き換え、説明はそのまま）。
 
@@ -135,6 +148,6 @@ git config --global alias.gone "!git fetch --prune --quiet && git for-each-ref -
 
 ## 拡張機能（AS Patch Finder・ブックマーク係）の更新の出し方
 
-- `edge-extension/manifest.json` の `version` を上げます。Ludifolio はこの版を AS・DLsite を開く URL に付けるので、「再読み込み」を押し忘れた拡張機能は「古いままです」と知らせます。`server/Cargo.toml` の `[workspace.package]` の `version` も同じ版にします（exe の版。新しい版の知らせは、これと GitHub のタグを比べます）
-- `manifest.json` の `key`（3.1.0 で入れた公開鍵）は消さない・作り直さないでください。拡張機能の ID（`kdgnakgbjhejkflgkjcnodfoloahhdjn`）はこれで決まり、変わると使っている人の保存が読めなくなります（`server/crates/core/tests/repo_files.rs` が確かめます）。秘密鍵は `.crx` に固めるときしか要らないので、持っていません
-- AS Patch Finder の本体は `edge-extension/apf.js` です（Tampermonkey 版の `as-patch-finder.user.js` は消しました）
+- `extension/package.json` の `version` を上げます（WXT が manifest の版にします）。Ludifolio はこの版を AS・DLsite を開く URL に付けるので、「再読み込み」を押し忘れた拡張機能は「古いままです」と知らせます。`server/Cargo.toml` の `[workspace.package]` の `version` も同じ版にします（exe の版。新しい版の知らせは、これと GitHub のタグを比べます）
+- `extension/wxt.config.ts` の `key`（3.1.0 で入れた公開鍵）は消さない・作り直さないでください。拡張機能の ID（`kdgnakgbjhejkflgkjcnodfoloahhdjn`）はこれで決まり、変わると使っている人の保存が読めなくなります（`server/crates/core/tests/repo_files.rs` が確かめます）。秘密鍵は `.crx` に固めるときしか要らないので、持っていません
+- AS Patch Finder の本体は `extension/lib/apf.js` です（Tampermonkey 版の `as-patch-finder.user.js` は消しました）

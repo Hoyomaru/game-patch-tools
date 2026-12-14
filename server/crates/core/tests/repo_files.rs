@@ -52,10 +52,15 @@ fn ignored(paths: &[String]) -> Vec<String> {
 
 #[test]
 fn source_files_are_not_ignored() {
-    // It: 拡張機能と画面（GPUI）のファイルは、どれも .gitignore に当たらない
+    // It: 拡張機能（組み立てる前の元）と画面（GPUI）のファイルは、どれも .gitignore に当たらない
     // Windows の git は大文字・小文字を区別しないので、「Bookmarks*」が前の Web 版の bookmarks.js に当たったことがある
+    // 拡張機能の組み立てた物（.output）・WXT が作る型（.wxt）・npm の依存（node_modules）は入れない物なので見ない
     let mut files = Vec::new();
-    files_under(&root().join("edge-extension"), &|_| false, &mut files);
+    files_under(
+        &root().join("extension"),
+        &|n| [".output", ".wxt", "node_modules"].contains(&n),
+        &mut files,
+    );
     files_under(
         &root().join("server").join("crates").join("gui").join("src"),
         &|_| false,
@@ -167,10 +172,10 @@ fn no_guide_to_removed_files() {
 
 #[test]
 fn exe_and_extension_versions_match() {
-    // It: exe の版（server/Cargo.toml の workspace の版）と拡張機能の版（manifest.json）が同じ。
-    // 新しい版の知らせは exe の版と GitHub のタグを比べ、タグは manifest の版と同じにする（release.yml が確かめる）
-    let manifest: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(root().join("edge-extension/manifest.json")).unwrap()).unwrap();
+    // It: exe の版（server/Cargo.toml の workspace の版）と拡張機能の版（extension/package.json。WXT が manifest の版にする）が同じ。
+    // 新しい版の知らせは exe の版と GitHub のタグを比べ、タグは拡張機能の版と同じにする（release.yml が確かめる）
+    let package: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(root().join("extension/package.json")).unwrap()).unwrap();
     let cargo = std::fs::read_to_string(root().join("server/Cargo.toml")).unwrap();
     let workspace = cargo.split("[workspace.package]").nth(1).expect("[workspace.package] がない");
     let version = workspace
@@ -179,21 +184,28 @@ fn exe_and_extension_versions_match() {
         .expect("[workspace.package] に version がない");
     assert_eq!(
         version,
-        manifest["version"].as_str().unwrap(),
-        "server/Cargo.toml の版と edge-extension/manifest.json の版をそろえてください"
+        package["version"].as_str().unwrap(),
+        "server/Cargo.toml の版と extension/package.json の版をそろえてください"
     );
 }
 
 #[test]
 fn extension_key_is_kept() {
-    // It: 拡張機能の manifest に、ID を決める key（3.1.0 で入れた公開鍵）がそのまま入っている。
+    // It: 拡張機能の manifest の設定（extension/wxt.config.ts）に、ID を決める key（3.1.0 で入れた公開鍵）がそのまま入っている。
     // key を消す・作り直すと ID が変わり、使っている人の拡張機能の保存が読めなくなる
-    let text = std::fs::read_to_string(root().join("edge-extension/manifest.json")).unwrap();
-    let manifest: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let key = manifest["key"].as_str().unwrap_or("");
+    let text = std::fs::read_to_string(root().join("extension/wxt.config.ts")).unwrap();
+    let key = regex::Regex::new(r"'(MIIB[A-Za-z0-9+/=]+)'")
+        .unwrap()
+        .captures(&text)
+        .map(|c| c[1].to_string())
+        .unwrap_or_default();
     assert!(
         key.ends_with("yK4z2D34ss7qli6bl80PoqMJq8DTfuf1wwIDAQAB"),
-        "edge-extension/manifest.json の key が 3.1.0 のものと違う"
+        "extension/wxt.config.ts の key が 3.1.0 のものと違う"
+    );
+    assert!(
+        text.contains("key: KEY"),
+        "extension/wxt.config.ts で key を manifest に入れていない"
     );
 }
 

@@ -44,11 +44,12 @@ A Windows app and Edge extension that checks which games you already own and fin
 1. ZIP を右クリック →「プロパティ」→「許可する」にチェックを入れてから、好きな場所に展開します
 2. `Ludifolio.exe` をダブルクリックします。Ludifolio の窓が開き、デスクトップにショートカットを置きます。青い「Windows によって PC が保護されました」が出たら、「詳細情報」→「実行」で開きます（[なぜ出るか](docs/install.md#初めて開くときの警告smartscreen)）
 3. 左の「設定」で、気になるリスト（ブラウザのブックマーク）・ブックマークのフォルダ・ゲームフォルダを選びます（[設定の項目](docs/install.md#最初に設定)）
-4. Edge で `edge://extensions` を開き、「開発者モード」をオン →「展開して読み込み」で、展開したフォルダの中の `edge-extension` を選びます（[拡張機能](docs/extension.md#入れ方更新)）
+4. Edge で `edge://extensions` を開き、「開発者モード」をオン →「展開して読み込み」で、展開したフォルダの中の `extension` を選びます（[拡張機能](docs/extension.md#入れ方更新)）
 5. 「ライブラリ」で「作品を集める」を押します。そのあと「照らし合わせ」や「更新」を使います
 
 > [!IMPORTANT]
 > **更新するとき**は、Ludifolio を終了してから、新しい ZIP を**同じフォルダに上書きで展開**し、拡張機能の「再読み込み」を押します。別のフォルダに展開すると、設定や記録が古いほうに残ります（[更新のしかた](docs/install.md#更新)）。
+> 3.2.0 以前から更新するときだけは、拡張機能のフォルダの名前が `edge-extension` から `extension` に変わったので、「再読み込み」ではなく、「展開して読み込み」で `extension` を選び直します（**「削除」は押さない**。[くわしく](docs/extension.md#入れ方更新)）。
 
 ## 使い方・困ったとき
 

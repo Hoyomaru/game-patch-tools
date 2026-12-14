@@ -7,3 +7,13 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+  # 拡張機能（extension/）の npm の依存。wxt は 0.x で、0.21 → 0.22 のような上げでも書き方が変わることがあるので、
+  # まとめから外して 1 つの PR にし、自動ではマージしない（dependabot-auto-merge.yml）
+  - package-ecosystem: "npm"
+    directory: "/extension"
+    schedule:
+      interval: "monthly"
+    groups:
+      extension:
+        patterns: ["*"]
+        exclude-patterns: ["wxt"]

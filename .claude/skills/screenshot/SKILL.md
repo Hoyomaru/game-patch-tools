@@ -25,7 +25,7 @@ description: ludifolio の docs に載せる画面の画像を撮る手順。Lud
 
 ```powershell
 $p = "<作業用のフォルダ>\edgeprof"   # まっさらな利用者データ（使っている Edge のものは使わない）
-$ext = "<リポジトリ>\edge-extension"
+$ext = "<リポジトリ>\extension\.output\chrome-mv3"   # 先に extension で npm run build しておく
 $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 Start-Process $edge -ArgumentList @('--headless=new', "--user-data-dir=$p", '--lang=ja', '--no-first-run', '--hide-scrollbars',
   '--window-size=1280,800', '--remote-debugging-port=9333', "--disable-extensions-except=$ext", "--load-extension=$ext", 'about:blank')

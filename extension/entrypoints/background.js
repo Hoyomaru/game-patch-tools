@@ -1,9 +1,8 @@
 // Ludifolio の service worker。
-// - ブックマーク係：お気に入りを実際に書き換える。content.js からの「plan」（何をするか数える）と「apply」（書き換える）だけを受け付ける。
-// - AS Patch Finder：apf-shim.js から頼まれた通信（決まった 2 つの行き先だけ）。
-'use strict';
-importScripts('ops.js');
-const { planOps, parsePayload, isTrustedSender } = self.GptBookmarkOps;
+// - ブックマーク係：お気に入りを実際に書き換える。entrypoints/bookmark-panel.content.js からの「plan」（何をするか数える）と「apply」（書き換える）だけを受け付ける。
+// - AS Patch Finder：lib/apf-shim.js から頼まれた通信（決まった 2 つの行き先だけ）。
+// WXT が組み立てて background.js（service worker）にする。受け口を付けるのは main の中（組み立てのときに、このファイルを読むため）
+import { planOps, parsePayload, isTrustedSender } from '../lib/bookmark-ops.js';
 
 // この拡張機能の content script で、Ludifolio が開く www.dlsite.com/maniax/ のページからの頼みだけ受け付ける
 /** @param {chrome.runtime.MessageSender} sender */
@@ -80,23 +79,25 @@ async function apfFetch(req) {
   }
 }
 
-chrome.runtime.onMessage.addListener((/** @type {ApfFetchRequest | BookmarkRequest | undefined} */ msg, sender, sendResponse) => {
-  if (msg && msg.type === 'apf-fetch') {
-    const page = apfPageOf(sender);
-    if (!page || !apfAllowed(page, msg)) { sendResponse({ error: 'この行き先には送れません' }); return false; }
-    apfFetch(msg).then(sendResponse);
-    return true;
-  }
-  // ここから下はブックマーク係（plan・apply だけ。DLsite の maniax のページで #gpt-bookmarks= を読んだ content.js から）
-  const payload = msg && parsePayload(/** @type {BookmarkRequest} */ (msg).hash);
-  if (!fromDlsite(sender) || !payload) return false;
-  if (msg.type === 'plan') {
-    chrome.bookmarks.getTree().then((t) => sendResponse({ plan: planOps(t, payload) }), (e) => sendResponse({ error: String(e) }));
-    return true;
-  }
-  if (msg.type === 'apply') {
-    apply(payload).then(sendResponse, (e) => sendResponse({ error: String(e) }));
-    return true;
-  }
-  return false;
+export default defineBackground(() => {
+  chrome.runtime.onMessage.addListener((/** @type {ApfFetchRequest | BookmarkRequest | undefined} */ msg, sender, sendResponse) => {
+    if (msg && msg.type === 'apf-fetch') {
+      const page = apfPageOf(sender);
+      if (!page || !apfAllowed(page, msg)) { sendResponse({ error: 'この行き先には送れません' }); return false; }
+      apfFetch(msg).then(sendResponse);
+      return true;
+    }
+    // ここから下はブックマーク係（plan・apply だけ。DLsite の maniax のページで #gpt-bookmarks= を読んだ bookmark-panel.content.js から）
+    const payload = msg && parsePayload(/** @type {BookmarkRequest} */ (msg).hash);
+    if (!fromDlsite(sender) || !payload) return false;
+    if (msg.type === 'plan') {
+      chrome.bookmarks.getTree().then((t) => sendResponse({ plan: planOps(t, payload) }), (e) => sendResponse({ error: String(e) }));
+      return true;
+    }
+    if (msg.type === 'apply') {
+      apply(payload).then(sendResponse, (e) => sendResponse({ error: String(e) }));
+      return true;
+    }
+    return false;
+  });
 });

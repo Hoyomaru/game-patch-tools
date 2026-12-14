@@ -1,5 +1,5 @@
-// 拡張機能（edge-extension/）の型の確かめ（tsc。tsconfig.json）に使う型。
-// @types/chrome を入れず（package.json を作らないため）、拡張機能が使う所だけをここに書く。
+// 拡張機能（extension/）の型の確かめ（tsc。tsconfig.json）に使う型。
+// chrome.* は、拡張機能が使う所だけをここに書く（段 3 で TypeScript にするとき、WXT の browser の型にする）。
 // 拡張機能が使う chrome.* や GM_* を増やしたら、ここにも足す。
 // 下の半分は、ファイルをまたいで使うデータの形（ブックマーク係の頼み・AS Patch Finder の保存など）。
 
@@ -49,10 +49,7 @@ declare namespace chrome {
   }
 }
 
-// service worker（background.js）で ops.js を読む
-declare function importScripts(...urls: string[]): void;
-
-// ---------- GM_*（Tampermonkey の代わり。apf-shim.js が作る） ----------
+// ---------- GM_*（Tampermonkey の代わり。lib/apf-shim.js が作る） ----------
 interface GmResponse {
   status: number;
   responseText: string;
@@ -71,7 +68,7 @@ declare function GM_getValue(key: string, def?: any): any;
 declare function GM_setValue(key: string, value: unknown): void;
 declare function GM_xmlhttpRequest(o: GmRequest): void;
 
-// apf-shim.js が background.js に頼む通信（type: 'apf-fetch'）と、その答え
+// lib/apf-shim.js が entrypoints/background.js に頼む通信（type: 'apf-fetch'）と、その答え
 interface ApfFetchRequest {
   type: 'apf-fetch';
   method: string;
@@ -88,8 +85,8 @@ interface ApfFetchResponse {
   error?: string;
 }
 
-// ---------- ブックマーク係（ops.js・content.js・background.js） ----------
-// Ludifolio が URL の #gpt-bookmarks= に入れて渡す中身（ops.js の parsePayload が読んだあと）
+// ---------- ブックマーク係（lib/bookmark-ops.js・entrypoints/bookmark-panel.content.js・entrypoints/background.js） ----------
+// Ludifolio が URL の #gpt-bookmarks= に入れて渡す中身（bookmark-ops.js の parsePayload が読んだあと）
 interface BookmarkPayload {
   v: 1;
   op: 'delete' | 'add' | 'move';
@@ -100,7 +97,7 @@ interface BookmarkPayload {
   items: { code?: unknown; url?: unknown; title?: unknown }[];
   sub: string;
 }
-// 何をするか（ops.js の planOps が決める。書き換えはしない）
+// 何をするか（bookmark-ops.js の planOps が決める。書き換えはしない）
 interface BookmarkPlan {
   folderLabel: string;
   remove: string[];
@@ -120,7 +117,7 @@ interface BookmarkDone {
   moved: number;
   failed: number;
 }
-// content.js が background.js に頼むこと
+// bookmark-panel.content.js が background.js に頼むこと
 interface BookmarkRequest {
   type: 'plan' | 'apply';
   hash: string;
@@ -131,17 +128,6 @@ interface BookmarkResponse {
   done?: BookmarkDone;
   error?: string;
 }
-// ops.js が置く
-interface GptBookmarkOpsApi {
-  parsePayload(hash: unknown): BookmarkPayload | null;
-  codeOf(url: unknown): string;
-  findFolders(tree: chrome.bookmarks.BookmarkTreeNode[], path: string, rootIndex?: number): chrome.bookmarks.BookmarkTreeNode[];
-  planOps(tree: chrome.bookmarks.BookmarkTreeNode[], payload: BookmarkPayload): BookmarkPlan;
-  namesText(names: string[], limit?: number): string;
-  resultText(op: BookmarkPayload['op'], done: BookmarkDone, plan: BookmarkPlan): string;
-  isTrustedSender(sender: chrome.runtime.MessageSender, extensionId: string): boolean;
-}
-
 // ---------- AS Patch Finder（apf.js）のデータ ----------
 // 版の情報（タイトルから読んだもの）
 interface ApfVersion {
@@ -252,18 +238,11 @@ interface ApfElAttrs {
 }
 
 interface WindowOrWorkerGlobalScope {
-  // apf-shim.js が置く。apf.js は ready を待ってから動く
+  // lib/apf-shim.js が置く。lib/apf.js は ready を待ってから動く
   GptApfShim: { ready: Promise<void> };
   GM_getValue: typeof GM_getValue;
   GM_setValue: typeof GM_setValue;
   GM_xmlhttpRequest: typeof GM_xmlhttpRequest;
-  // ops.js が置く（content.js・background.js が使う）
-  GptBookmarkOps: GptBookmarkOpsApi;
-  // ext-version.js が置く（テストが使う）
-  GptExtVersion: {
-    compareVersions(a: string, b: string): number;
-    splitExt(hash: string): { hash: string; want: string | null };
-  };
 }
 
 interface HTMLElement {

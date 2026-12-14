@@ -2,10 +2,11 @@
 // 検索結果のタイトルからバージョン・作品コード・更新日を抜き出し、作品ごとにまとめて最新版をハイライトする。
 // 作品コードのリストを順番に自動検索して、見つかったスレッドの URL を集める。
 // 持っている作品・気になる作品の印を AS のページに、検索結果を DLsite の作品ページに出す。
-// 動くページは manifest.json の content_scripts（AS の search・forums・threads と、DLsite の作品ページ）。
-// 保存（GM_getValue・GM_setValue）と通信（GM_xmlhttpRequest）は apf-shim.js が代わりをする。
+// 動くページは entrypoints/apf.content.js の matches（AS の search・forums・threads と、DLsite の作品ページ）。そこから startApf() を呼ぶ。
+// 保存（GM_getValue・GM_setValue）と通信（GM_xmlhttpRequest）は lib/apf-shim.js が代わりをする。
 // 保存の写しを読み込み終えてから動く（保存を読むところは、すぐに値が返る前提で書かれているため）
-self.GptApfShim.ready.then(function () {
+export function startApf() {
+return self.GptApfShim.ready.then(function () {
   'use strict';
 
   const MAX_EXTRA_PAGES = 5;      // 「残りのページも読み込む」で追加取得する最大ページ数
@@ -1869,3 +1870,4 @@ self.GptApfShim.ready.then(function () {
     showDlsiteBox();
   }
 }).catch((e) => console.error('[Ludifolio] AS Patch Finder を始められませんでした', e));
+}
