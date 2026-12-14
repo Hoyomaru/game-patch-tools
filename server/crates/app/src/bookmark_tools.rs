@@ -866,7 +866,7 @@ pub fn backups(app: &App) -> Result<BackupsView, ApiError> {
     // （日時, 同じ秒の何本目か, 中身）。同じ秒に取った分は、名前の後ろの -2・-3 … で後先を決める（読んだ順まかせにしない）
     let mut list: Vec<(String, u32, BackupView)> = Vec::new();
     if dir.exists() {
-        for name in crate::winsys::find_names(&dir_s, "Bookmarks-*", false) {
+        for name in platform::sys::find_names(&dir_s, "Bookmarks-*", false) {
             if name.to_lowercase().ends_with(".tmp") {
                 continue;
             }
@@ -894,7 +894,7 @@ pub fn backups(app: &App) -> Result<BackupsView, ApiError> {
             list.push((at.clone(), seq, BackupView { name, at, browser, size }));
         }
         ps_sort(&mut list, &|a, b| {
-            crate::winsys::compare_culture_ignore_case(&b.0, &a.0).then(b.1.cmp(&a.1))
+            platform::sys::compare_culture_ignore_case(&b.0, &a.0).then(b.1.cmp(&a.1))
         });
     }
     let items = list.into_iter().map(|(_, _, v)| v).collect();
@@ -996,7 +996,7 @@ pub fn restore(app: &App, name: &str, target: &str) -> Result<JobId<Restored>, A
 /// ブックマークのバックアップの置き場をエクスプローラーで開く
 pub fn open_backups(app: &App) -> Result<(), ApiError> {
     std::fs::create_dir_all(&app.paths.backups).map_err(|e| ApiError::Bug(fsx::error_text(&e)))?;
-    crate::winsys::shell_open("explorer.exe", Some(&format!("\"{}\"", app.paths.backups.display())));
+    platform::sys::shell_open("explorer.exe", Some(&format!("\"{}\"", app.paths.backups.display())));
     Ok(())
 }
 

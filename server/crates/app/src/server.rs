@@ -211,7 +211,7 @@ impl App {
         if ps.sessions.is_empty() {
             return;
         }
-        let procs = match crate::winsys::process_snapshot() {
+        let procs = match platform::sys::process_snapshot() {
             Ok(p) => p,
             Err(e) => {
                 self.log(&format!("遊んでいるゲームを確かめられませんでした\n{e}"));

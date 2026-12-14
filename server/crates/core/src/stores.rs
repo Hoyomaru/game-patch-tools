@@ -406,7 +406,7 @@ fn web_text(url: &str, cookie: Option<&str>, codepage: u32) -> Option<String> {
     let f = http_get(url, Duration::from_secs(10), cookie, None).ok()?;
     Some(match codepage {
         65001 => String::from_utf8_lossy(&f.bytes).into_owned(),
-        cp => crate::winsys::decode_codepage(&f.bytes, cp),
+        cp => platform::sys::decode_codepage(&f.bytes, cp),
     })
 }
 
@@ -629,6 +629,6 @@ mod tests {
     #[test]
     fn euc_jp_reads() {
         // 「架空」の EUC-JP
-        assert_eq!(crate::winsys::decode_codepage(&[0xB2, 0xCD, 0xB6, 0xF5], EUC_JP), "架空");
+        assert_eq!(platform::sys::decode_codepage(&[0xB2, 0xCD, 0xB6, 0xF5], EUC_JP), "架空");
     }
 }

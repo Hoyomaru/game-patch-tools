@@ -14,6 +14,8 @@ serde_json.workspace = true
 owned-app = { path = "../app" }
 owned-core = { path = "../core" }
 owned-http = { path = "../http" }
+# OS の部品（Mutex・プロセス・知らせの窓）
+platform = { path = "../platform" }
 
 # GPUI の画面。Windows だけで組み立てる（ほかの OS は窓の部品のライブラリが要るので、待ち受けだけにする）
 [target.'cfg(windows)'.dependencies]

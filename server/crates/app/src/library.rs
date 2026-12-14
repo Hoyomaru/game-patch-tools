@@ -248,7 +248,7 @@ pub fn launch(app: &App, path: &str, chosen: &str) -> Result<Launch, ApiError> {
             (None, false)
         }
     } else {
-        (crate::winsys::shell_launch(&file, &t.dir).map_err(ApiError::Bug)?, true)
+        (platform::sys::shell_launch(&file, &t.dir).map_err(ApiError::Bug)?, true)
     };
     // 遊んでいる間を見張り始める（その間は消す・名前を変えるなどを断る）。起動したプロセスが分からなくても、作品のフォルダの中の exe で見る
     if track {
@@ -328,5 +328,5 @@ fn start_fake_launcher(seconds: u64) -> std::io::Result<(u32, Option<DateTime<Lo
         .hide_window()
         .spawn()?;
     let pid = child.id();
-    Ok((pid, crate::winsys::process_created(pid)))
+    Ok((pid, platform::sys::process_created(pid)))
 }

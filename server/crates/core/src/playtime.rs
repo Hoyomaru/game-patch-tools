@@ -8,8 +8,8 @@
 
 use crate::pathsep::SEP;
 use crate::rename::strip_prefix_ci;
-use crate::winsys::ProcInfo;
 use chrono::{DateTime, Local, TimeDelta};
+use platform::sys::ProcInfo;
 use std::collections::HashMap;
 
 /// 起動からこの秒数までに生まれた子・孫を追う

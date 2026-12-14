@@ -60,7 +60,7 @@ pub fn full_path(p: &str) -> Option<String> {
         return None;
     }
     let abs = std::path::absolute(p).ok()?;
-    Some(crate::winsys::long_path(&abs).to_string_lossy().into_owned())
+    Some(platform::sys::long_path(&abs).to_string_lossy().into_owned())
 }
 
 /// path が dirs のどれかの中にあるか（フォルダそのものは含めない。.. を解いてから比べ、大文字小文字は区別しない）。

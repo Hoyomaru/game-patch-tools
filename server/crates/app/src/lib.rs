@@ -18,7 +18,6 @@ pub mod updates;
 pub mod version_check;
 pub mod watch;
 pub mod web;
-pub mod winsys;
 
 // 中身は crates/core（owned_core）。今までどおり crate::title のように呼べるようにする
 pub use owned_core::jobs;

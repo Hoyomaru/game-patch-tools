@@ -444,9 +444,9 @@ pub fn open_folder(app: &App, path: &str) -> Result<(), ApiError> {
         return Err(ApiError::User(format!("見つかりません: {path}")));
     }
     if p.is_file() {
-        crate::winsys::shell_open("explorer.exe", Some(&format!("/select,\"{path}\"")));
+        platform::sys::shell_open("explorer.exe", Some(&format!("/select,\"{path}\"")));
     } else {
-        crate::winsys::shell_open("explorer.exe", Some(&format!("\"{path}\"")));
+        platform::sys::shell_open("explorer.exe", Some(&format!("\"{path}\"")));
     }
     Ok(())
 }

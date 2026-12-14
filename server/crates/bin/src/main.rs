@@ -13,9 +13,10 @@
 
 // 分け方（docs/dev/gpui-migration-design.md）：App の状態と操作・後始末・終わり方は crates/app、HTTP の受け口は crates/http、
 // 中身は crates/core。ここは起動（引数・置き場・二重起動の防止・待ち受ける port）だけ
-use owned_app::{args, relocate, shell, web, winsys};
+use owned_app::{args, relocate, shell, web};
 use owned_core::pathsep::SEP;
 use owned_core::{fsx, jobs};
+use platform::sys;
 
 use chrono::Local;
 use md5::{Digest, Md5};
@@ -25,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use winsys::InstanceMutex;
+use sys::InstanceMutex;
 
 /// 待ち受けを始めたか（止まったときの知らせの文言を分ける）
 static STARTED: AtomicBool = AtomicBool::new(false);
@@ -59,7 +60,7 @@ fn fail(data_dir: &Path, no_browser: bool, msg: &str) -> ! {
         } else {
             "Ludifolio を起動できませんでした。"
         };
-        winsys::error_box(
+        sys::error_box(
             &format!(
                 "{what}\n\n{msg}\n\n（{} にも書きました）",
                 data_dir.join("owned-web-error.log").display()
@@ -106,7 +107,7 @@ fn read_live_lock(path: &Path) -> Option<(u16, String, u32)> {
     let port = u16::try_from(v["port"].as_u64()?).ok().filter(|p| *p != 0)?;
     let token = v["token"].as_str().filter(|t| !t.is_empty())?.to_string();
     let pid = u32::try_from(v["pid"].as_u64()?).ok()?;
-    winsys::process_alive(pid).then_some((port, token, pid))
+    sys::process_alive(pid).then_some((port, token, pid))
 }
 
 /// 動いている Ludifolio に「窓を前に出して」と頼む（POST /api/show）。答えが 200 なら true
@@ -138,7 +139,7 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
         && let Some((port, token, pid)) = read_live_lock(&old.join("owned-web.lock"))
     {
         if !a.no_browser {
-            winsys::allow_foreground(pid);
+            sys::allow_foreground(pid);
             ask_show(port, &token);
         }
         return Ok(0);
@@ -151,7 +152,7 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
         while Instant::now() < until {
             if let Some((port, token, pid)) = read_live_lock(&paths.lock) {
                 if !a.no_browser {
-                    winsys::allow_foreground(pid);
+                    sys::allow_foreground(pid);
                     ask_show(port, &token);
                 }
                 break;

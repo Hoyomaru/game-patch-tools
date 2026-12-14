@@ -9,8 +9,8 @@ use crate::pathsep::SEP;
 use crate::settings::read_json;
 use crate::title::ci_eq;
 use crate::values::{fold_ordinal, get_ci, items, ps_string, set_ci, truthy};
-use crate::winsys;
 use chrono::Local;
+use platform::sys;
 use regex::Regex;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -126,7 +126,7 @@ fn write_log(path: &Path, entries: &[Value]) -> std::io::Result<()> {
 pub fn rename_case_safe(path: &str, new_name: &str) -> Result<(), String> {
     let old = leaf(path).to_string();
     let dir = parent(path);
-    let mv = |from: &str, to: &str| winsys::move_no_replace(Path::new(from), Path::new(to)).map_err(|e| fsx::error_text(&e));
+    let mv = |from: &str, to: &str| sys::move_no_replace(Path::new(from), Path::new(to)).map_err(|e| fsx::error_text(&e));
     if ci_eq(new_name, &old) && new_name != old {
         let tmp = join(
             &dir,
@@ -704,7 +704,7 @@ pub fn renamed_paths(log_dir: &Path) -> Vec<String> {
     if dir.is_empty() || !log_dir.is_dir() {
         return out;
     }
-    for name in winsys::find_names(&dir, "rename-*.json", false) {
+    for name in sys::find_names(&dir, "rename-*.json", false) {
         if name.to_ascii_lowercase().ends_with(".links.json") {
             continue;
         }

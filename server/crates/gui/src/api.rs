@@ -353,8 +353,8 @@ impl Api {
 /// AS のページを Edge で開く（AS Patch Finder は Edge の拡張機能）。Edge で開けなければ、ふだんのブラウザで開く
 pub fn open_in_edge(url: String) {
     std::thread::spawn(move || {
-        if !owned_app::winsys::shell_open("msedge.exe", Some(&url)) {
-            owned_app::winsys::shell_open(&url, None);
+        if !platform::sys::shell_open("msedge.exe", Some(&url)) {
+            platform::sys::shell_open(&url, None);
         }
     });
 }
@@ -362,7 +362,7 @@ pub fn open_in_edge(url: String) {
 /// ふだんのブラウザで開く（Release のページなど）
 pub fn open_url(url: String) {
     std::thread::spawn(move || {
-        owned_app::winsys::shell_open(&url, None);
+        platform::sys::shell_open(&url, None);
     });
 }
 
