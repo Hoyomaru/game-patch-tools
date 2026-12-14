@@ -1,7 +1,7 @@
 # 拡張機能を WXT へ移す（設計）
 
 2026-12-14 に検討を始めたもの（作業の一覧の B）。GPUI の後片付け（A。#117〜#121）のあとに始める。
-下の「決めたこと」の形で進める。段 0（試作で確かめる）が済んだら、わかったことをここに書き足してから段 1 に入る。
+下の「決めたこと」の形で進める。段 0 で確かめたことは「段 0 で確かめたこと」にある。次は段 1。
 
 ## なぜ移すか
 
@@ -39,11 +39,30 @@
 
 1. **ZIP の中の拡張機能のフォルダ名も `extension/` に変える。** リポジトリの中と ZIP の中で名前をそろえる
    - 名前を変えると、使う人は Edge で新しいフォルダを読み込み直すことになる。一度「削除」すると、AS Patch Finder の保存（印・手元の版・自動検索の結果）が消える
-   - 同じ `key`（同じ ID）なら、削除せずに別のフォルダを「展開して読み込み」すれば保存が残るかもしれない。これを段 0 で確かめ、わかった手順を README と CHANGELOG に書く
-   - 残らなくても名前は変える（保存は消えてもよい。Ludifolio へ改名したときと同じ考え）。そのときは、消えることを CHANGELOG と Release に書く
+   - 同じ `key`（同じ ID）なので、削除せずに新しいフォルダを「展開して読み込み」すれば保存は残る（段 0 で確かめた）。この手順を段 1 で README・docs/extension.md・CHANGELOG・Release に書く
 2. **組み立てた物（`.output/`）は git に入れない。** ZIP は `release.yml` で組み立てて入れる。リポジトリから直接動かす（開発の）ときは、先に 1 回 `npm run build` する
 3. **`package.json` は `extension/package.json` に置く**（拡張機能のフォルダの中で閉じる）。根に置くと、Rust と Node が根で混ざる
 4. **テストは Vitest にする（段 2）。** `tests/clean.test.js`（`tools/clean.js`。拡張機能でない）は今の `node --test` のまま残す
+
+## 段 0 で確かめたこと（2026-12-14）
+
+### 同じ `key` で別のフォルダから読み込んだとき、保存は残るか → 残る
+
+作り物の `key` を持つ小さな拡張機能を 2 つのフォルダ（`edge-extension/` と `extension/`。中身は同じで版だけちがう）に置き、一時プロファイルの Edge 160 を Node から CDP で動かして確かめた。ふだんの Edge と本物の拡張機能には触っていない。
+
+| 場面 | 結果 |
+| --- | --- |
+| `edge-extension/` を読み込み、保存に書く → そのまま `extension/` を「展開して読み込み」する | ID は同じで、読み込み元が `extension/` に替わった。保存は残った |
+| 書いたあとに Edge を閉じて起動し直してから、`extension/` を読み込む | 保存は残った |
+| 古い `edge-extension/` フォルダを消してから、`extension/` を読み込む | 保存は残った |
+
+- CDP の `Extensions.loadUnpacked` で読み込んだ。設定に残る種類（`location` 4）は、`edge://extensions` の「展開して読み込み」と同じもの
+- 一時プロファイルでは、起動し直すと拡張機能が読み込まれなかった。開発者モードの設定が起動のときに外れるため（試し方の事情。ふだんの Edge は開発者モードがオンのまま）
+- 使う人への案内：**「削除」は押さない。** 新しい ZIP を展開し、`edge://extensions` で `ludifolio/extension` を「展開して読み込み」する。古い `edge-extension` フォルダは、そのあと消してよい
+
+### 組み立てた物が今と同じに動くか → 段 1 で確かめる
+
+今の JavaScript を WXT の形に移さないと確かめられない（それが段 1 の中身）ので、段 1 の PR で確かめる。上と同じく一時プロファイルの Edge を CDP で動かし、DLsite・AS のページは CDP の `Fetch` で作り物（架空の作品）のページに差し替える。最後に、ふだんの Edge で手でも確かめる。
 
 ## 形
 
@@ -97,8 +116,8 @@ extension/                 ← 今の edge-extension/ のかわり（拡張機�
 
 | 段 | すること | 動き |
 | --- | --- | --- |
-| 0 | この設計書と、試作で次の 2 つを確かめる：(1) 同じ `key` の拡張機能を別のフォルダから「展開して読み込み」したとき、Edge で保存（`chrome.storage.local`）が残るか (2) WXT で組み立てた物で、ブックマーク係と AS Patch Finder が今と同じに動くか（ふだんの Edge で、架空の作品のテストのページを使う） | 変わらない |
-| 1 | WXT に載せる。`edge-extension/` を `extension/` に移し、**JavaScript のまま**で WXT の形（`entrypoints/`・`lib/`・`public/`）にする。`importScripts` と `self.Gpt*` のグローバルは `import`・`export` にする。`apf-shim.js` は `apf.content.js` から先に読む形で残す。サーバー・`repo_files.rs`・CI・`release.yml`・README・docs/extension.md・CONTRIBUTING.md・AGENTS.md を直す。テストは `node --test` のまま、読む場所だけ直す（`apf.js` の印の間を読むのも今のまま）。版を上げる | 同じ（ZIP のフォルダ名だけ変わる） |
+| 0 | この設計書と、試作で、同じ `key` の拡張機能を別のフォルダから「展開して読み込み」したとき保存（`chrome.storage.local`）が残るかを確かめる（済み。残る） | 変わらない |
+| 1 | WXT に載せる。組み立てた物でブックマーク係と AS Patch Finder が今と同じに動くかも、ここで確かめる（「段 0 で確かめたこと」）。`edge-extension/` を `extension/` に移し、**JavaScript のまま**で WXT の形（`entrypoints/`・`lib/`・`public/`）にする。`importScripts` と `self.Gpt*` のグローバルは `import`・`export` にする。`apf-shim.js` は `apf.content.js` から先に読む形で残す。サーバー・`repo_files.rs`・CI・`release.yml`・README・docs/extension.md・CONTRIBUTING.md・AGENTS.md を直す。テストは `node --test` のまま、読む場所だけ直す（`apf.js` の印の間を読むのも今のまま）。版を上げる | 同じ（ZIP のフォルダ名だけ変わる） |
 | 2 | テストを Vitest にする。`tests/apf-extension.test.js`・`as-patch-finder.test.js`・`bookmark-ops.test.js` を `extension/tests/` へ。`chrome` の作り物（`vm` の中に置く物）は `fakeBrowser` にする | 変わらない |
 | 3 | TypeScript にする。`apf.js` を `lib/apf/` に分け、テストは印の間の切り出しをやめて部品を直接 `import` する。`apf-shim.js` をなくす（`GM_getValue` などをやめ、`lib/apf/store.ts` と `fetch.ts` を直接呼ぶ。保存の写しの仕組みと `mutateAuto` は残す）。`innerHTML`（2 か所）をやめる。`strict: true` にする。`types/edge-extension.d.ts` はデータの形だけを `lib/` の型に移して消す。`chrome.*` を `browser.*` にする | 変わらない（保存のキーと形は変えない） |
 | 4 | （後回し）Firefox。AS Patch Finder だけを入れる（下の「Firefox で考えること」） | Firefox で使える |
