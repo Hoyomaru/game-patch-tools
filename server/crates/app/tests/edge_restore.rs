@@ -1,6 +1,6 @@
 // Edge のブックマークを、Edge が全部終わるのを待ってから戻す（裏の処理「restore」。src/edge_restore.rs）。
 // 前は exe を「-Restore」付きで起動した別プロセスが待っていたので、crates/bin/tests/restore.rs で exe を動かして確かめていた。
-// 今は同じプロセスの中で待つので、App を作って型のある操作と HTTP の道順から確かめる。
+// 今は同じプロセスの中で待つので、App を作って画面と同じ型のある操作から確かめる。
 // Edge の代わりに、写した ping（FakeWait）を待たせる。プロセスの名前で待つ・終わらせるのは Windows だけなので、それを使うものは Windows だけで回す。
 // 作品名・パスはすべて架空のもの
 
@@ -10,7 +10,6 @@ use owned_app::bookmark_tools::{self, Restored};
 use owned_app::edge_restore::{self, EdgeWait};
 use owned_app::jobs::{JobHost, JobId, JobResult, JobState, JobView};
 use owned_app::server;
-use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -155,19 +154,6 @@ fn fails_without_backup() {
 }
 
 #[test]
-fn http_returns_job_id() {
-    // It: HTTP の道順も、ほかの裏の処理と同じく id を返す
-    let e = setup("er-http", false);
-    e.set_wait(wait_for("", 20, 20, false));
-    let j = e.srv.job_wait("/api/backups/restore", &json!({ "name": NAME }));
-    assert_eq!(j["state"], "done", "{j}");
-    assert_eq!(j["result"]["kind"], "done", "{j}");
-    assert!(e.restored());
-    // 「やめる」の道順はもうない
-    assert_eq!(e.srv.send("POST", "/api/backups/restore-cancel", None).status, 404);
-}
-
-#[test]
 fn removes_old_status_files_on_start() {
     // It: 起動したとき、前の版が残した状態のファイルを消す
     let t = temp_dir("er-old");
@@ -276,7 +262,7 @@ fn quitting_stops_waiting_without_restoring() {
     e.set_wait(wait_for(&fake.name, 60, 60, false));
     let id = e.start().unwrap();
     e.wait_waiting(&id);
-    e.srv.api("POST", "/api/quit", None);
+    e.srv.app.life().running = false;
     let exited = e.srv.wait_exit(15);
     kill(&mut ping);
     assert!(exited, "終わりません");

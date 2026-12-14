@@ -1,6 +1,6 @@
 // exe としてのサーバーの動き（前は tests/owned-web-server.Tests.ps1 の、プロセスを見る Describe）。
-// 起動・二重起動・終了・合図が途絶えたら終わる・port がふさがっている・起動し直し・本物の HTTP の頭（CSP・Host）を見る。
-// HTTP の振る舞いだけのもの（設定・照らし合わせなど）は crates/app/tests/server_api.rs にある。
+// 起動・二重起動・終了・合図が途絶えたら終わる・port がふさがっている・本物の HTTP の頭（CSP・Host）を見る。
+// exe を動かさなくても確かめられるもの（設定・更新・照らし合わせ・起動し直し）は crates/app/tests/server_api.rs にある。
 // ふだんの exe は HTTP で 3 本の道順しか受けないので、Server::start は -TestApi を付けて全部受けさせる（start_plain は付けない）。
 // Pester の Describe 1 つを #[test] 1 つにし、It は順に「// It: …」の区切りで書く（前の It の結果を次が使う）。
 // テストは同じプロセスの中で同時に動くので、port はテストごとに別にする（18820〜18829）。
@@ -152,25 +152,6 @@ fn twin_start_only_one_runs() {
 }
 
 #[test]
-fn broken_settings_do_not_stop() {
-    // Describe: サーバー：設定ファイルが壊れていても止まらない
-    // It: 写しを残して初回の形で答え、ping が写しを知らせる。画面から保存し直せる
-    let data = temp_dir("broken-settings");
-    write(&data.join("owned-gui-settings.json"), "{ 壊れた");
-    let srv = Server::start(&data, 18824, 30, &[]);
-    let st = srv.send("GET", "/api/settings", None);
-    assert_eq!(st.status, 200);
-    assert_eq!(st.body["depth"], 2);
-    let p = srv.api("GET", "/api/ping", None);
-    assert_eq!(p["broken"].as_array().unwrap().len(), 1);
-    assert_eq!(p["broken"][0]["file"], "owned-gui-settings.json");
-    let copy = regex::Regex::new(r"^owned-gui-settings\.broken-\d{8}-\d{6}-\d{3}\.json$").unwrap();
-    assert!(copy.is_match(p["broken"][0]["copy"].as_str().unwrap()), "{p}");
-    assert_eq!(srv.api("PUT", "/api/settings", Some(&json!({ "depth": 3 })))["depth"], 3);
-    assert_eq!(read_json(&data.join("owned-gui-settings.json"))["Depth"], 3);
-}
-
-#[test]
 fn idle_ends_server() {
     // Describe: サーバー：合図が途絶えたら終わる
     // It: IdleSeconds のあいだ合図がなければ終わる（最初の合図のあと）
@@ -180,175 +161,11 @@ fn idle_ends_server() {
 }
 
 #[test]
-fn updates_api_across_restart() {
-    // Describe: 更新の API（終了するときに書く・起動し直したあとも見るので、exe を動かす）
-    let t = temp_dir("updates");
-    let data = t.join("updates");
-    let games = t.join("ゲーム");
-    std::fs::create_dir_all(games.join("架空の冒険2 v1.02 [RJ01000001]")).unwrap();
-    let missing = t.join("つながっていないドライブ");
-    new_updates_data(&data, &[&games, &missing]);
-    let mut srv = Server::start(&data, 18826, 30, &[]);
-    let as_results = |srv: &Server, ver: &str, done: bool| {
-        srv.api(
-            "POST",
-            "/api/as-results",
-            Some(&json!({ "head": head(), "rows": [row("RJ01000001", ver, "v1.02", "新しい版あり")], "done": done })),
-        )
-    };
-    let updates = |srv: &Server| srv.api("GET", "/api/updates", None);
-
-    // It: 結果がまだないときは hasResults が false で行なし
-    let u = updates(&srv);
-    assert_eq!(u["hasResults"], false);
-    assert_eq!(u["rows"].as_array().map_or(0, Vec::len), 0);
-    assert_eq!(srv.api("GET", "/api/nav", None)["updates"], 0);
-
-    // It: check で持っている作品を集め、apf-return つきの URL を返す
-    let j = srv.job_wait("/api/updates/check", &json!({}));
-    assert_eq!(j["state"], "done", "{j}");
-    let url = regex::Regex::new(&format!(
-        r"^https://www\.anime-sharing\.com/search/#apf-owned=RJ01000001~v?1\.02&apf-return=18826\.{}(&gpt-ext=\d+(\.\d+)*)?$",
-        srv.token
-    ))
-    .unwrap();
-    assert!(url.is_match(j["result"]["url"].as_str().unwrap()), "{j}");
-    assert_eq!(j["result"]["ownedCount"], 1);
-
-    // It: 見つからないゲームフォルダがあっても続け、missingDirs に出す
-    let u = updates(&srv);
-    assert!(u["missingDirs"].as_array().unwrap().iter().any(|x| *x == s(&missing)), "{u}");
-    assert_eq!(u["ownedCount"], 1);
-
-    // It: AS の結果を受けると更新の行ができる（Origin が AS でも合言葉があれば受ける）
-    let o = Opt {
-        token: Some(&srv.token),
-        origin: Some("https://www.anime-sharing.com"),
-        host: None,
-    };
-    let body = json!({ "head": head(), "rows": [row("RJ01000001", "v1.10", "v1.02", "新しい版あり")], "done": true });
-    assert_eq!(srv.send_with("POST", "/api/as-results", Some(&body), o).status, 200);
-    let u = updates(&srv);
-    assert_eq!(u["hasResults"], true);
-    assert_eq!(u["rows"].as_array().unwrap().len(), 1);
-    assert_eq!(u["rows"][0]["suggested"], "v1.10");
-    assert_eq!(u["rows"][0]["code"], "RJ01000001");
-
-    // It: メニューの数：新しい版があって、まだ直していない作品の数と、遊んでいる作品の数
-    let n = srv.api("GET", "/api/nav", None);
-    assert_eq!(n["updates"], 1);
-    assert_eq!(n["playing"], 0);
-
-    // It: AS の結果の形が違えば 400
-    let r = srv.send("POST", "/api/as-results", Some(&json!({ "head": ["作品コード"], "rows": [] })));
-    assert_eq!(r.status, 400);
-
-    // It: 版を直す前に、新しい名前が見られる
-    let p = srv.api(
-        "POST",
-        "/api/updates/preview",
-        Some(&json!({ "code": "RJ01000001", "version": "1.10" })),
-    );
-    assert_eq!(p["oldName"], "架空の冒険2 v1.02 [RJ01000001]");
-    assert_eq!(p["newName"], "架空の冒険2 v1.10 [RJ01000001]");
-
-    // It: 読めない版の形は 400 で理由
-    let r = srv.send(
-        "POST",
-        "/api/updates/preview",
-        Some(&json!({ "code": "RJ01000001", "version": "最新" })),
-    );
-    assert_eq!(r.status, 400);
-    assert!(r.body["error"].as_str().unwrap().contains("数字と"), "{}", r.body);
-
-    // It: 版を直すと名前が変わり、行は直したになり、戻すと元に戻る
-    let r = srv.api(
-        "POST",
-        "/api/updates/rename",
-        Some(&json!({ "code": "RJ01000001", "version": "v1.10" })),
-    );
-    assert!(games.join("架空の冒険2 v1.10 [RJ01000001]").exists());
-    assert_eq!(r["row"]["fixed"], true);
-    assert_eq!(srv.api("GET", "/api/nav", None)["updates"], 0); // 直した作品は数えない
-    let u = srv.api("POST", "/api/updates/undo", Some(&json!({ "log": r["log"] })));
-    assert_eq!(u["done"], 1);
-    assert!(games.join("架空の冒険2 v1.02 [RJ01000001]").exists());
-    assert_eq!(updates(&srv)["rows"][0]["fixed"], false);
-
-    // It: 同じ名前がもうあれば変えずに理由を返す
-    let dup = games.join("架空の冒険2 v1.10 [RJ01000001]");
-    std::fs::create_dir(&dup).unwrap();
-    let r = srv.send(
-        "POST",
-        "/api/updates/rename",
-        Some(&json!({ "code": "RJ01000001", "version": "v1.10" })),
-    );
-    assert_eq!(r.status, 400);
-    assert_eq!(r.body["error"], "同じ名前のものがもうあります");
-    assert!(games.join("架空の冒険2 v1.02 [RJ01000001]").exists());
-    std::fs::remove_dir(&dup).unwrap();
-
-    // It: 記録の置き場の外の記録では戻さない
-    let outside = t.join("記録の置き場の外.txt");
-    write(&outside, "x");
-    assert_eq!(
-        srv.send("POST", "/api/updates/undo", Some(&json!({ "log": s(&outside) }))).status,
-        400
-    );
-
-    // It: TSV の中身を読み込める
-    let text = tsv(&[row("RJ01000001", "v2.0", "v1.02", "新しい版あり")]);
-    assert_eq!(srv.api("POST", "/api/updates/import", Some(&json!({ "text": text })))["count"], 1);
-    assert_eq!(updates(&srv)["rows"][0]["latest"], "v2.0");
-
-    // It: ゲームフォルダの外は開かない
-    let out_dir = t.join("ゲームフォルダの外");
-    std::fs::create_dir_all(&out_dir).unwrap();
-    assert_eq!(
-        srv.send("POST", "/api/open-folder", Some(&json!({ "path": s(&out_dir) }))).status,
-        400
-    );
-
-    // It: AS の途中の結果はまとめて書く。画面には新しい結果が見え、終了するときに書く
-    let state = data.join("as-results.json");
-    let state_text = || std::fs::read_to_string(&state).unwrap();
-    // TSV の読み込み（調べ終えたもの）はすぐ書かれている
-    assert!(state_text().contains("v2.0"));
-    for v in ["v3.0", "v3.1"] {
-        as_results(&srv, v, false);
-    }
-    assert_eq!(updates(&srv)["rows"][0]["latest"], "v3.1");
-    assert!(!state_text().contains("v3.1"));
-    srv.stop();
-    assert!(has_exited(&mut srv.process));
-    assert!(state_text().contains("v3.1"));
-
-    // It: 起動し直したあとに届いた結果でも、残した持っている作品で行を作る
-    let old_token = srv.token.clone();
-    let srv2 = Server::start(&data, 18826, 30, &[]);
-    as_results(&srv2, "v1.20", true);
-    let u = updates(&srv2);
-    assert_eq!(u["rows"].as_array().unwrap().len(), 1);
-    assert_eq!(u["rows"][0]["suggested"], "v1.20");
-    // 前の起動の合言葉では受けない
-    let origin = format!("http://127.0.0.1:{}", srv2.port);
-    let o = Opt {
-        token: Some(&old_token),
-        origin: Some(&origin),
-        host: None,
-    };
-    let r = srv2.send_with("POST", "/api/as-results", Some(&json!({ "head": head(), "rows": [] })), o);
-    assert_eq!(r.status, 403);
-}
-
-#[test]
 fn review_findings_over_http() {
     // Describe: レビューで見つかったこと（本物の HTTP の頭と、合図の期限を見るので、exe を動かす）
+    // check の様子・戻すための記録は crates/app/tests/server_api.rs（check_progress_and_undo_log）にある
     let t = temp_dir("review");
     let data = t.join("review");
-    let games = t.join("ゲーム2");
-    std::fs::create_dir_all(games.join("架空の冒険2 v1.02 [RJ01000001]")).unwrap();
-    new_updates_data(&data, &[&games]);
     let mut srv = Server::start(&data, 18827, 3, &[]);
 
     // It: 答えに CSP（ほかのサイトに埋め込ませない）が付く
@@ -357,40 +174,17 @@ fn review_findings_over_http() {
     assert!(csp.contains("default-src 'self'"), "{csp}");
     assert!(csp.contains("frame-ancestors 'none'"), "{csp}");
 
-    // It: 合図でなくても、要求があるあいだはサーバーが止まらない（フォルダを選ぶ窓を開いている間など）
+    // It: 合図でなくても、要求があるあいだはサーバーが止まらない（AS Patch Finder が結果を送っている間など）
     srv.api("GET", "/api/ping", None);
     for _ in 0..5 {
         std::thread::sleep(std::time::Duration::from_secs(1));
-        srv.api("GET", "/api/settings", None);
+        srv.api(
+            "POST",
+            "/api/as-results",
+            Some(&json!({ "head": head(), "rows": [], "done": false })),
+        );
     }
     assert!(!has_exited(&mut srv.process));
-
-    // It: check を始めると調べている途中になり、AS から done が届くと調べ終わりになる
-    srv.job_wait("/api/updates/check", &json!({}));
-    let u = srv.api("GET", "/api/updates", None);
-    assert_eq!(u["checking"], true);
-    assert_eq!(u["done"], false);
-    let send = |done: bool| {
-        let body = json!({ "head": head(), "rows": [row("RJ01000001", "v1.10", "v1.02", "新しい版あり")], "done": done });
-        srv.api("POST", "/api/as-results", Some(&body))
-    };
-    send(false);
-    assert_eq!(srv.api("GET", "/api/updates", None)["checking"], true);
-    send(true);
-    let u = srv.api("GET", "/api/updates", None);
-    assert_eq!(u["checking"], false);
-    assert_eq!(u["done"], true);
-    assert!(!u["doneAt"].as_str().unwrap_or("").is_empty());
-
-    // It: 版を直したあと、画面を開き直しても「戻す」のための記録が行に残り、戻すと消える
-    let r = srv.api(
-        "POST",
-        "/api/updates/rename",
-        Some(&json!({ "code": "RJ01000001", "version": "v1.10" })),
-    );
-    assert_eq!(srv.api("GET", "/api/updates", None)["rows"][0]["undoLog"], r["log"]);
-    srv.api("POST", "/api/updates/undo", Some(&json!({ "log": r["log"] })));
-    assert_eq!(srv.api("GET", "/api/updates", None)["rows"][0]["undoLog"], "");
     srv.stop();
 }
 
