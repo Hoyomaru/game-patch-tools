@@ -1,18 +1,32 @@
-// Ludifolio 自身の新しい版の知らせの道順（GET・POST /api/version-check → data\update-check.json）。
-// GitHub には尋ねない（尋ねるのは画面。ここでは結果を record で渡す）
+// Ludifolio 自身の新しい版の知らせ（version_check::status・act → data\update-check.json）。
+// GitHub には尋ねない（尋ねるのは画面。ここでは結果を Record で渡す）
 
 mod common;
 use common::*;
-use owned_app::version_check::CURRENT;
-use serde_json::{Value, json};
+use owned_app::version_check::{self, Action, CURRENT, View};
+use serde_json::Value;
 
-fn post(srv: &Srv, body: Value) -> Value {
-    srv.api("POST", "/api/version-check", Some(&body))
+fn act(srv: &Srv, a: Action) -> View {
+    srv.write(|app| version_check::act(app, &a))
+}
+
+fn status(srv: &Srv) -> View {
+    srv.read(version_check::status)
+}
+
+fn record(version: Option<&str>, url: Option<&str>, error: Option<&str>) -> Action {
+    Action::Record {
+        version: version.map(str::to_string),
+        url: url.map(str::to_string),
+        error: error.map(str::to_string),
+    }
 }
 
 fn state(srv: &Srv) -> Value {
     serde_json::from_str(&srv.read_data("update-check.json")).unwrap()
 }
+
+const PAGE: &str = "https://github.com/Hoyomaru/ludifolio/releases/tag/v99.0.0";
 
 #[test]
 fn ask_allow_record_dismiss() {
@@ -20,58 +34,48 @@ fn ask_allow_record_dismiss() {
     let srv = Srv::start(&t.join("data"), |_| {});
 
     // It: 初めては尋ねる。前の版の記録がないので「更新しました」は出さず、今の版を覚える
-    let v = srv.get("/api/version-check");
-    assert_eq!(v["current"], CURRENT);
-    assert_eq!(v["ask"], true);
-    assert_eq!(v["due"], false);
-    assert!(v["updated"].is_null());
+    let v = status(&srv);
+    assert_eq!(v.current, CURRENT);
+    assert!(v.ask);
+    assert!(!v.due);
+    assert_eq!(v.updated, None);
     assert_eq!(state(&srv)["lastRun"], CURRENT);
 
     // It: 確かめてよいと答えると、確かめに行く時になる
-    let v = post(&srv, json!({ "action": "allow" }));
-    assert_eq!(v["ask"], false);
-    assert_eq!(v["due"], true);
+    let v = act(&srv, Action::Allow);
+    assert!(!v.ask);
+    assert!(v.due);
 
     // It: 画面が尋ねた結果（新しい版）を書くと、帯に出す新しい版になり、7 日は確かめに行かない
-    let v = post(
-        &srv,
-        json!({ "action": "record", "version": "v99.0.0", "url": "https://github.com/Hoyomaru/ludifolio/releases/tag/v99.0.0" }),
-    );
-    assert_eq!(v["newer"], "99.0.0");
-    assert_eq!(v["newerUrl"], "https://github.com/Hoyomaru/ludifolio/releases/tag/v99.0.0");
-    assert_eq!(v["due"], false);
-    assert!(v["lastCheck"].is_i64());
+    let v = act(&srv, record(Some("v99.0.0"), Some(PAGE), None));
+    assert_eq!(v.newer.as_deref(), Some("99.0.0"));
+    assert_eq!(v.newer_url.as_deref(), Some(PAGE));
+    assert!(!v.due);
+    assert!(v.last_check.is_some());
 
     // It: github.com でないページは使わない
-    let v = post(
-        &srv,
-        json!({ "action": "record", "version": "99.0.0", "url": "https://evil.invalid/" }),
-    );
-    assert_eq!(v["newerUrl"], "https://github.com/Hoyomaru/ludifolio/releases/tag/v99.0.0");
+    let v = act(&srv, record(Some("99.0.0"), Some("https://evil.invalid/"), None));
+    assert_eq!(v.newer_url.as_deref(), Some(PAGE));
 
     // It: 閉じると、その版はもう帯に出さない（最新は残る）
-    let v = post(&srv, json!({ "action": "dismiss" }));
-    assert!(v["newer"].is_null());
-    assert_eq!(v["latest"], "99.0.0");
+    let v = act(&srv, Action::Dismiss);
+    assert_eq!(v.newer, None);
+    assert_eq!(v.latest.as_deref(), Some("99.0.0"));
 
     // It: 尋ねられなかったときは、わけを残し、前の最新は消さない
-    let v = post(&srv, json!({ "action": "record", "error": "GitHub に尋ねられませんでした" }));
-    assert_eq!(v["lastError"], "GitHub に尋ねられませんでした");
-    assert_eq!(v["latest"], "99.0.0");
+    let v = act(&srv, record(None, None, Some("GitHub に尋ねられませんでした")));
+    assert_eq!(v.last_error.as_deref(), Some("GitHub に尋ねられませんでした"));
+    assert_eq!(v.latest.as_deref(), Some("99.0.0"));
 
     // It: 確かめないと答えると、確かめに行かない
-    let v = post(&srv, json!({ "action": "deny" }));
-    assert_eq!(v["allow"], false);
-    assert_eq!(v["due"], false);
+    let v = act(&srv, Action::Deny);
+    assert_eq!(v.allow, Some(false));
+    assert!(!v.due);
 
-    // It: 知らない操作・結果のない record は断る
+    // It: 結果のない Record は断る
     assert_eq!(
-        srv.send("POST", "/api/version-check", Some(&json!({ "action": "nope" }))).status,
-        400
-    );
-    assert_eq!(
-        srv.send("POST", "/api/version-check", Some(&json!({ "action": "record" }))).status,
-        400
+        srv.refused(|app| version_check::act(app, &record(None, None, None))),
+        "確かめた結果がありません"
     );
 }
 
@@ -84,10 +88,10 @@ fn updated_once_after_version_up() {
     let srv = Srv::start(&data, |_| {});
 
     // It: 版が上がっていたら「更新しました」を出す
-    assert_eq!(srv.get("/api/version-check")["updated"], CURRENT);
+    assert_eq!(status(&srv).updated.as_deref(), Some(CURRENT));
     // It: 見たら、もう出さない
-    assert!(post(&srv, json!({ "action": "seen" }))["updated"].is_null());
-    assert!(srv.get("/api/version-check")["updated"].is_null());
+    assert_eq!(act(&srv, Action::Seen).updated, None);
+    assert_eq!(status(&srv).updated, None);
 }
 
 #[test]
@@ -98,7 +102,7 @@ fn broken_state_file_is_kept_aside() {
     let srv = Srv::start(&data, |_| {});
 
     // It: 壊れていたら横に写して、空から（尋ねる所から）続ける
-    assert_eq!(srv.get("/api/version-check")["ask"], true);
+    assert!(status(&srv).ask);
     let copies = std::fs::read_dir(&data)
         .unwrap()
         .filter_map(Result::ok)

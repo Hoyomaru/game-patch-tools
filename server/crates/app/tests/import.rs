@@ -1,10 +1,15 @@
-// 「更新」の新しい版を取り込む HTTP の振る舞い（前は tests/owned-web-server-import.Tests.ps1）。
+// 「更新」の新しい版を取り込む振る舞い（前は tests/owned-web-server-import.Tests.ps1）。画面と同じ型のある操作（import::…）で呼ぶ。
 // Pester の Describe 1 つを #[test] 1 つにし、It は順に「// It: …」の区切りで書く（前の It の結果を次が使う）。
 // 作品名・パスはすべて架空のもの
 
 mod common;
 use common::*;
-use serde_json::{Value, json};
+use owned_app::import::{self, ImportChoice, Imported, NewVersion, NewVersionPreview};
+use owned_app::jobs::{JobId, JobState};
+use owned_app::library::{self, Launch};
+use owned_app::server::{ApiError, App};
+use owned_app::updates;
+use serde_json::json;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -49,14 +54,10 @@ fn start_import(name: &str, library: bool, args: impl FnOnce(&mut owned_app::arg
         args(a);
     });
     if library {
-        srv.job_wait("/api/library/collect", &json!({}));
-        srv.api(
-            "PUT",
-            "/api/library/note",
-            Some(&json!({ "key": "RJ01000080", "mark": "playing", "memo": "二章まで" })),
-        );
+        srv.job(library::start_collect);
+        srv.write(|app| library::save_note(app, "RJ01000080", "playing", "二章まで"));
     }
-    srv.job_wait("/api/updates/check", &json!({}));
+    srv.job(updates::start_check);
     srv.api(
         "POST",
         "/api/as-results",
@@ -72,20 +73,33 @@ fn start_import(name: &str, library: bool, args: impl FnOnce(&mut owned_app::arg
     }
 }
 
-fn preview(srv: &Srv, source: &Path, version: &str) -> Res {
-    srv.send(
-        "POST",
-        "/api/updates/new-version/preview",
-        Some(&json!({ "code": "RJ01000080", "source": s(source), "version": version })),
-    )
+fn nv(code: &str, source: &str, version: &str) -> NewVersion {
+    NewVersion {
+        code: code.into(),
+        source: source.into(),
+        version: version.into(),
+    }
 }
 
-fn import_body(source: &str, version: &str, old: &str, archive: &str) -> Value {
-    json!({ "code": "RJ01000080", "source": source, "version": version, "old": old, "archive": archive })
+fn preview(srv: &Srv, source: &Path, version: &str) -> Result<NewVersionPreview, String> {
+    owned_app::server::run(&srv.app, "下見", true, |app| {
+        import::preview_new_version(app, &nv("RJ01000080", &s(source), version))
+    })
 }
 
-fn err(r: &Res) -> &str {
-    r.body["error"].as_str().unwrap_or("")
+/// 取り込みを始める（recycle_old：古い版をごみ箱へ。アーカイブは残す）
+fn start(source: &str, version: &str, recycle_old: bool) -> impl FnOnce(&App) -> Result<JobId<Imported>, ApiError> {
+    let n = nv("RJ01000080", source, version);
+    move |app| {
+        import::start_new_version(
+            app,
+            &n,
+            ImportChoice {
+                recycle_old,
+                ..Default::default()
+            },
+        )
+    }
 }
 
 #[test]
@@ -99,56 +113,44 @@ fn import_archive_and_recycle_old() {
     );
 
     // It: 下見で、新しい名前・古い版のセーブ・ごみ箱が使えるかがわかる
-    let p = preview(srv, &zip, "v1.10");
-    assert_eq!(p.status, 200, "{}", p.body);
-    let p = p.body;
-    assert_eq!(p["oldName"], "RJ01000080 かくうのげーむ v1.00");
-    assert_eq!(p["newName"], "RJ01000080 かくうのげーむ v1.10");
-    assert_eq!(p["sourceIsArchive"], true);
-    assert_eq!(p["sourceName"], "RJ01000080 v1.10.zip");
-    assert_eq!(p["oldSaves"]["count"], 1);
-    assert_eq!(p["oldCanRecycle"], true);
+    let p = preview(srv, &zip, "v1.10").unwrap();
+    assert_eq!(p.old_name, "RJ01000080 かくうのげーむ v1.00");
+    assert_eq!(p.new_name, "RJ01000080 かくうのげーむ v1.10");
+    assert!(p.source_is_archive);
+    assert_eq!(p.source_name, "RJ01000080 v1.10.zip");
+    assert_eq!(p.old_saves.unwrap().count, 1);
+    assert!(p.old_can_recycle);
 
-    // It: 下見：読めない版・知らない作品・ないファイルは 400 で理由
-    let r = preview(srv, &zip, "あ");
-    assert_eq!(r.status, 400);
-    assert!(err(&r).contains("読めない"), "{}", r.body);
-    let r = srv.send(
-        "POST",
-        "/api/updates/new-version/preview",
-        Some(&json!({ "code": "RJ09999999", "source": s(&zip), "version": "1.1" })),
-    );
-    assert_eq!(r.status, 400);
-    let r = preview(srv, &c.base.join("nai.zip"), "1.1");
-    assert!(err(&r).contains("見つかりません"), "{}", r.body);
+    // It: 下見：読めない版・知らない作品・ないファイルは理由を返す
+    let e = preview(srv, &zip, "あ").unwrap_err();
+    assert!(e.contains("読めない"), "{e}");
+    srv.refused(|app| import::preview_new_version(app, &nv("RJ09999999", &s(&zip), "1.1")));
+    let e = preview(srv, &c.base.join("nai.zip"), "1.1").unwrap_err();
+    assert!(e.contains("見つかりません"), "{e}");
 
     // It: 取り込むと、新しい版を置いてセーブを写し、古い版を消す
-    let j = srv.job_wait("/api/updates/new-version", &import_body(&s(&zip), "v1.10", "recycle", "keep"));
-    assert_eq!(j["state"], "done", "{j}");
-    let res = &j["result"];
-    assert_eq!(res["newName"], "RJ01000080 かくうのげーむ v1.10");
-    assert_eq!(res["oldRemoved"], true);
-    assert_eq!(res["savesCopied"], 1);
-    assert_eq!(res["savesBackedUp"], 1);
-    assert!(!res["saveBackupDir"].as_str().unwrap_or("").is_empty());
+    let res = srv.job(start(&s(&zip), "v1.10", true));
+    assert_eq!(res.new_name, "RJ01000080 かくうのげーむ v1.10");
+    assert!(res.old_removed);
+    assert_eq!(res.saves_copied, 1);
+    assert_eq!(res.saves_backed_up, 1);
+    assert!(!res.save_backup_dir.is_empty());
     assert_eq!(std::fs::read_to_string(c.new.join("Game.exe")).unwrap(), "new");
     assert_eq!(std::fs::read_to_string(c.new.join("www/save/file1.rpgsave")).unwrap(), "old-save");
     assert!(!c.old.exists());
     assert!(zip.exists());
 
     // It: 「更新」の行は新しい版の場所で「直した」になる
-    let u = srv.get("/api/updates");
-    let r = find(&u["rows"], "code", "RJ01000080").unwrap();
-    assert_eq!(r["path"], s(&c.new));
-    assert_eq!(r["fixed"], true);
+    let u = srv.read(updates::view);
+    let r = u.rows.iter().find(|r| r.code == "RJ01000080").unwrap();
+    assert_eq!(r.path, s(&c.new));
+    assert!(r.fixed);
 
     // It: 取り込んだあとは新しい版が「今の版」になり、同じ版ではもう取り込めない
-    let r = preview(srv, &zip, "v1.10");
-    assert_eq!(r.status, 400);
-    assert!(err(&r).contains("古い版と同じ名前"), "{}", r.body);
-    let r = preview(srv, &zip, "v1.20");
-    assert_eq!(r.status, 200, "{}", r.body);
-    assert_eq!(r.body["oldName"], "RJ01000080 かくうのげーむ v1.10");
+    let e = preview(srv, &zip, "v1.10").unwrap_err();
+    assert!(e.contains("古い版と同じ名前"), "{e}");
+    let p = preview(srv, &zip, "v1.20").unwrap();
+    assert_eq!(p.old_name, "RJ01000080 かくうのげーむ v1.10");
 }
 
 #[test]
@@ -162,17 +164,17 @@ fn import_moves_library_row() {
     );
 
     // It: ライブラリの行は新しい版へ移り、印とメモが付いてきて、セーブを数え直す
-    let j = srv.job_wait("/api/updates/new-version", &import_body(&s(&zip), "v1.10", "recycle", "keep"));
-    assert_eq!(j["state"], "done", "{j}");
-    let lib = srv.get("/api/library");
-    assert_eq!(count_where(&lib["items"], |x| x["code"] == "RJ01000080"), 1);
-    let it = find(&lib["items"], "code", "RJ01000080").unwrap();
-    assert_eq!(it["path"], s(&c.new));
-    assert_eq!(it["exists"], true);
-    assert_eq!(it["version"], "1.10");
-    assert_eq!(it["mark"], "playing");
-    assert_eq!(it["memo"], "二章まで");
-    assert_eq!(it["saves"]["count"], 1);
+    srv.job(start(&s(&zip), "v1.10", true));
+    let items = srv.read(library::view).items;
+    let rows: Vec<_> = items.iter().filter(|x| x.code == "RJ01000080").collect();
+    assert_eq!(rows.len(), 1);
+    let it = rows[0];
+    assert_eq!(it.path, s(&c.new));
+    assert!(it.exists);
+    assert_eq!(it.version, "1.10");
+    assert_eq!(it.mark, "playing");
+    assert_eq!(it.memo, "二章まで");
+    assert_eq!(it.saves.as_ref().unwrap().count, 1);
 }
 
 #[test]
@@ -184,11 +186,10 @@ fn import_folder_and_keep_old() {
     new_tree(&folder, &[("Game.exe", "new")]);
 
     // It: 古い版を残して取り込むと、セーブを写すだけで古い版はそのまま
-    let j = srv.job_wait("/api/updates/new-version", &import_body(&s(&folder), "1.10", "keep", "keep"));
-    assert_eq!(j["state"], "done", "{j}");
-    assert_eq!(j["result"]["oldRemoved"], false);
-    assert_eq!(j["result"]["oldMode"], "keep");
-    assert_eq!(j["result"]["savesCopied"], 1);
+    let res = srv.job(start(&s(&folder), "1.10", false));
+    assert!(!res.old_removed);
+    assert_eq!(res.old_mode, "keep");
+    assert_eq!(res.saves_copied, 1);
     assert!(c.old.exists());
     assert!(!folder.exists());
     assert_eq!(std::fs::read_to_string(c.new.join("www/save/file1.rpgsave")).unwrap(), "old-save");
@@ -196,34 +197,18 @@ fn import_folder_and_keep_old() {
     // It: ゲームのないアーカイブは failed で理由、古い版はそのまま
     let zip = new_zip(&c.base.join("dl").join("patch.zip"), &[("patch/readme.txt", "x")]);
     // 古い版（残したもの）をもう一度、別の版で取り込もうとする
-    srv.job_wait("/api/updates/check", &json!({}));
-    let j = srv.job_wait("/api/updates/new-version", &import_body(&s(&zip), "1.20", "recycle", "keep"));
-    assert_eq!(j["state"], "failed", "{j}");
-    assert!(j["error"].as_str().unwrap().contains("ゲームが見つかりません"), "{j}");
+    srv.job(updates::start_check);
+    let (_, j) = srv.job_view(start(&s(&zip), "1.20", true));
+    assert_eq!(j.state, JobState::Failed, "{j:?}");
+    assert!(j.error.contains("ゲームが見つかりません"), "{j:?}");
     let left = std::fs::read_dir(&c.games)
         .unwrap()
         .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with(".gpt-import-"))
         .count();
     assert_eq!(left, 0);
 
-    // It: 取り込むものを選ばなければ 400
-    let r = srv.send("POST", "/api/updates/new-version", Some(&import_body("", "1.2", "recycle", "keep")));
-    assert_eq!(r.status, 400);
-
-    // It: 古い版・アーカイブの扱いの値が違えば 400
-    let zip = new_zip(&c.base.join("dl").join("x.zip"), &[("a/Game.exe", "x")]);
-    let r = srv.send(
-        "POST",
-        "/api/updates/new-version",
-        Some(&import_body(&s(&zip), "1.3", "delete", "keep")),
-    );
-    assert_eq!(r.status, 400);
-    let r = srv.send(
-        "POST",
-        "/api/updates/new-version",
-        Some(&import_body(&s(&zip), "1.3", "keep", "nuke")),
-    );
-    assert_eq!(r.status, 400);
+    // It: 取り込むものを選ばなければ断る
+    srv.refused(start("", "1.2", true));
 }
 
 #[test]
@@ -237,17 +222,11 @@ fn import_refused_while_playing_old() {
     let srv = &c.srv;
     let zip = new_zip(&c.base.join("dl").join("new.zip"), &[("a/Game.exe", "new")]);
 
-    // It: 遊んでいる間は、下見も取り込みも 400 で理由
-    let r = srv.api("POST", "/api/library/launch", Some(&json!({ "path": s(&c.old) })));
-    assert_eq!(r["launched"], true);
-    let r = preview(srv, &zip, "1.10");
-    assert_eq!(r.status, 400);
-    assert!(err(&r).contains("遊んでいる途中"), "{}", r.body);
-    let r = srv.send(
-        "POST",
-        "/api/updates/new-version",
-        Some(&import_body(&s(&zip), "1.10", "recycle", "keep")),
-    );
-    assert_eq!(r.status, 400);
+    // It: 遊んでいる間は、下見も取り込みも理由を返して断る
+    let l = srv.write(|app| library::launch(app, &s(&c.old), ""));
+    assert!(matches!(l, Launch::Started { .. }));
+    let e = preview(srv, &zip, "1.10").unwrap_err();
+    assert!(e.contains("遊んでいる途中"), "{e}");
+    srv.refused(start(&s(&zip), "1.10", true));
     assert!(!c.new.exists());
 }
