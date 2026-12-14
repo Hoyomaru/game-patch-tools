@@ -5166,6 +5166,7 @@ dependencies = [
  "owned-core",
  "platform",
  "regex",
+ "serde",
  "serde_json",
  "zip",
 ]

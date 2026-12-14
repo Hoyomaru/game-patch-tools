@@ -636,7 +636,7 @@ fn post_rename_undo(app: &App, req: &Req) -> ApiResult {
     assert_not_busy(app)?;
     let r = crate::updates::undo_rename(app, &body_text(req, "log"))?;
     crate::check::clear_candidates(app);
-    Ok(r)
+    Ok(json!(r).into())
 }
 
 // ---------- 重なった作品 ----------
@@ -860,7 +860,13 @@ fn finish_dedupe_delete(app: &App, _: Value, payload: Option<Payload>) -> Result
 
 // 退避したセーブのフォルダを開く。dir（今回の退避先）を渡すとそこを、なければ save-backups を開く
 fn post_save_backups_open(app: &App, req: &Req) -> ApiResult {
-    let mut dir = body_text(req, "dir");
+    open_save_backups(app, &body_text(req, "dir"))?;
+    Ok(json!({ "ok": true }).into())
+}
+
+/// セーブの退避先（dir。空なら退避先の置き場）をエクスプローラーで開く。退避先の外は断る
+pub fn open_save_backups(app: &App, dir: &str) -> Result<(), ApiError> {
+    let mut dir = dir.to_string();
     let root = app.paths.save_backups.to_string_lossy().into_owned();
     if !dir.is_empty() {
         if !fsx::path_under_dirs(&dir, std::slice::from_ref(&root)) {
@@ -874,7 +880,7 @@ fn post_save_backups_open(app: &App, req: &Req) -> ApiResult {
         dir = root;
     }
     crate::winsys::shell_open("explorer.exe", Some(&format!("\"{dir}\"")));
-    Ok(json!({ "ok": true }).into())
+    Ok(())
 }
 
 pub fn register(app: &mut App) {

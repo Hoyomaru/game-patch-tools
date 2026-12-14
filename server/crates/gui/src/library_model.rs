@@ -75,7 +75,8 @@ pub fn date(v: &Value) -> Option<NaiveDateTime> {
     v.as_str().and_then(|s| NaiveDateTime::parse_from_str(s, DATE_FORMAT).ok())
 }
 
-fn date_of(s: &Option<String>) -> Option<NaiveDateTime> {
+/// サーバーの日時の文字（なければ None）を日時にする
+pub fn date_of(s: &Option<String>) -> Option<NaiveDateTime> {
     s.as_deref().and_then(|s| NaiveDateTime::parse_from_str(s, DATE_FORMAT).ok())
 }
 

@@ -18,6 +18,7 @@ use crate::server::{ApiError, ApiResult, App, Req};
 use crate::settings::{self};
 use crate::title::ci_eq;
 use crate::values::{get_ci, ps_string, strict_bool, truthy};
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -119,27 +120,62 @@ pub(crate) fn body_text(req: &Req, name: &str) -> String {
     body_get(req, name).map(ps_string).unwrap_or_default()
 }
 
-fn get_updates(app: &App) -> ApiResult {
-    let st = read_now(app);
-    let rows = update_dtos(&st).map_err(ApiError::User)?;
-    Ok(json!({
-        "receivedAt": st.received_at, "ownedAt": st.owned_at, "ownedCount": st.owned.len(),
-        "missingDirs": st.missing_dirs, "unreadableDirs": st.unreadable_dirs, "hasResults": st.received_at.is_some(), "rows": rows,
-        "checking": checking(&st), "done": st.done, "doneAt": st.done_at, "checkStartedAt": st.check_started_at,
-    })
-    .into())
+/// 更新の画面に渡すもの（GET /api/updates の中身）
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdatesView {
+    pub received_at: Option<String>,
+    pub owned_at: Option<String>,
+    pub owned_count: usize,
+    pub missing_dirs: Vec<String>,
+    pub unreadable_dirs: Vec<String>,
+    /// AS の結果を受け取ったか
+    pub has_results: bool,
+    pub rows: Vec<UpdateRowView>,
+    /// AS で調べている途中（結果が届くのを待つ）
+    pub checking: bool,
+    pub done: bool,
+    pub done_at: Option<String>,
+    pub check_started_at: Option<String>,
 }
 
-/// 持っている作品を集める（裏の処理）。結果は終わったあとサーバー側で保存し、AS Patch Finder に渡す URL にする
+fn get_updates(app: &App) -> ApiResult {
+    Ok(json!(view(app)?).into())
+}
+
+/// 更新の一覧（持っている作品のうち、AS に新しい版があるもの）と、調べている様子
+pub fn view(app: &App) -> Result<UpdatesView, ApiError> {
+    let st = read_now(app);
+    let rows = update_dtos(&st).map_err(ApiError::User)?;
+    Ok(UpdatesView {
+        owned_count: st.owned.len(),
+        has_results: st.received_at.is_some(),
+        checking: checking(&st),
+        rows,
+        received_at: st.received_at,
+        owned_at: st.owned_at,
+        missing_dirs: st.missing_dirs,
+        unreadable_dirs: st.unreadable_dirs,
+        done: st.done,
+        done_at: st.done_at,
+        check_started_at: st.check_started_at,
+    })
+}
+
 fn post_check(app: &App, _: &Req) -> ApiResult {
+    Ok(json!({ "id": start_check(app)? }).into())
+}
+
+/// 持っている作品を集める裏の処理を始める。答えは処理の id。結果は終わったあとサーバー側で保存し、
+/// AS Patch Finder に渡す URL にする（結果は {url, ownedCount, withVersion, missingDirs, unreadableDirs}）
+pub fn start_check(app: &App) -> Result<String, ApiError> {
     let s = settings::current(app)?;
     if s.game_dirs.is_empty() {
         return Err(ApiError::User("設定で「ゲームフォルダ」を足してください。".into()));
     }
     let links_path = app.paths.links.clone();
     let backups = app.paths.backups.clone();
-    let id = app
-        .jobs
+    app.jobs
         .start(
             "owned",
             Box::new(move |ctx| {
@@ -158,8 +194,7 @@ fn post_check(app: &App, _: &Req) -> ApiResult {
                 Ok(Value::Null)
             }),
         )
-        .map_err(ApiError::User)?;
-    Ok(json!({ "id": id }).into())
+        .map_err(ApiError::User)
 }
 
 fn finish_owned(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, ApiError> {
@@ -222,9 +257,14 @@ fn post_as_results(app: &App, req: &Req) -> ApiResult {
 }
 
 fn post_import(app: &App, req: &Req) -> ApiResult {
-    let (head, rows) = split_tsv(&body_text(req, "text"))?;
-    let count = save_as_rows(app, head, rows, true)?;
+    let count = import_tsv(app, &body_text(req, "text"))?;
     Ok(json!({ "ok": true, "count": count }).into())
+}
+
+/// AS Patch Finder で保存した結果（TSV の中身）を、調べ終わった結果として読み込む。答えは作品の数
+pub fn import_tsv(app: &App, text: &str) -> Result<usize, ApiError> {
+    let (head, rows) = split_tsv(text)?;
+    save_as_rows(app, head, rows, true)
 }
 
 /// 「持っていない作品を AS で検索」の結果（AS Patch Finder で保存した TSV）を読み込む。更新の結果とは別に残す
@@ -274,15 +314,47 @@ fn version_plan(app: &App, code: &str, version: &str) -> Result<VersionPlan, Api
 }
 
 fn post_preview(app: &App, req: &Req) -> ApiResult {
-    let p = version_plan(app, &body_text(req, "code"), &body_text(req, "version"))?;
-    Ok(json!({ "oldName": p.old_name, "newName": p.new_name }).into())
+    Ok(json!(preview_rename(app, &body_text(req, "code"), &body_text(req, "version"))?).into())
+}
+
+/// フォルダ名の版を直すときの、今の名前と新しい名前
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NamePreview {
+    pub old_name: String,
+    pub new_name: String,
+}
+
+/// 作品（code）のフォルダ名の版を version にしたら、どんな名前になるか（変えない）
+pub fn preview_rename(app: &App, code: &str, version: &str) -> Result<NamePreview, ApiError> {
+    let p = version_plan(app, code, version)?;
+    Ok(NamePreview {
+        old_name: p.old_name,
+        new_name: p.new_name,
+    })
 }
 
 fn post_rename(app: &App, req: &Req) -> ApiResult {
+    Ok(json!(rename_version(app, &body_text(req, "code"), &body_text(req, "version"))?).into())
+}
+
+/// フォルダ名の版を直した結果
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Renamed {
+    /// 直したあとの行（一覧から外れたら None）
+    pub row: Option<UpdateRowView>,
+    /// 名前を戻すための記録
+    pub log: String,
+    pub new_name: String,
+}
+
+/// 作品（code）のフォルダ名の版を version に直す（「名前を元に戻す」で戻せる）
+pub fn rename_version(app: &App, code: &str, version: &str) -> Result<Renamed, ApiError> {
     if app.jobs.is_busy() {
         return Err(ApiError::User(BUSY.into()));
     }
-    let mut p = version_plan(app, &body_text(req, "code"), &body_text(req, "version"))?;
+    let mut p = version_plan(app, code, version)?;
     let path = p.st.owned[p.index].path.clone();
     app.assert_not_playing(std::slice::from_ref(&path), "フォルダ名を直してください")?;
     // 1 つの作品の名前を変える。記録・owned-links.json の書き換えは invoke_folder_rename に任せる（「フォルダ名を戻す…」で戻せる）
@@ -314,12 +386,31 @@ fn post_rename(app: &App, req: &Req) -> ApiResult {
     let row = update_dtos(&p.st)
         .map_err(ApiError::User)?
         .into_iter()
-        .find(|r| ci_eq(r["code"].as_str().unwrap_or(""), &code));
-    Ok(json!({ "row": row, "log": r.log, "newName": p.new_name }).into())
+        .find(|r| ci_eq(&r.code, &code));
+    Ok(Renamed {
+        row,
+        log: r.log,
+        new_name: p.new_name,
+    })
+}
+
+/// 名前を元に戻した結果
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Undone {
+    /// 戻せた数
+    pub done: usize,
+    /// 戻せなかったもの
+    pub skipped: Vec<Skipped>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Skipped {
+    pub name: String,
+    pub reason: String,
 }
 
 /// フォルダ名を変えた記録で元に戻す（更新の画面・フォルダ名の画面の両方から）。更新の状態ファイルの場所も直す
-pub fn undo_rename(app: &App, log: &str) -> ApiResult {
+pub fn undo_rename(app: &App, log: &str) -> Result<Undone, ApiError> {
     if app.jobs.is_busy() {
         return Err(ApiError::User(BUSY.into()));
     }
@@ -346,8 +437,8 @@ pub fn undo_rename(app: &App, log: &str) -> ApiResult {
         crate::check::clear_candidates(app);
     }
     save_now(app, &st).map_err(|e| ApiError::Bug(format!("as-results.json を書けません: {e}")))?;
-    let skipped: Vec<Value> = r.skipped.iter().map(|(n, why)| json!({ "name": n, "reason": why })).collect();
-    Ok(json!({ "done": r.done, "skipped": skipped }).into())
+    let skipped = r.skipped.into_iter().map(|(name, reason)| Skipped { name, reason }).collect();
+    Ok(Undone { done: r.done, skipped })
 }
 
 fn post_open_folder(app: &App, req: &Req) -> ApiResult {
@@ -376,7 +467,7 @@ pub fn open_folder(app: &App, path: &str) -> Result<(), ApiError> {
 /// メニューの数：新しい版があって、まだ直していない作品の数と、遊んでいる作品の数
 fn get_nav(app: &App) -> ApiResult {
     let updates = update_dtos(&read_now(app))
-        .map(|rows| rows.iter().filter(|r| r["fixed"] != true).count())
+        .map(|rows| rows.iter().filter(|r| !r.fixed).count())
         .unwrap_or(0);
     let playing = app.play().sessions.len();
     Ok(json!({ "updates": updates, "playing": playing }).into())
@@ -390,7 +481,9 @@ pub fn register(app: &mut App) {
     app.route("POST", "/api/updates/import", post_import);
     app.route("POST", "/api/updates/preview", post_preview);
     app.route("POST", "/api/updates/rename", post_rename);
-    app.route("POST", "/api/updates/undo", |app, req| undo_rename(app, &body_text(req, "log")));
+    app.route("POST", "/api/updates/undo", |app, req| {
+        Ok(json!(undo_rename(app, &body_text(req, "log"))?).into())
+    });
     app.route("POST", "/api/open-folder", post_open_folder);
     app.route("POST", "/api/check/as-import", post_check_as_import);
     app.route("GET", "/api/nav", |app, _| get_nav(app));

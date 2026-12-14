@@ -22,6 +22,7 @@ use chrono::{Local, TimeZone};
 use fancy_regex::Regex;
 use owned_core::pathsep::{SEP, SEP_STR};
 use platform::sys::HideWindow;
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{BufReader, Read, Write};
@@ -804,34 +805,94 @@ pub fn invoke_import(plan: &ImportPlan, o: &ImportOptions, ctx: Option<&JobCtx>)
 
 // ---------- 道順 ----------
 
+/// 取り込むもの：作品（code）と、新しい版（source：アーカイブか展開したフォルダ）と、フォルダ名に入れる版
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct NewVersion {
+    pub code: String,
+    pub source: String,
+    pub version: String,
+}
+
+impl NewVersion {
+    fn of(req: &Req) -> NewVersion {
+        NewVersion {
+            code: body_text(req, "code"),
+            source: body_text(req, "source"),
+            version: body_text(req, "version"),
+        }
+    }
+}
+
 /// 取り込みの計画（持っている作品を状態ファイルから探してから）
-fn new_version_plan(app: &App, req: &Req) -> Result<ImportPlan, ApiError> {
-    let code = body_text(req, "code");
+fn new_version_plan(app: &App, nv: &NewVersion) -> Result<ImportPlan, ApiError> {
     let st = updates::read_now(app);
-    let Some(o) = st.owned.iter().find(|o| ci_eq(&o.code, &code)) else {
+    let Some(o) = st.owned.iter().find(|o| ci_eq(&o.code, &nv.code)) else {
         return Err(ApiError::User(
             "その作品が見つかりません。「AS で更新を調べる」をやり直してください。".into(),
         ));
     };
     let s = settings::current(app)?;
-    let plan = import_plan(o, &body_text(req, "source"), &body_text(req, "version"), &s.game_dirs).map_err(ApiError::User)?;
+    let plan = import_plan(o, &nv.source, &nv.version, &s.game_dirs).map_err(ApiError::User)?;
     app.assert_not_playing(std::slice::from_ref(&plan.old_path), "取り込んでください")?;
     Ok(plan)
 }
 
+/// 取り込みの下見（POST /api/updates/new-version/preview の中身）
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewVersionPreview {
+    pub old_name: String,
+    pub old_is_archive: bool,
+    pub new_name: String,
+    pub source_name: String,
+    pub source_is_archive: bool,
+    pub old_can_recycle: bool,
+    pub source_can_recycle: bool,
+    /// 古い版のセーブ（なければ None）
+    pub old_saves: Option<OldSaves>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OldSaves {
+    pub count: i64,
+    pub latest: String,
+    /// 多すぎて写さない
+    pub too_big: bool,
+}
+
 fn post_preview(app: &App, req: &Req) -> ApiResult {
-    let p = new_version_plan(app, req)?;
-    let saves = p
-        .old_saves
-        .as_ref()
-        .map(|s| json!({ "count": s.count, "latest": s.latest_text(), "tooBig": s.too_big }));
-    Ok(json!({
-        "oldName": leaf(&p.old_path), "oldIsArchive": p.old_is_archive, "newName": p.new_name,
-        "sourceName": leaf(&p.source), "sourceIsArchive": p.source_is_archive,
-        "oldCanRecycle": p.old_can_recycle, "sourceCanRecycle": p.source_can_recycle,
-        "oldSaves": saves,
+    Ok(json!(preview_new_version(app, &NewVersion::of(req))?).into())
+}
+
+/// 新しい版を取り込んだら何が起きるか（何も変えない）
+pub fn preview_new_version(app: &App, nv: &NewVersion) -> Result<NewVersionPreview, ApiError> {
+    let p = new_version_plan(app, nv)?;
+    Ok(NewVersionPreview {
+        old_name: leaf(&p.old_path).to_string(),
+        old_is_archive: p.old_is_archive,
+        new_name: p.new_name.clone(),
+        source_name: leaf(&p.source).to_string(),
+        source_is_archive: p.source_is_archive,
+        old_can_recycle: p.old_can_recycle,
+        source_can_recycle: p.source_can_recycle,
+        old_saves: p.old_saves.as_ref().map(|s| OldSaves {
+            count: s.count as i64,
+            latest: s.latest_text(),
+            too_big: s.too_big,
+        }),
     })
-    .into())
+}
+
+/// 取り込むときの扱い
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ImportChoice {
+    /// 古い版をごみ箱へ送る（偽なら残す）
+    pub recycle_old: bool,
+    /// うまくいったら、落としたアーカイブをごみ箱へ送る
+    pub recycle_archive: bool,
+    /// ごみ箱が使えない場所の古い版を、元に戻せない形で消してよい
+    pub hard: bool,
 }
 
 /// 裏の処理から後始末に渡すもの
@@ -855,14 +916,28 @@ fn post_new_version(app: &App, req: &Req) -> ApiResult {
     if !["keep", "recycle"].iter().any(|m| ci_eq(m, &archive_mode)) {
         return Err(ApiError::User("archive は keep か recycle です。".into()));
     }
-    let plan = new_version_plan(app, req)?;
-    let hard = ci_eq(&body_text(req, "hard"), "yes");
+    let choice = ImportChoice {
+        recycle_old: ci_eq(&old_mode, "recycle"),
+        recycle_archive: ci_eq(&archive_mode, "recycle"),
+        hard: ci_eq(&body_text(req, "hard"), "yes"),
+    };
+    Ok(json!({ "id": start_new_version(app, &NewVersion::of(req), choice)? }).into())
+}
+
+/// 新しい版を取り込む裏の処理を始める。答えは処理の id
+/// （結果は {newName, newPath, oldRemoved, oldRecycled, oldMode, savesBackedUp, savesCopied, saveBackupDir, archiveRemoved, notes}）
+pub fn start_new_version(app: &App, nv: &NewVersion, choice: ImportChoice) -> Result<String, ApiError> {
+    if app.jobs.is_busy() {
+        return Err(ApiError::User(BUSY.into()));
+    }
+    let plan = new_version_plan(app, nv)?;
+    let hard = choice.hard;
+    let old_mode = if choice.recycle_old { "recycle" } else { "keep" }.to_string();
     let log_dir = app.paths.rename_logs.clone();
     let links = app.paths.links.clone();
     let backups = app.paths.save_backups.clone();
     let no_recycle = app.args.no_recycle;
-    let id = app
-        .jobs
+    app.jobs
         .start(
             "new-version",
             Box::new(move |ctx| {
@@ -872,9 +947,9 @@ fn post_new_version(app: &App, req: &Req) -> ApiResult {
                     &dedupe::default_remove
                 };
                 let opts = ImportOptions {
-                    recycle_old: ci_eq(&old_mode, "recycle"),
+                    recycle_old: choice.recycle_old,
                     hard_ok: hard,
-                    recycle_archive: ci_eq(&archive_mode, "recycle"),
+                    recycle_archive: choice.recycle_archive,
                     log_dir: &log_dir,
                     links_path: Some(&links),
                     save_backup_dir: Some(&backups),
@@ -892,8 +967,7 @@ fn post_new_version(app: &App, req: &Req) -> ApiResult {
                 Ok(Value::Null)
             }),
         )
-        .map_err(ApiError::User)?;
-    Ok(json!({ "id": id }).into())
+        .map_err(ApiError::User)
 }
 
 fn finish_new_version(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, ApiError> {

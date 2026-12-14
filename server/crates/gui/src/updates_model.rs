@@ -1,11 +1,15 @@
 // 「更新」の画面の中身（描かない計算。web/lib/format.js の更新の所と同じ）。テストはこのファイルの下
 
-use crate::library_model::{date, fold, text, ver_text};
+#[cfg(test)]
+use crate::library_model::date;
+use crate::library_model::{date_of, fold, text, ver_text};
 use chrono::NaiveDateTime;
+use owned_app::import::NewVersionPreview;
+use owned_app::updates::{UpdateRowView, UpdatesView};
 use serde_json::Value;
 
 /// GET /api/updates の 1 行：持っている作品のうち、AS に手元より新しい版があるもの
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
     pub code: String,
     pub title: String,
@@ -25,6 +29,25 @@ pub struct Row {
 }
 
 impl Row {
+    pub fn from_view(v: &UpdateRowView) -> Row {
+        Row {
+            code: v.code.clone(),
+            title: v.title.clone(),
+            name: v.name.clone(),
+            path: v.path.clone(),
+            is_archive: v.is_archive,
+            folder_ver: v.folder_ver.clone(),
+            local_ver: v.local_ver.clone(),
+            latest: v.latest.clone(),
+            url: v.url.clone(),
+            fixed: v.fixed,
+            undo_log: v.undo_log.clone(),
+            suggested: v.suggested.clone(),
+        }
+    }
+
+    /// テスト用：JSON の一部から作る（足りないものは空）
+    #[cfg(test)]
     pub fn from_value(v: &Value) -> Row {
         Row {
             code: text(&v["code"]),
@@ -48,7 +71,7 @@ impl Row {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Data {
     pub received_at: Option<NaiveDateTime>,
     pub owned_count: i64,
@@ -63,6 +86,22 @@ pub struct Data {
 }
 
 impl Data {
+    pub fn from_view(v: &UpdatesView) -> Data {
+        Data {
+            received_at: date_of(&v.received_at),
+            owned_count: v.owned_count as i64,
+            missing_dirs: v.missing_dirs.clone(),
+            unreadable_dirs: v.unreadable_dirs.clone(),
+            has_results: v.has_results,
+            rows: v.rows.iter().map(Row::from_view).collect(),
+            checking: v.checking,
+            done: v.done,
+            done_at: date_of(&v.done_at),
+        }
+    }
+
+    /// テスト用：JSON（GET /api/updates の形）から作る
+    #[cfg(test)]
     pub fn from_value(v: &Value) -> Data {
         let strings = |x: &Value| -> Vec<String> {
             x.as_array()
@@ -176,54 +215,40 @@ pub enum Old {
     Keep,
 }
 
-impl Old {
-    pub fn value(self) -> &'static str {
-        match self {
-            Old::Recycle => "recycle",
-            Old::Keep => "keep",
-        }
-    }
-}
-
-/// 新しい版の取り込み：下見（POST /api/updates/new-version/preview の答え）と選んだ扱いから、何が起きるかの行
-pub fn import_plan_lines(p: &Value, old: Old, archive_recycle: bool) -> Vec<String> {
-    let source = text(&p["sourceName"]);
-    let new_name = text(&p["newName"]);
-    let old_name = text(&p["oldName"]);
-    let is_archive = p["sourceIsArchive"].as_bool().unwrap_or(false);
+/// 新しい版の取り込み：下見（owned_app::import::preview_new_version の答え）と選んだ扱いから、何が起きるかの行
+pub fn import_plan_lines(p: &NewVersionPreview, old: Old, archive_recycle: bool) -> Vec<String> {
+    let (source, new_name, old_name) = (&p.source_name, &p.new_name, &p.old_name);
+    let is_archive = p.source_is_archive;
     let mut lines = vec![if is_archive {
         format!("{source} を古い版の横に展開して、名前を「{new_name}」にします。")
     } else {
         format!("{source} を古い版の横へ移して、名前を「{new_name}」にします。")
     }];
-    let sv = &p["oldSaves"];
-    if !sv.is_object() {
-        lines.push("古い版にセーブはありません。".into());
-    } else if sv["tooBig"].as_bool().unwrap_or(false) {
-        lines.push(format!(
+    match &p.old_saves {
+        None => lines.push("古い版にセーブはありません。".into()),
+        Some(sv) if sv.too_big => lines.push(format!(
             "古い版のセーブらしいものが多すぎるので、写しません{}",
             if old == Old::Recycle {
                 "（古い版も消しません）。"
             } else {
                 "。"
             }
-        ));
-    } else {
-        let n = sv["count"].as_i64().unwrap_or(0);
-        lines.push(match old {
-            Old::Recycle => format!("古い版のセーブ {n} 件を save-backups へ退避し、新しい版にセーブがなければ写します。"),
-            Old::Keep => format!("古い版のセーブ {n} 件を、新しい版にセーブがなければ写します。"),
-        });
+        )),
+        Some(sv) => {
+            let n = sv.count;
+            lines.push(match old {
+                Old::Recycle => format!("古い版のセーブ {n} 件を save-backups へ退避し、新しい版にセーブがなければ写します。"),
+                Old::Keep => format!("古い版のセーブ {n} 件を、新しい版にセーブがなければ写します。"),
+            });
+        }
     }
     lines.push(match old {
         Old::Keep => format!("古い版「{old_name}」は残します。"),
-        Old::Recycle if p["oldCanRecycle"].as_bool().unwrap_or(false) => {
-            format!("古い版「{old_name}」はごみ箱へ送ります（ごみ箱から戻せます）。")
-        }
+        Old::Recycle if p.old_can_recycle => format!("古い版「{old_name}」はごみ箱へ送ります（ごみ箱から戻せます）。"),
         Old::Recycle => format!("古い版「{old_name}」はごみ箱が使えない場所にあるので、消すと元に戻せません。"),
     });
     if archive_recycle && is_archive {
-        lines.push(if p["sourceCanRecycle"].as_bool().unwrap_or(false) {
+        lines.push(if p.source_can_recycle {
             format!("うまくいったら、{source} をごみ箱へ送ります。")
         } else {
             format!("{source} はごみ箱が使えない場所なので、残します。")
@@ -308,6 +333,41 @@ mod tests {
         assert_eq!(view(&d2), View::Nothing);
     }
 
+    /// 型から読んだものと、同じ中身を JSON（GET /api/updates の形）にして読んだものが同じ
+    #[test]
+    fn from_view_same_as_json() {
+        let row = UpdateRowView {
+            code: "RJ01000001".into(),
+            title: "架空の作品".into(),
+            name: "架空の作品 v1.02".into(),
+            path: "D:\\G\\架空の作品 v1.02".into(),
+            is_archive: false,
+            local_ver: "1.02".into(),
+            folder_ver: "1.02".into(),
+            latest: "1.10".into(),
+            url: "https://example.com/".into(),
+            fixed: false,
+            undo_log: String::new(),
+            suggested: "v1.10".into(),
+        };
+        let v = UpdatesView {
+            received_at: Some("2026-11-20T08:00:00".into()),
+            owned_at: None,
+            owned_count: 2,
+            missing_dirs: vec!["X:\\Games".into()],
+            unreadable_dirs: vec![],
+            has_results: true,
+            rows: vec![row.clone(), UpdateRowView { fixed: true, ..row }],
+            checking: true,
+            done: false,
+            done_at: None,
+            check_started_at: Some("2026-11-20T07:59:00".into()),
+        };
+        let (a, b) = (Data::from_view(&v), Data::from_value(&serde_json::to_value(&v).unwrap()));
+        assert_eq!(a, b);
+        assert_eq!(a.todo(), 1);
+    }
+
     #[test]
     fn version_texts() {
         assert_eq!(version_arrow("1.02", "1.10"), "v1.02 → v1.10");
@@ -342,17 +402,43 @@ mod tests {
 
     #[test]
     fn import_plan() {
-        let p = json!({
-            "sourceName": "new.zip", "sourceIsArchive": true, "newName": "作品 v1.10", "oldName": "作品 v1.02",
-            "oldSaves": { "count": 3 }, "oldCanRecycle": true, "sourceCanRecycle": false,
-        });
+        use owned_app::import::OldSaves;
+        let saves = |count, too_big| {
+            Some(OldSaves {
+                count,
+                latest: String::new(),
+                too_big,
+            })
+        };
+        let base = NewVersionPreview {
+            old_name: "古".into(),
+            old_is_archive: false,
+            new_name: String::new(),
+            source_name: "dir".into(),
+            source_is_archive: false,
+            old_can_recycle: false,
+            source_can_recycle: false,
+            old_saves: None,
+        };
+        let p = NewVersionPreview {
+            source_name: "new.zip".into(),
+            source_is_archive: true,
+            new_name: "作品 v1.10".into(),
+            old_name: "作品 v1.02".into(),
+            old_saves: saves(3, false),
+            old_can_recycle: true,
+            ..base.clone()
+        };
         let l = import_plan_lines(&p, Old::Recycle, true);
         assert_eq!(l[0], "new.zip を古い版の横に展開して、名前を「作品 v1.10」にします。");
         assert!(l[1].contains("3 件を save-backups へ退避"));
         assert!(l[2].contains("ごみ箱へ送ります（ごみ箱から戻せます）"));
         assert_eq!(l[3], "new.zip はごみ箱が使えない場所なので、残します。");
         let l = import_plan_lines(
-            &json!({ "sourceName": "dir", "oldName": "古", "oldSaves": { "tooBig": true } }),
+            &NewVersionPreview {
+                old_saves: saves(0, true),
+                ..base.clone()
+            },
             Old::Keep,
             true,
         );
@@ -360,7 +446,7 @@ mod tests {
         assert!(l[0].contains("横へ移して"));
         assert_eq!(l[1], "古い版のセーブらしいものが多すぎるので、写しません。");
         assert_eq!(l[2], "古い版「古」は残します。");
-        let l = import_plan_lines(&json!({ "oldName": "古", "oldCanRecycle": false }), Old::Recycle, false);
+        let l = import_plan_lines(&base, Old::Recycle, false);
         assert_eq!(l[1], "古い版にセーブはありません。");
         assert!(l[2].contains("消すと元に戻せません"));
     }
