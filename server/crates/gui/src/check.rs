@@ -21,6 +21,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use owned_app::shell::FileKind;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
@@ -385,12 +386,8 @@ impl CheckPage {
             let r = cx
                 .background_executor()
                 .spawn(async move {
-                    let picked = api.call(
-                        "POST",
-                        "/api/pick-file",
-                        Some(&json!({ "title": "AS Patch Finder で保存した結果（TSV）を選ぶ" })),
-                    )?;
-                    let Some(path) = picked["path"].as_str().filter(|p| !p.is_empty()) else {
+                    let picked = api.pick_file("AS Patch Finder で保存した結果（TSV）を選ぶ", FileKind::Any)?;
+                    let Some(path) = picked.as_deref().filter(|p| !p.is_empty()) else {
                         return Ok(None);
                     };
                     let bytes = std::fs::read(path).map_err(|e| format!("読めません: {e}"))?;

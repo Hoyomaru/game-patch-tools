@@ -5,7 +5,7 @@
 pub use owned_core::version_check::*;
 
 use crate::fsx;
-use crate::server::{ApiError, ApiResult, App};
+use crate::server::{ApiError, App};
 use crate::settings::read_json;
 use serde_json::{Value, json};
 
@@ -37,26 +37,67 @@ fn save_state(app: &App, s: &State) -> Result<(), ApiError> {
         .map_err(|e| ApiError::Bug(format!("新しい版の知らせの状態を保存できません: {e}")))
 }
 
-fn answer(s: &State) -> ApiResult {
-    Ok(json!(view(s, CURRENT, now())).into())
+/// 新しい版の知らせへの操作
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    /// 確かめてよい
+    Allow,
+    /// 自分からは確かめない
+    Deny,
+    /// 帯を閉じる：今の最新の版は、もう帯に出さない
+    Dismiss,
+    /// 「更新しました」を見た
+    Seen,
+    /// 画面が GitHub に尋ねた結果（版・Release のページか、うまくいかなかったわけ）
+    Record {
+        version: Option<String>,
+        url: Option<String>,
+        error: Option<String>,
+    },
 }
 
-fn post(app: &App, b: &Value) -> ApiResult {
+impl Action {
+    /// GitHub に尋ねた結果（fetch_latest の答え）
+    pub fn record(fetched: Result<(String, String), String>) -> Action {
+        match fetched {
+            Ok((version, url)) => Action::Record {
+                version: Some(version),
+                url: Some(url),
+                error: None,
+            },
+            Err(e) => Action::Record {
+                version: None,
+                url: None,
+                error: Some(e),
+            },
+        }
+    }
+}
+
+/// 今の状態。初めて動いたとき（前の版の記録がない）は、今の版を覚えるだけ（「更新しました」は出さない）
+pub fn status(app: &App) -> Result<View, ApiError> {
     let mut s = read_state(app);
-    match b["action"].as_str().unwrap_or("") {
-        "allow" => s.allow = Some(true),
-        "deny" => s.allow = Some(false),
-        // 帯を閉じる：今の最新の版は、もう帯に出さない
-        "dismiss" => s.dismissed = s.latest.clone(),
-        // 「更新しました」を見た
-        "seen" => s.last_run = Some(CURRENT.to_string()),
-        // 画面が GitHub に尋ねた結果
-        "record" => {
-            let result = match (b["version"].as_str(), b["error"].as_str()) {
+    if s.last_run.is_none() {
+        s.last_run = Some(CURRENT.to_string());
+        save_state(app, &s)?;
+    }
+    Ok(view(&s, CURRENT, now()))
+}
+
+/// 操作して保存する。答えは操作したあとの状態
+pub fn act(app: &App, a: &Action) -> Result<View, ApiError> {
+    let mut s = read_state(app);
+    match a {
+        Action::Allow => s.allow = Some(true),
+        Action::Deny => s.allow = Some(false),
+        Action::Dismiss => s.dismissed = s.latest.clone(),
+        Action::Seen => s.last_run = Some(CURRENT.to_string()),
+        Action::Record { version, url, error } => {
+            let result = match (version.as_deref(), error.as_deref()) {
                 (Some(v), _) if parse_version(v).is_some() => {
                     let v = v.trim_start_matches(['v', 'V']).to_string();
-                    let url = b["url"]
-                        .as_str()
+                    let url = url
+                        .as_deref()
                         .filter(|u| u.starts_with("https://github.com/"))
                         .map_or_else(|| release_page(&v), str::to_string);
                     Ok((v, url))
@@ -66,23 +107,32 @@ fn post(app: &App, b: &Value) -> ApiResult {
             };
             record(&mut s, now(), result);
         }
-        other => return Err(ApiError::User(format!("知らない操作です（{other}）"))),
     }
     save_state(app, &s)?;
-    answer(&s)
+    Ok(view(&s, CURRENT, now()))
+}
+
+/// POST /api/version-check の中身を読む
+fn action_of(b: &Value) -> Result<Action, ApiError> {
+    let text = |key: &str| b[key].as_str().map(str::to_string);
+    Ok(match b["action"].as_str().unwrap_or("") {
+        "allow" => Action::Allow,
+        "deny" => Action::Deny,
+        "dismiss" => Action::Dismiss,
+        "seen" => Action::Seen,
+        "record" => Action::Record {
+            version: text("version"),
+            url: text("url"),
+            error: text("error"),
+        },
+        other => return Err(ApiError::User(format!("知らない操作です（{other}）"))),
+    })
 }
 
 pub fn register(app: &mut App) {
-    app.route("GET", "/api/version-check", |app, _| {
-        let mut s = read_state(app);
-        // 初めて動いたとき（前の版の記録がない）は、今の版を覚えるだけ（「更新しました」は出さない）
-        if s.last_run.is_none() {
-            s.last_run = Some(CURRENT.to_string());
-            save_state(app, &s)?;
-        }
-        answer(&s)
-    });
+    app.route("GET", "/api/version-check", |app, _| Ok(json!(status(app)?).into()));
     app.route("POST", "/api/version-check", |app, req| {
-        post(app, req.body.as_ref().unwrap_or(&Value::Null))
+        let a = action_of(req.body.as_ref().unwrap_or(&Value::Null))?;
+        Ok(json!(act(app, &a)?).into())
     });
 }

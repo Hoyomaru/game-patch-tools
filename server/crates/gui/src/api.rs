@@ -1,8 +1,12 @@
-// 画面から App の操作を呼ぶ。Web 版と同じ道順（/api/…）を、HTTP を通さずに同じプロセスの中の dispatch で呼ぶ
-// （docs/dev/gpui-migration-design.md：最初は JSON のまま。あとで型のある操作に置き換える）。
-// dispatch は待つことがある（フォルダを選ぶ窓など）ので、画面のスレッドでは呼ばず、裏のスレッドから呼ぶ
+// 画面から App の操作を呼ぶ。型のある操作（server::run で、dispatch と同じく 1 つずつ順に動かす）と、
+// まだ置き換えていない画面のための道順（/api/…。HTTP を通さずに同じプロセスの中の dispatch で呼ぶ）がある
+// （docs/dev/gpui-migration-design.md：最初は JSON のまま。画面ごとに型のある操作に置き換える）。
+// どちらも待つことがある（フォルダを選ぶ窓など）ので、画面のスレッドでは呼ばず、裏のスレッドから呼ぶ
 
-use owned_app::server::{self, App, Incoming};
+use owned_app::server::{self, ApiError, App, Incoming};
+use owned_app::settings::{BrowserBookmarks, Settings, SettingsPatch};
+use owned_app::shell::FileKind;
+use owned_app::version_check::{Action, View};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -47,6 +51,60 @@ impl Api {
     pub fn get(&self, path: &str) -> Result<Value, String> {
         self.call("GET", path, None)
     }
+
+    /// 型のある操作を呼ぶ。changes（変える操作）は、終わる途中なら断られる
+    fn run<T>(&self, label: &str, changes: bool, f: impl FnOnce(&App) -> Result<T, ApiError>) -> Result<T, String> {
+        server::run(&self.app, label, changes, f)
+    }
+
+    // ---------- 設定 ----------
+
+    pub fn settings(&self) -> Result<Settings, String> {
+        self.run("設定を読む", false, owned_app::settings::current)
+    }
+
+    /// 設定を変えて保存する。答えは保存したあとの設定
+    pub fn update_settings(&self, p: &SettingsPatch) -> Result<Settings, String> {
+        self.run("設定を保存する", true, |app| owned_app::settings::update(app, p))
+    }
+
+    /// この PC のブラウザのブックマーク
+    pub fn browser_bookmarks(&self) -> Result<Vec<BrowserBookmarks>, String> {
+        self.run("ブラウザのブックマークを探す", false, |_| {
+            Ok(owned_app::settings::find_browser_bookmarks())
+        })
+    }
+
+    /// ブラウザのブックマークのファイルの中のフォルダ
+    pub fn bookmark_folders(&self, source: &str) -> Result<Vec<String>, String> {
+        self.run("ブックマークのフォルダを読む", false, |_| {
+            owned_app::settings::bookmark_folders(source)
+        })
+    }
+
+    // ---------- 新しい版の知らせ ----------
+
+    pub fn version_status(&self) -> Result<View, String> {
+        self.run("新しい版の知らせを読む", false, owned_app::version_check::status)
+    }
+
+    pub fn version_act(&self, a: &Action) -> Result<View, String> {
+        self.run("新しい版の知らせを書く", true, |app| {
+            owned_app::version_check::act(app, a)
+        })
+    }
+
+    // ---------- 選ぶ窓 ----------
+
+    /// フォルダを選ぶ窓。答えは選んだフォルダ（やめたら None）
+    pub fn pick_folder(&self, title: &str) -> Result<Option<String>, String> {
+        self.run("フォルダを選ぶ", true, |app| owned_app::shell::pick_folder(app, title))
+    }
+
+    /// ファイルを選ぶ窓。答えは選んだファイル（やめたら None）
+    pub fn pick_file(&self, title: &str, kind: FileKind) -> Result<Option<String>, String> {
+        self.run("ファイルを選ぶ", true, |app| owned_app::shell::pick_file(app, title, kind))
+    }
 }
 
 /// AS のページを Edge で開く（AS Patch Finder は Edge の拡張機能）。Edge で開けなければ、ふだんのブラウザで開く
@@ -65,14 +123,10 @@ pub fn open_url(url: String) {
     });
 }
 
-/// GitHub に最新の Release を尋ね、結果を書く（POST /api/version-check の record）。答えは新しい知らせの状態。
-/// 尋ねる間（最大 15 秒）はほかの道順を止めないよう、尋ねるのは道順の外で行う。裏のスレッドから呼ぶ
-pub fn check_version_now(api: &Api) -> Result<Value, String> {
-    let body = match owned_app::version_check::fetch_latest() {
-        Ok((version, url)) => serde_json::json!({ "action": "record", "version": version, "url": url }),
-        Err(e) => serde_json::json!({ "action": "record", "error": e }),
-    };
-    api.call("POST", "/api/version-check", Some(&body))
+/// GitHub に最新の Release を尋ね、結果を書く。答えは新しい知らせの状態。
+/// 尋ねる間（最大 15 秒）はほかの操作を止めないよう、尋ねるのは操作の外で行う。裏のスレッドから呼ぶ
+pub fn check_version_now(api: &Api) -> Result<View, String> {
+    api.version_act(&Action::record(owned_app::version_check::fetch_latest()))
 }
 
 /// URL の ?a=b の値にする（%XX にする）

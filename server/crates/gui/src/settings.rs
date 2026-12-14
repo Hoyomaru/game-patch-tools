@@ -1,7 +1,7 @@
 // 「設定」の画面（web/pages/settings.js と同じ中身）：気になるリスト・ブックマークのフォルダ・ゲームフォルダ・見る深さ・判定の厳しさ。
-// 変えたらすぐ保存する（PUT /api/settings → owned-gui-settings.json）
+// 変えたらすぐ保存する（owned_app::settings::update → owned-gui-settings.json）
 
-use crate::api::{Api, encode};
+use crate::api::Api;
 use crate::ui;
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -9,7 +9,9 @@ use gpui_kit::component::select::*;
 use gpui_kit::component::{Disableable, IndexPath, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use serde_json::{Value, json};
+use owned_app::settings::{Settings, SettingsPatch};
+use owned_app::shell::FileKind;
+use owned_app::version_check::{Action, View};
 use std::sync::{Arc, Mutex};
 
 /// ブックマークのフォルダの選ぶ欄の、最初の項目（選ばない＝全体）
@@ -19,8 +21,8 @@ pub struct SettingsPage {
     api: Api,
     /// 保存を 1 つずつ順に送る（送る直前の最新の設定から中身を作る。web 版の serial と同じ）
     save_lock: Arc<Mutex<()>>,
-    /// GET /api/settings の中身
-    s: Option<Value>,
+    /// 今の設定
+    s: Option<Settings>,
     load_error: Option<String>,
     /// ブックマークのフォルダの一覧（読んだ元, 一覧か読めなかったわけ）
     folders: Option<(String, Result<Vec<String>, String>)>,
@@ -34,10 +36,48 @@ pub struct SettingsPage {
     threshold_error: Option<String>,
     /// 下に出す知らせ（文, うまくいったか）
     status: Option<(String, bool)>,
-    /// 新しい版の知らせ（GET /api/version-check の中身）と、GitHub に尋ねている途中か
-    version: Option<Value>,
+    /// 新しい版の知らせと、GitHub に尋ねている途中か
+    version: Option<View>,
     version_busy: bool,
     _subs: Vec<Subscription>,
+}
+
+/// パスの一覧の欄（気になるリスト・ゲームフォルダ）
+#[derive(Clone, Copy, PartialEq)]
+enum ListKey {
+    Sources,
+    GameDirs,
+}
+
+impl ListKey {
+    /// ボタンの名前に使う
+    fn id(self) -> &'static str {
+        match self {
+            ListKey::Sources => "sources",
+            ListKey::GameDirs => "gameDirs",
+        }
+    }
+
+    fn of(self, s: &Settings) -> &[String] {
+        match self {
+            ListKey::Sources => &s.sources,
+            ListKey::GameDirs => &s.game_dirs,
+        }
+    }
+
+    /// この一覧を list にする変更
+    fn patch(self, list: Vec<String>) -> SettingsPatch {
+        match self {
+            ListKey::Sources => SettingsPatch {
+                sources: Some(list),
+                ..Default::default()
+            },
+            ListKey::GameDirs => SettingsPatch {
+                game_dirs: Some(list),
+                ..Default::default()
+            },
+        }
+    }
 }
 
 impl SettingsPage {
@@ -89,7 +129,7 @@ impl SettingsPage {
     pub fn load_version(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx.background_executor().spawn(async move { api.get("/api/version-check") }).await;
+            let r = cx.background_executor().spawn(async move { api.version_status() }).await;
             let _ = this.update_in(cx, |this, _, cx| {
                 if let Ok(v) = r {
                     this.version = Some(v);
@@ -100,18 +140,17 @@ impl SettingsPage {
         .detach();
     }
 
-    /// 「今すぐ確かめる」（now）か、確かめる・確かめないの切り替え（allow・deny）
-    fn version_action(&mut self, action: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+    /// 「今すぐ確かめる」（None）か、確かめる・確かめないの切り替え（Allow・Deny）
+    fn version_action(&mut self, action: Option<Action>, window: &mut Window, cx: &mut Context<Self>) {
         let api = self.api.clone();
-        self.version_busy = action == "now";
+        self.version_busy = action.is_none();
         cx.spawn_in(window, async move |this, cx| {
             let r = cx
                 .background_executor()
                 .spawn(async move {
-                    if action == "now" {
-                        crate::api::check_version_now(&api)
-                    } else {
-                        api.call("POST", "/api/version-check", Some(&json!({ "action": action })))
+                    match action {
+                        None => crate::api::check_version_now(&api),
+                        Some(a) => api.version_act(&a),
                     }
                 })
                 .await;
@@ -131,7 +170,7 @@ impl SettingsPage {
         self.load_error = None;
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx.background_executor().spawn(async move { api.get("/api/settings") }).await;
+            let r = cx.background_executor().spawn(async move { api.settings() }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match r {
                     Ok(s) => this.set_settings(s, &[NumKey::Depth, NumKey::Threshold], window, cx),
@@ -144,11 +183,11 @@ impl SettingsPage {
     }
 
     /// 設定を受け取ったとき。sync に挙げた数の欄は、受け取った値に書き直す（打ちかけの欄は書き直さない）
-    fn set_settings(&mut self, s: Value, sync: &[NumKey], window: &mut Window, cx: &mut Context<Self>) {
+    fn set_settings(&mut self, s: Settings, sync: &[NumKey], window: &mut Window, cx: &mut Context<Self>) {
         for key in sync {
             let (input, text) = match key {
-                NumKey::Depth => (&self.depth, model::number_text(&s["depth"], 0)),
-                NumKey::Threshold => (&self.threshold, model::number_text(&s["threshold"], 2)),
+                NumKey::Depth => (&self.depth, model::number_text(f64::from(s.depth), 0)),
+                NumKey::Threshold => (&self.threshold, model::number_text(s.threshold, 2)),
             };
             input.update(cx, |st, cx| st.set_value(text, window, cx));
         }
@@ -156,10 +195,10 @@ impl SettingsPage {
         self.refresh_folders(window, cx);
     }
 
-    /// 保存する。patch は送る直前の最新の設定から、送る中身を作る。失敗したら知らせるだけ（打ち込んだものは消さない）
+    /// 保存する。patch は送る直前の最新の設定から、変える所を作る。失敗したら知らせるだけ（打ち込んだものは消さない）
     fn save(
         &mut self,
-        patch: impl FnOnce(&Value) -> Value + Send + 'static,
+        patch: impl FnOnce(&Settings) -> SettingsPatch + Send + 'static,
         ok_text: &str,
         sync: &'static [NumKey],
         window: &mut Window,
@@ -173,8 +212,8 @@ impl SettingsPage {
                 .background_executor()
                 .spawn(async move {
                     let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
-                    let cur = api.get("/api/settings")?;
-                    api.call("PUT", "/api/settings", Some(&patch(&cur)))
+                    let cur = api.settings()?;
+                    api.update_settings(&patch(&cur))
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -192,7 +231,7 @@ impl SettingsPage {
     }
 
     fn sources(&self) -> Vec<String> {
-        self.s.as_ref().map(|s| model::strings(&s["sources"])).unwrap_or_default()
+        self.s.as_ref().map(|s| s.sources.clone()).unwrap_or_default()
     }
 
     // ---------- 気になるリスト ----------
@@ -200,13 +239,10 @@ impl SettingsPage {
     fn show_browser_bookmarks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx
-                .background_executor()
-                .spawn(async move { api.get("/api/browser-bookmarks") })
-                .await;
+            let r = cx.background_executor().spawn(async move { api.browser_bookmarks() }).await;
             let _ = this.update(cx, |this, cx| {
                 match r {
-                    Ok(v) => this.chooser = Some(model::left_browsers(&v, &this.sources())),
+                    Ok(found) => this.chooser = Some(model::left_browsers(&found, &this.sources())),
                     Err(e) => this.status = Some((e, false)),
                 }
                 cx.notify();
@@ -215,31 +251,32 @@ impl SettingsPage {
         .detach();
     }
 
-    /// 選ぶ窓を出して、選んだパスを足す（kind は folder か file）
-    fn pick_and_add(&mut self, kind: &'static str, title: &'static str, key: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+    /// 選ぶ窓を出して、選んだパスを足す（folder ならフォルダを、でなければファイルを選ぶ）
+    fn pick_and_add(&mut self, folder: bool, title: &'static str, key: ListKey, window: &mut Window, cx: &mut Context<Self>) {
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
             let r = cx
                 .background_executor()
                 .spawn(async move {
-                    let route = if kind == "folder" { "/api/pick-folder" } else { "/api/pick-file" };
-                    api.call("POST", route, Some(&json!({ "title": title })))
+                    if folder {
+                        api.pick_folder(title)
+                    } else {
+                        api.pick_file(title, FileKind::Any)
+                    }
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match r {
-                    Ok(v) => {
-                        if let Some(p) = v["path"].as_str().filter(|p| !p.is_empty()) {
-                            let p = p.to_string();
-                            this.save(
-                                move |cur| json!({ key: model::with_added(&cur[key], &p) }),
-                                "足しました",
-                                &[],
-                                window,
-                                cx,
-                            );
-                        }
+                    Ok(Some(p)) if !p.is_empty() => {
+                        this.save(
+                            move |cur| key.patch(model::with_added(key.of(cur), &p)),
+                            "足しました",
+                            &[],
+                            window,
+                            cx,
+                        );
                     }
+                    Ok(_) => {}
                     Err(e) => this.status = Some((e, false)),
                 }
                 cx.notify();
@@ -248,14 +285,8 @@ impl SettingsPage {
         .detach();
     }
 
-    fn remove_path(&mut self, key: &'static str, p: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.save(
-            move |cur| json!({ key: model::without(&cur[key], &p) }),
-            "外しました",
-            &[],
-            window,
-            cx,
-        );
+    fn remove_path(&mut self, key: ListKey, p: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.save(move |cur| key.patch(model::without(key.of(cur), &p)), "外しました", &[], window, cx);
     }
 
     // ---------- ブックマークのフォルダ ----------
@@ -273,10 +304,10 @@ impl SettingsPage {
         }
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let path = format!("/api/bookmark-folders?source={}", encode(&src));
-            let r = cx.background_executor().spawn(async move { api.get(&path) }).await;
+            let from = src.clone();
+            let r = cx.background_executor().spawn(async move { api.bookmark_folders(&from) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.folders = Some((src, r.map(|v| model::strings(&v["folders"]))));
+                this.folders = Some((src, r));
                 this.rebuild_folder_select(window, cx);
                 cx.notify();
             });
@@ -285,7 +316,7 @@ impl SettingsPage {
     }
 
     fn rebuild_folder_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let chosen = self.s.as_ref().and_then(|s| s["bookmarkFolder"].as_str()).unwrap_or("").to_string();
+        let chosen = self.s.as_ref().map(|s| s.bookmark_folder.clone()).unwrap_or_default();
         let list = match &self.folders {
             Some((_, Ok(list))) => list.clone(),
             _ => Vec::new(),
@@ -297,7 +328,16 @@ impl SettingsPage {
             cx.subscribe_in(&state, window, |this, _, ev: &SelectEvent<Vec<String>>, window, cx| {
                 let SelectEvent::Confirm(Some(v)) = ev else { return };
                 let folder = if v == WHOLE { String::new() } else { v.clone() };
-                this.save(move |_| json!({ "bookmarkFolder": folder }), "保存しました", &[], window, cx);
+                this.save(
+                    move |_| SettingsPatch {
+                        bookmark_folder: Some(folder),
+                        ..Default::default()
+                    },
+                    "保存しました",
+                    &[],
+                    window,
+                    cx,
+                );
             }),
         );
         self.folder_select = Some(state);
@@ -312,7 +352,7 @@ impl SettingsPage {
         }
         self.game_dir.update(cx, |st, cx| st.set_value("", window, cx));
         self.save(
-            move |cur| json!({ "gameDirs": model::with_added(&cur["gameDirs"], &v) }),
+            move |cur| ListKey::GameDirs.patch(model::with_added(&cur.game_dirs, &v)),
             "足しました",
             &[],
             window,
@@ -324,9 +364,9 @@ impl SettingsPage {
 
     fn number_changed(&mut self, key: NumKey, window: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.s.as_ref() else { return };
-        let (input, name, min, max) = match key {
-            NumKey::Depth => (&self.depth, "depth", 1.0, 6.0),
-            NumKey::Threshold => (&self.threshold, "threshold", 0.3, 0.95),
+        let (input, now, min, max) = match key {
+            NumKey::Depth => (&self.depth, f64::from(s.depth), 1.0, 6.0),
+            NumKey::Threshold => (&self.threshold, s.threshold, 0.3, 0.95),
         };
         let text = input.read(cx).value().to_string();
         let parsed = model::parse_number(&text, min, max);
@@ -339,17 +379,24 @@ impl SettingsPage {
             Ok(v) => {
                 *error = None;
                 // 変わっていなければ保存しない（欄から出るたびに保存しない）
-                if s[name].as_f64() != Some(v) {
-                    let sync: &'static [NumKey] = match key {
-                        NumKey::Depth => &[NumKey::Depth],
-                        NumKey::Threshold => &[NumKey::Threshold],
+                if now != v {
+                    let (sync, patch): (&'static [NumKey], SettingsPatch) = match key {
+                        NumKey::Depth => (
+                            &[NumKey::Depth],
+                            SettingsPatch {
+                                depth: Some(v as i32),
+                                ..Default::default()
+                            },
+                        ),
+                        NumKey::Threshold => (
+                            &[NumKey::Threshold],
+                            SettingsPatch {
+                                threshold: Some(v),
+                                ..Default::default()
+                            },
+                        ),
                     };
-                    let body = if key == NumKey::Depth {
-                        json!({ name: v as i64 })
-                    } else {
-                        json!({ name: v })
-                    };
-                    self.save(move |_| body, "保存しました", sync, window, cx);
+                    self.save(move |_| patch, "保存しました", sync, window, cx);
                 }
             }
         }
@@ -358,7 +405,7 @@ impl SettingsPage {
 
     // ---------- 描く ----------
 
-    fn path_list(&self, key: &'static str, items: &[String], empty: &'static str, cx: &mut Context<Self>) -> AnyElement {
+    fn path_list(&self, key: ListKey, items: &[String], empty: &'static str, cx: &mut Context<Self>) -> AnyElement {
         if items.is_empty() {
             return ui::faint(empty).into_any_element();
         }
@@ -378,7 +425,7 @@ impl SettingsPage {
                     .bg(ui::subtle())
                     .child(div().flex_1().min_w_0().child(p.clone()))
                     .child(
-                        Button::new((SharedString::from(format!("remove-{key}")), i))
+                        Button::new((SharedString::from(format!("remove-{}", key.id())), i))
                             .label("外す")
                             .small()
                             .ghost()
@@ -388,11 +435,10 @@ impl SettingsPage {
             .into_any_element()
     }
 
-    fn sources_card(&self, s: &Value, cx: &mut Context<Self>) -> impl IntoElement {
-        let sources = model::strings(&s["sources"]);
+    fn sources_card(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
         ui::card("気になるリスト")
             .child(ui::help("DLsite の作品 URL を読む場所です。ブラウザのブックマーク（Bookmarks ファイル）か、Session Buddy などのエクスポートしたファイルを足せます。"))
-            .child(self.path_list("sources", &sources, "まだありません。", cx))
+            .child(self.path_list(ListKey::Sources, &s.sources, "まだありません。", cx))
             .child(
                 ui::buttons()
                     .child(
@@ -401,7 +447,7 @@ impl SettingsPage {
                             .on_click(cx.listener(|this, _, window, cx| this.show_browser_bookmarks(window, cx))),
                     )
                     .child(Button::new("add-source-file").label("ファイルを足す…").on_click(cx.listener(|this, _, window, cx| {
-                        this.pick_and_add("file", "気になるリストのファイルを選ぶ", "sources", window, cx)
+                        this.pick_and_add(false, "気になるリストのファイルを選ぶ", ListKey::Sources, window, cx)
                     }))),
             )
             .when_some(self.chooser.clone(), |card, left| {
@@ -425,7 +471,13 @@ impl SettingsPage {
                             Button::new(("browser", i)).label(label).small().on_click(cx.listener(move |this, _, window, cx| {
                                 this.chooser = None;
                                 let path = path.clone();
-                                this.save(move |cur| json!({ "sources": model::with_added(&cur["sources"], &path) }), &done, &[], window, cx);
+                                this.save(
+                                    move |cur| ListKey::Sources.patch(model::with_added(&cur.sources, &path)),
+                                    &done,
+                                    &[],
+                                    window,
+                                    cx,
+                                );
                             }))
                         }))
                         .child(Button::new("chooser-close").label("閉じる").small().ghost().on_click(cx.listener(|this, _, _, cx| {
@@ -436,15 +488,15 @@ impl SettingsPage {
             })
     }
 
-    fn folder_card(&self, s: &Value) -> impl IntoElement {
+    fn folder_card(&self, s: &Settings) -> impl IntoElement {
         let card = ui::card("ブックマークのフォルダ").child(ui::help(
             "気になる作品を入れているフォルダです。選ぶと、そのフォルダの中だけを読み、消すのもその中だけになります。",
         ));
-        let has_src = model::strings(&s["sources"]).iter().any(|p| model::is_bookmarks(p));
+        let has_src = s.sources.iter().any(|p| model::is_bookmarks(p));
         if !has_src {
             return card.child(ui::faint("気になるリストにブラウザのブックマークを足すと選べます。"));
         }
-        let chosen = s["bookmarkFolder"].as_str().unwrap_or("");
+        let chosen = s.bookmark_folder.as_str();
         card.when_some(self.folder_select.as_ref(), |card, st| {
             card.child(div().w(px(320.)).child(Select::new(st)))
         })
@@ -457,17 +509,21 @@ impl SettingsPage {
         })
     }
 
-    fn game_dirs_card(&self, s: &Value, cx: &mut Context<Self>) -> impl IntoElement {
-        let dirs = model::strings(&s["gameDirs"]);
+    fn game_dirs_card(&self, s: &Settings, cx: &mut Context<Self>) -> impl IntoElement {
         ui::card("ゲームフォルダ")
             .child(ui::help(
                 "手元のゲームを置いているフォルダです。この中のフォルダ名・ファイル名と照らし合わせます。",
             ))
-            .child(self.path_list("gameDirs", &dirs, "まだありません。「更新」を使うには 1 つ以上足してください。", cx))
+            .child(self.path_list(
+                ListKey::GameDirs,
+                &s.game_dirs,
+                "まだありません。「更新」を使うには 1 つ以上足してください。",
+                cx,
+            ))
             .child(
                 ui::buttons()
                     .child(Button::new("pick-game-dir").label("フォルダを選んで足す…").on_click(
-                        cx.listener(|this, _, window, cx| this.pick_and_add("folder", "ゲームフォルダを選ぶ", "gameDirs", window, cx)),
+                        cx.listener(|this, _, window, cx| this.pick_and_add(true, "ゲームフォルダを選ぶ", ListKey::GameDirs, window, cx)),
                     ))
                     .child(div().flex_1().min_w(px(200.)).child(Input::new(&self.game_dir)))
                     .child(
@@ -519,9 +575,9 @@ impl SettingsPage {
         let Some(v) = self.version.clone() else {
             return card.child(ui::faint("読み込んでいます…"));
         };
-        let allowed = v["allow"] == true;
+        let allowed = v.allow == Some(true);
         card.child(div().child(model::version_summary(&v)))
-            .when_some(v["lastError"].as_str().map(str::to_string), |d, e| d.child(ui::error_text(e)))
+            .when_some(v.last_error.clone(), |d, e| d.child(ui::error_text(e)))
             .child(
                 ui::buttons()
                     .child(
@@ -532,7 +588,7 @@ impl SettingsPage {
                                 "今すぐ確かめる"
                             })
                             .disabled(self.version_busy)
-                            .on_click(cx.listener(|this, _, window, cx| this.version_action("now", window, cx))),
+                            .on_click(cx.listener(|this, _, window, cx| this.version_action(None, window, cx))),
                     )
                     .child(
                         Button::new("version-toggle")
@@ -543,7 +599,7 @@ impl SettingsPage {
                             })
                             .ghost()
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.version_action(if allowed { "deny" } else { "allow" }, window, cx)
+                                this.version_action(Some(if allowed { Action::Deny } else { Action::Allow }), window, cx)
                             })),
                     ),
             )
@@ -593,21 +649,22 @@ impl Render for SettingsPage {
 
 /// 画面に頼らない部分（テストする）
 pub(crate) mod model {
-    use serde_json::Value;
+    use owned_app::settings::BrowserBookmarks;
+    use owned_app::version_check::View;
 
     /// 新しい版の知らせの、今の様子の 1 行（今の版・確かめるか・最後に確かめた時・最新）
-    pub fn version_summary(v: &Value) -> String {
-        let current = v["current"].as_str().unwrap_or("");
-        let how = match v["allow"].as_bool() {
+    pub fn version_summary(v: &View) -> String {
+        let current = v.current.as_str();
+        let how = match v.allow {
             Some(true) => "7 日に 1 回確かめます",
             Some(false) => "自分からは確かめません",
             None => "まだ決めていません",
         };
-        let when = v["lastCheck"]
-            .as_i64()
+        let when = v
+            .last_check
             .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
             .map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string());
-        let latest = match (when, v["latest"].as_str()) {
+        let latest = match (when, v.latest.as_deref()) {
             (None, _) => "まだ確かめていません".to_string(),
             (Some(w), Some(l)) if owned_app::version_check::is_newer(l, current) => {
                 format!("最後に確かめた時：{w}（新しい版 v{l} があります）")
@@ -624,34 +681,24 @@ pub(crate) mod model {
         lower.ends_with("\\bookmarks") || lower.ends_with("/bookmarks")
     }
 
-    pub fn strings(v: &Value) -> Vec<String> {
-        v.as_array()
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
-            .unwrap_or_default()
-    }
-
     /// 一覧に足す（送る直前の最新の一覧に足す。同じものを足したときの扱いはサーバーに任せる）
-    pub fn with_added(list: &Value, p: &str) -> Value {
-        let mut v = strings(list);
+    pub fn with_added(list: &[String], p: &str) -> Vec<String> {
+        let mut v = list.to_vec();
         v.push(p.to_string());
-        Value::from(v)
+        v
     }
 
-    pub fn without(list: &Value, p: &str) -> Value {
-        Value::from(strings(list).into_iter().filter(|x| x != p).collect::<Vec<_>>())
+    pub fn without(list: &[String], p: &str) -> Vec<String> {
+        list.iter().filter(|x| *x != p).cloned().collect()
     }
 
     /// まだ足していないブラウザのブックマーク（名前, パス）。パスは大文字小文字を区別せずに比べる
-    pub fn left_browsers(r: &Value, sources: &[String]) -> Vec<(String, String)> {
-        r["items"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|i| Some((i["label"].as_str()?.to_string(), i["path"].as_str()?.to_string())))
-                    .filter(|(_, p)| !sources.iter().any(|s| s.to_lowercase() == p.to_lowercase()))
-                    .collect()
-            })
-            .unwrap_or_default()
+    pub fn left_browsers(found: &[BrowserBookmarks], sources: &[String]) -> Vec<(String, String)> {
+        found
+            .iter()
+            .filter(|b| !sources.iter().any(|s| s.to_lowercase() == b.path.to_lowercase()))
+            .map(|b| (b.label.clone(), b.path.clone()))
+            .collect()
     }
 
     /// 打ち込んだパス（前後の空白と、エクスプローラーの「パスのコピー」で付く " を外す）
@@ -670,8 +717,8 @@ pub(crate) mod model {
     }
 
     /// 欄に出す数（threshold は 0.60 のように小数 2 けた）
-    pub fn number_text(v: &Value, decimals: usize) -> String {
-        v.as_f64().map(|x| format!("{x:.decimals$}")).unwrap_or_default()
+    pub fn number_text(v: f64, decimals: usize) -> String {
+        format!("{v:.decimals$}")
     }
 
     /// 選ぶ欄の項目：全体・選んでいるもの（一覧にないときも）・残りの一覧
@@ -688,16 +735,31 @@ pub(crate) mod model {
 #[cfg(test)]
 mod tests {
     use super::model::*;
-    use serde_json::json;
+    use owned_app::settings::BrowserBookmarks;
+    use owned_app::version_check::View;
+
+    fn view(allow: Option<bool>, last_check: Option<i64>, latest: Option<&str>) -> View {
+        View {
+            current: "3.1.0".into(),
+            ask: allow.is_none(),
+            allow,
+            newer: None,
+            newer_url: None,
+            latest: latest.map(str::to_string),
+            updated: None,
+            last_check,
+            last_error: None,
+            due: false,
+        }
+    }
 
     #[test]
     fn version_summary_text() {
-        let s = |v: serde_json::Value| version_summary(&v);
         assert_eq!(
-            s(serde_json::json!({ "current": "3.1.0", "allow": null })),
+            version_summary(&view(None, None, None)),
             "今の版：v3.1.0。まだ決めていません。まだ確かめていません"
         );
-        let checked = |latest: &str| s(serde_json::json!({ "current": "3.1.0", "allow": true, "lastCheck": 0, "latest": latest }));
+        let checked = |latest: &str| version_summary(&view(Some(true), Some(0), Some(latest)));
         assert!(checked("3.2.0").ends_with("（新しい版 v3.2.0 があります）"), "{}", checked("3.2.0"));
         assert!(checked("3.1.0").ends_with("（今の版が最新です）"));
         assert!(checked("3.0.0").ends_with("（今の版が最新です）"), "Release より手元が新しいとき");
@@ -714,17 +776,21 @@ mod tests {
 
     #[test]
     fn lists() {
-        let cur = json!(["a", "b"]);
-        assert_eq!(with_added(&cur, "c"), json!(["a", "b", "c"]));
-        assert_eq!(without(&cur, "a"), json!(["b"]));
-        assert_eq!(with_added(&json!(null), "c"), json!(["c"]));
+        let cur = vec!["a".to_string(), "b".to_string()];
+        assert_eq!(with_added(&cur, "c"), ["a", "b", "c"]);
+        assert_eq!(without(&cur, "a"), ["b"]);
+        assert_eq!(with_added(&[], "c"), ["c"]);
     }
 
     #[test]
     fn browsers_left() {
-        let r = json!({ "items": [ { "label": "Edge", "path": "C:\\E\\Bookmarks" }, { "label": "Chrome", "path": "C:\\C\\Bookmarks" } ] });
+        let b = |label: &str, path: &str| BrowserBookmarks {
+            label: label.into(),
+            path: path.into(),
+        };
+        let found = [b("Edge", "C:\\E\\Bookmarks"), b("Chrome", "C:\\C\\Bookmarks")];
         assert_eq!(
-            left_browsers(&r, &["c:\\e\\bookmarks".into()]),
+            left_browsers(&found, &["c:\\e\\bookmarks".into()]),
             vec![("Chrome".to_string(), "C:\\C\\Bookmarks".to_string())]
         );
     }
@@ -735,8 +801,8 @@ mod tests {
         assert_eq!(parse_number("3", 1.0, 6.0), Ok(3.0));
         assert_eq!(parse_number("7", 1.0, 6.0), Err("1〜6 で入れてください".into()));
         assert_eq!(parse_number("x", 0.3, 0.95), Err("0.3〜0.95 で入れてください".into()));
-        assert_eq!(number_text(&json!(0.6), 2), "0.60");
-        assert_eq!(number_text(&json!(3), 0), "3");
+        assert_eq!(number_text(0.6, 2), "0.60");
+        assert_eq!(number_text(3.0, 0), "3");
     }
 
     #[test]

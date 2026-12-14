@@ -20,6 +20,7 @@ use gpui_kit::component::radio::Radio;
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use owned_app::shell::FileKind;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -318,12 +319,8 @@ impl UpdatesPage {
             let r = cx
                 .background_executor()
                 .spawn(async move {
-                    let picked = api.call(
-                        "POST",
-                        "/api/pick-file",
-                        Some(&json!({ "title": "AS Patch Finder で保存した結果（TSV）を選ぶ" })),
-                    )?;
-                    let Some(path) = picked["path"].as_str().filter(|p| !p.is_empty()) else {
+                    let picked = api.pick_file("AS Patch Finder で保存した結果（TSV）を選ぶ", FileKind::Any)?;
+                    let Some(path) = picked.as_deref().filter(|p| !p.is_empty()) else {
                         return Ok(None);
                     };
                     let bytes = std::fs::read(path).map_err(|e| format!("読めません: {e}"))?;
@@ -540,25 +537,17 @@ impl UpdatesPage {
                 .background_executor()
                 .spawn(async move {
                     if folder {
-                        api.call(
-                            "POST",
-                            "/api/pick-folder",
-                            Some(&json!({ "title": "新しい版を展開したフォルダを選ぶ" })),
-                        )
+                        api.pick_folder("新しい版を展開したフォルダを選ぶ")
                     } else {
-                        api.call(
-                            "POST",
-                            "/api/pick-file",
-                            Some(&json!({ "title": "新しい版のアーカイブを選ぶ", "kind": "archive" })),
-                        )
+                        api.pick_file("新しい版のアーカイブを選ぶ", FileKind::Archive)
                     }
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match r {
                     Ok(v) => {
-                        if let Some(p) = v["path"].as_str().filter(|p| !p.is_empty()) {
-                            this.imp.source = p.to_string();
+                        if let Some(p) = v.filter(|p| !p.is_empty()) {
+                            this.imp.source = p;
                             this.schedule_preview(false, window, cx);
                         }
                     }
