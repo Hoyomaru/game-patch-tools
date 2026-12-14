@@ -78,22 +78,21 @@ fn git_launcher_is_gone() {
 }
 
 #[test]
-fn ps1_files_have_bom() {
-    // It: 残る PowerShell（tools/clean.ps1 など）は UTF-8（BOM 付き）。BOM がないと PowerShell 5.1 が CP932 として読んで日本語が化ける
+fn no_powershell_or_bat_files() {
+    // It: PowerShell と bat のファイルはもうない（最後の片付けも Node の tools/clean.js にした）。
+    // 足すと、5.1 の文字コード（BOM）・書き方の決まりがまた要る
     let skip = |n: &str| [".git", "target", "node_modules"].contains(&n);
     let mut files = Vec::new();
     files_under(&root(), &skip, &mut files);
-    let ps1: Vec<&PathBuf> = files
+    let left: Vec<String> = files
         .iter()
-        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ps1")))
-        .collect();
-    assert!(!ps1.is_empty());
-    let bad: Vec<String> = ps1
-        .iter()
-        .filter(|p| !std::fs::read(p).unwrap().starts_with(&[0xEF, 0xBB, 0xBF]))
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|e| ["ps1", "psm1", "bat", "cmd"].iter().any(|x| e.eq_ignore_ascii_case(x)))
+        })
         .map(|p| rel(p))
         .collect();
-    assert_eq!(bad, Vec::<String>::new(), "UTF-8（BOM 付き）でない");
+    assert_eq!(left, Vec::<String>::new());
 }
 
 #[test]
@@ -122,20 +121,6 @@ fn csharp_launcher_is_gone() {
 }
 
 #[test]
-fn no_scripts_at_root() {
-    // It: 前の PowerShell 版のサーバーと処理、コマンド版、起動とテストの ps1 はもうない（サーバーは Rust 版の exe だけ）
-    let mut left: Vec<String> = std::fs::read_dir(root())
-        .unwrap()
-        .filter_map(Result::ok)
-        .filter(|e| e.path().is_file())
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.to_ascii_lowercase().ends_with(".ps1"))
-        .collect();
-    left.sort();
-    assert_eq!(left.join(", "), "");
-}
-
-#[test]
 fn winforms_and_trial_launcher_are_gone() {
     // It: WinForms 版（owned-gui.ps1）と、試し用の起動ファイルはもうない
     assert!(!root().join("owned-gui.ps1").exists());
@@ -146,7 +131,7 @@ fn winforms_and_trial_launcher_are_gone() {
 fn no_guide_to_removed_files() {
     // It: もうないファイルを案内しているところがない（docs/dev の設計の記録は除く。docs の使い方のページは見る）
     let gone = regex::Regex::new(concat!(
-        r"owned-gui\.ps1|新しい画面）\.bat|WinForms|owned-launcher\.(cs|ps1)|check-owned\.ps1|owned-restore\.ps1|",
+        r"owned-gui\.ps1|新しい画面）\.bat|WinForms|owned-launcher\.(cs|ps1)|check-owned\.ps1|owned-restore\.ps1|clean\.ps1|",
         r"owned-(web|web-core|web-routes|web-tools|web-library|jobs|core|identify|rename|stores|dedupe|updates|import|library)\.ps1"
     ))
     .unwrap();

@@ -1,6 +1,6 @@
 // ライブラリの「遊んでいる」の見張り（前は tests/owned-web-server-playtime.Tests.ps1）。遊んだ時間は記録しない。
 // Pester の Describe 1 つを #[test] 1 つにし、It は順に「// It: …」の区切りで書く（前の It の結果を次が使う）。
-// 遊んでいる作り物は -FakeLaunch -FakePlaySeconds N：すぐ終わるランチャー（powershell）が N 秒動くもの（ping）を起動する
+// 遊んでいる作り物は -FakeLaunch -FakePlaySeconds N：すぐ終わるランチャー（cmd）が N 秒動くもの（ping）を起動する
 // （ランチャー型のゲームと同じ形）。終わったかを確かめるのは見張り（watch.rs）なので、Srv::start_watching で exe と同じ見張りを回す。
 // 作品名・パスはすべて架空のもの
 
@@ -52,10 +52,7 @@ fn launch(srv: &Srv, path: &std::path::Path) -> Value {
 }
 
 #[test]
-#[cfg_attr(
-    not(windows),
-    ignore = "遊んでいる作り物を powershell と ping で起動し、Windows のプロセスの一覧で見張る"
-)]
+#[cfg_attr(not(windows), ignore = "遊んでいる作り物を cmd と ping で起動し、Windows のプロセスの一覧で見張る")]
 fn playing_is_watched() {
     let d = new_play_data("a");
     let srv = start_play(&d, 4, |_| {});
@@ -77,10 +74,7 @@ fn playing_is_watched() {
 }
 
 #[test]
-#[cfg_attr(
-    not(windows),
-    ignore = "遊んでいる作り物を powershell と ping で起動し、Windows のプロセスの一覧で見張る"
-)]
+#[cfg_attr(not(windows), ignore = "遊んでいる作り物を cmd と ping で起動し、Windows のプロセスの一覧で見張る")]
 fn quit_while_playing_ends_soon() {
     let d = new_play_data("b");
     let srv = start_play(&d, 20, |_| {});
@@ -95,10 +89,7 @@ fn quit_while_playing_ends_soon() {
 }
 
 #[test]
-#[cfg_attr(
-    not(windows),
-    ignore = "遊んでいる作り物を powershell と ping で起動し、Windows のプロセスの一覧で見張る"
-)]
+#[cfg_attr(not(windows), ignore = "遊んでいる作り物を cmd と ping で起動し、Windows のプロセスの一覧で見張る")]
 fn idle_does_not_stop_while_playing() {
     let d = new_play_data("c");
     let srv = start_play(&d, 8, |a| a.idle_seconds = 2);
@@ -112,10 +103,7 @@ fn idle_does_not_stop_while_playing() {
 }
 
 #[test]
-#[cfg_attr(
-    not(windows),
-    ignore = "遊んでいる作り物を powershell と ping で起動し、Windows のプロセスの一覧で見張る"
-)]
+#[cfg_attr(not(windows), ignore = "遊んでいる作り物を cmd と ping で起動し、Windows のプロセスの一覧で見張る")]
 fn playing_work_refuses_delete_and_rename() {
     let t = temp_dir("play-guard");
     let data = t.join("play-guard");

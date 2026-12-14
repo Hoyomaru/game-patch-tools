@@ -227,7 +227,7 @@ fn import_folder_and_keep_old() {
 }
 
 #[test]
-#[cfg_attr(not(windows), ignore = "遊んでいる作り物を powershell と ping で起動する（Windows だけ）")]
+#[cfg_attr(not(windows), ignore = "遊んでいる作り物を cmd と ping で起動する（Windows だけ）")]
 fn import_refused_while_playing_old() {
     let c = start_import("import-c", true, |a| {
         a.fake_launch = true;

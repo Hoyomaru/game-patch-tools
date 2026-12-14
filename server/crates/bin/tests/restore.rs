@@ -183,18 +183,11 @@ fn does_nothing_when_cancelled_before_start() {
 
 // ---------- Describe: バックアップから戻す：Edge（別プロセスで待って戻す） ----------
 
-/// この exe の名前で、コマンドラインにその文字を含むプロセスの数（Get-CimInstance Win32_Process）
-fn count_helpers(needle: &str) -> usize {
-    let name = exe().file_name().unwrap().to_string_lossy().into_owned();
-    let script = format!(
-        "@(Get-CimInstance Win32_Process -Filter \"Name='{name}'\" | Where-Object {{ $_.CommandLine -and $_.CommandLine.Contains($env:NEEDLE) }}).Count"
-    );
-    let out = std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-Command", &script])
-        .env("NEEDLE", needle)
-        .output()
-        .unwrap();
-    String::from_utf8_lossy(&out.stdout).trim().parse().unwrap()
+/// 状態のファイルに書いた別プロセス（-Restore）の pid が、もう動いていないか
+fn helper_exited(status: &Path) -> bool {
+    let pid = read_json(status)["pid"].as_u64().unwrap_or(0);
+    assert_ne!(pid, 0, "状態に別プロセスの pid がない");
+    !platform::sys::process_alive(u32::try_from(pid).unwrap())
 }
 
 #[test]
@@ -254,7 +247,7 @@ fn edge_restore_through_server() {
     assert_eq!(wait_state(&srv, "done")["state"], "done");
     assert!(std::fs::read_to_string(&edge).unwrap().contains("RJ01000001"));
     // テスト（-NoBrowser）では知らせの窓を出さないので、別プロセスはすぐ終わる
-    assert!(wait_until(8, || count_helpers(&s(&status)) == 0));
+    assert!(wait_until(8, || helper_exited(&status)));
 
     // It: 待っている途中なら、2 つ目は断る
     let mut ping = fake.start(60);

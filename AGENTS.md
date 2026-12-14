@@ -3,7 +3,7 @@
 AI のエージェント（Claude Code・Codex など）がこのリポジトリで作業するときの手引き。Claude Code は `CLAUDE.md` からこのファイルを読む。
 決まった作業の手順は `.claude/skills/`（版を出す・PR を出す・画面を写す）、人が AI に頼むときの例は `docs/dev/prompts.md` にある。
 
-Ludifolio（Rust の `Ludifolio.exe`（`server/`）。画面は GPUI の窓で、HTTP は拡張機能などのための 3 本だけ受ける。PowerShell は手元の片付け `tools/clean.ps1` だけ）と、Edge の拡張機能「Ludifolio」（`edge-extension/`。AS Patch Finder とブックマーク係。AS Patch Finder は前は Tampermonkey のユーザースクリプト）。
+Ludifolio（Rust の `Ludifolio.exe`（`server/`）。画面は GPUI の窓で、HTTP は拡張機能などのための 3 本だけ受ける。手元の片付けは Node の `tools/clean.js`。PowerShell はもう使わない）と、Edge の拡張機能「Ludifolio」（`edge-extension/`。AS Patch Finder とブックマーク係。AS Patch Finder は前は Tampermonkey のユーザースクリプト）。
 使い方は README.md と docs/、ファイルの役割・文字コード・テストは CONTRIBUTING.md にある。触る前にそこを読む。
 
 ## 確かめるコマンド
@@ -30,8 +30,7 @@ Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「�
 ## 気をつけること
 
 - サーバーは Rust 版（`server/`。組み立てた物を `Ludifolio.exe` の名前で置く）だけ。前の PowerShell 版は消した（git の履歴にある）。Rust のコメントに出てくる `owned-*.ps1` の名前は、元にした前の版のもの。`web/…`（ブラウザの画面。段 8 で消した）の名前も同じく、git の履歴にある前の版のもの。
-- PowerShell（`tools/clean.ps1`）を動かすのは **Windows PowerShell 5.1**（pwsh ではない）。7 だけの書き方（`??`・`?.`・三項演算子・`ForEach-Object -Parallel` など）は使わない。
-- `*.ps1` は **UTF-8（BOM 付き）・CRLF**。BOM がないと 5.1 が CP932 として読んで日本語が化ける。BOM は `repo_files.rs`、構文は CI の `rust`（5.1）が確かめる。
+- PowerShell（`*.ps1`）と bat のファイルは足さない（`repo_files.rs` が落ちる）。手元の道具は Node（`tools/*.js`。テストは `tests/*.test.js`）か Rust で書く。テストの作り物も `powershell.exe` を呼ばない（`cmd.exe` や Rust で書く）。
 - exe を起動するテスト（`server/crates/bin/tests/`）は、テストごとに別の port を使う（同じプロセスの中で同時に動く）。新しく足すときもほかと重ならない port にする（今は 18810・18820〜18829）。
 - 「名前で待つ・終わらせる」プロセスの作り物は、Rust のテストの部品 `server/crates/bin/tests/common/mod.rs` の `FakeWait` を使う（PING.EXE を毎回ちがう名前で写す）。`ping` をそのまま名前で扱うと、同時に回るほかのテスト（遊んだ時間の作り物も ping）を止めてしまう。
 - サーバーのテストは Rust（`server/` で `cargo test`。CI の `rust`）。Pester はもう使わない（git で入れた人の起動 `owned-start.ps1` ごと消した）。
@@ -41,5 +40,4 @@ Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「�
 - 拡張機能（AS Patch Finder の本体 `edge-extension/apf.js` を含む）を変えたら `edge-extension/manifest.json` の `version` を上げる（`server/Cargo.toml` の `[workspace.package]` の `version` も同じ版にする。ちがうと `repo_files.rs` が落ちる）（Ludifolio がこの版を URL に付け、↻ し忘れた拡張機能が「古い」と知らせる）。Tampermonkey 版の `as-patch-finder.user.js` と、そこから保存を移す仕組み（`apf-flag.js`・`apf-migrate.js`）は消した（引っ越し用の最後の版 2.1.0 はタグ `v2.1.0` にある）。
 - `edge-extension/manifest.json` の `key` は消さない・作り直さない（拡張機能の ID が変わり、保存が読めなくなる。`repo_files.rs` が確かめる）。
 - AS Patch Finder の保存（`auto`）を変えるときは、必ず `mutateAuto(a => …)` を通す（読み直してから書く）。`auto` を直接書き換えて保存すると、AS のタブを 2 つ開いたときに、もう片方の結果や設定を消す。
-- PowerShell で `$x = if (...) { @(...) } else { ... }` のように、if の式で配列を代入しない。1 件だけのとき `@(古い, 新しい)` のような組がほどけて 2 件に見える。if の中で別々に代入する。
 - 「開けないフォルダ」のテストを作るときは、`icacls` で自分に読めない（deny）を付けて作り、`finally` で外す。外さないと一時フォルダを消せない。

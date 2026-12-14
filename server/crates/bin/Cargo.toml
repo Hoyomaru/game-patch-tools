@@ -26,3 +26,5 @@ winresource = "0.1.34"
 [dev-dependencies]
 # exe を起動するテスト（tests/）で答えの形を見る
 regex.workspace = true
+# 別プロセスが終わったかを見る（process_alive）
+platform = { path = "../platform" }
