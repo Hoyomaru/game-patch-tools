@@ -102,7 +102,7 @@ pub fn library_items(cands: &Candidates, game_dirs: &[String], owned: &[updates:
             let mut code = find_code(&name).unwrap_or_default();
             if code.is_empty() {
                 let p = ci_key(u.path.trim_end_matches(SEP));
-                let under = format!("{p}\\");
+                let under = format!("{p}{SEP}");
                 code = by_path
                     .iter()
                     .find(|x| x.0 == p)
@@ -571,7 +571,7 @@ pub fn convert_under_path(path: &str, base: &str, new_base: &str) -> Option<Stri
     if ci_eq(path, base) {
         return Some(new_base.to_string());
     }
-    strip_prefix_ci(path, &format!("{base}\\")).map(|rest| format!("{new_base}\\{rest}"))
+    strip_prefix_ci(path, &format!("{base}{SEP}")).map(|rest| format!("{new_base}{SEP}{rest}"))
 }
 
 pub fn key_set(c: &Catalog) -> HashSet<String> {
@@ -691,7 +691,7 @@ pub fn remove_gone(c: &mut Catalog, game_dirs: &[String]) -> usize {
         .filter_map(|d| fsx::full_path(d))
         .map(|b| b.trim_end_matches(SEP).to_string())
         .filter(|b| Path::new(b).is_dir())
-        .map(|b| format!("{b}\\"))
+        .map(|b| format!("{b}{SEP}"))
         .collect();
     if bases.is_empty() {
         return 0;
@@ -706,7 +706,7 @@ pub fn remove_gone(c: &mut Catalog, game_dirs: &[String]) -> usize {
 mod tests {
     use super::*;
     use crate::playtime;
-    use crate::testutil::temp_dir;
+    use crate::testutil::{temp_dir, win};
 
     fn item(path: &str, name: &str, code: &str) -> Item {
         Item {
@@ -726,10 +726,9 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn keys_and_notes() {
         assert_eq!(library_key("rj01000001", r"C:\x"), "RJ01000001");
-        assert_eq!(library_key("", r"C:\ゲーム\作品A\"), r"path:c:\ゲーム\作品a");
+        assert_eq!(library_key("", &win(r"C:\ゲーム\作品A\")), win(r"path:c:\ゲーム\作品a"));
         let mut n = Notes::default();
         set_note(&mut n, "RJ01000001", " playing ", "1 行目\r\n2 行目 ").unwrap();
         let one = n.get("rj01000001").unwrap().clone();
@@ -821,22 +820,28 @@ mod tests {
 
     #[test]
     fn moves() {
-        let g = r"C:\ゲーム";
+        let g = &win(r"C:\ゲーム");
         let mut c = Catalog {
             items: vec![
-                item(&format!(r"{g}\番号のない作品A"), "番号のない作品A", ""),
-                item(&format!(r"{g}\ブックマークで分かる村"), "ブックマークで分かる村", "RJ01000050"),
-                item(&format!(r"{g}\サークル\作品B"), "作品B", ""),
+                item(&format!("{g}{SEP}番号のない作品A"), "番号のない作品A", ""),
+                item(&format!("{g}{SEP}ブックマークで分かる村"), "ブックマークで分かる村", "RJ01000050"),
+                item(&format!("{g}{SEP}サークル{SEP}作品B"), "作品B", ""),
             ],
             ..Catalog::default()
         };
         let mut n = Notes::default();
-        set_note(&mut n, &format!(r"path:{}\番号のない作品a", lower_invariant(g)), "playing", "序盤").unwrap();
+        set_note(
+            &mut n,
+            &format!("path:{}{SEP}番号のない作品a", lower_invariant(g)),
+            "playing",
+            "序盤",
+        )
+        .unwrap();
         // 名前に番号が入ると、番号の鍵へ記録が移る
         assert!(move_paths(
             &mut c,
             Some(&mut n),
-            &pairs(&[(&format!(r"{g}\番号のない作品A"), &format!(r"{g}\RJ01000020 架空の作品A v1.0"))])
+            &pairs(&[(&format!("{g}{SEP}番号のない作品A"), &format!("{g}{SEP}RJ01000020 架空の作品A v1.0"))])
         ));
         assert_eq!(c.items[0].code, "RJ01000020");
         assert_eq!(c.items[0].version, "1.0");
@@ -845,30 +850,33 @@ mod tests {
         move_paths(
             &mut c,
             Some(&mut n),
-            &pairs(&[(&format!(r"{g}\RJ01000020 架空の作品A v1.0"), &format!(r"{g}\番号のない作品A"))]),
+            &pairs(&[(&format!("{g}{SEP}RJ01000020 架空の作品A v1.0"), &format!("{g}{SEP}番号のない作品A"))]),
         );
         assert_eq!(c.items[0].code, "");
-        assert!(n.contains(&format!(r"path:{}\番号のない作品a", lower_invariant(g))));
+        assert!(n.contains(&format!("path:{}{SEP}番号のない作品a", lower_invariant(g))));
         // ブックマーク由来の番号は保つ
         move_paths(
             &mut c,
             None,
-            &pairs(&[(&format!(r"{g}\ブックマークで分かる村"), &format!(r"{g}\村 v2.0"))]),
+            &pairs(&[(&format!("{g}{SEP}ブックマークで分かる村"), &format!("{g}{SEP}村 v2.0"))]),
         );
         assert_eq!(c.items[1].code, "RJ01000050");
         // フォルダの中の作品は、パスだけ付け替える
-        move_paths(&mut c, None, &pairs(&[(&format!(r"{g}\サークル"), &format!(r"{g}\サークル2"))]));
-        assert_eq!(c.items[2].path, format!(r"{g}\サークル2\作品B"));
+        move_paths(
+            &mut c,
+            None,
+            &pairs(&[(&format!("{g}{SEP}サークル"), &format!("{g}{SEP}サークル2"))]),
+        );
+        assert_eq!(c.items[2].path, format!("{g}{SEP}サークル2{SEP}作品B"));
         assert_eq!(c.items[2].name, "作品B");
         assert!(!move_paths(
             &mut c,
             None,
-            &pairs(&[(&format!(r"{g}\ない"), &format!(r"{g}\ないX"))])
+            &pairs(&[(&format!("{g}{SEP}ない"), &format!("{g}{SEP}ないX"))])
         ));
     }
 
     #[test]
-    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn removes_and_gone() {
         // ゲームフォルダは長い名前に直して比べる（.NET の GetFullPath と同じ）ので、短い名前の一時フォルダ（CI）でも長い名前で作る
         let d = crate::testutil::long_temp_dir("library-gone");
@@ -876,31 +884,30 @@ mod tests {
         std::fs::create_dir_all(d.join("残る作品")).unwrap();
         let mut c = Catalog {
             items: vec![
-                item(&format!(r"{g}\古い名前"), "古い名前", ""),
-                item(&format!(r"{g}\残る作品"), "残る作品", ""),
+                item(&format!("{g}{SEP}古い名前"), "古い名前", ""),
+                item(&format!("{g}{SEP}残る作品"), "残る作品", ""),
                 item(r"Z:\外\作品", "作品", ""),
             ],
             ..Catalog::default()
         };
         let mut n = Notes::default();
-        set_note(&mut n, &library_key("", &format!(r"{g}\古い名前")), "later", "").unwrap();
+        set_note(&mut n, &library_key("", &format!("{g}{SEP}古い名前")), "later", "").unwrap();
         assert!(remove_paths(
             &mut c,
             Some(&mut n),
-            &pairs(&[(&format!(r"{g}\古い名前"), &format!(r"{g}\RJ01000040 新しい名前"))])
+            &pairs(&[(&format!("{g}{SEP}古い名前"), &format!("{g}{SEP}RJ01000040 新しい名前"))])
         ));
         assert_eq!(c.items.len(), 2);
         assert_eq!(n.get("RJ01000040").unwrap().mark, "later");
-        assert!(!remove_paths(&mut c, None, &pairs(&[(&format!(r"{g}\ない"), "")])));
+        assert!(!remove_paths(&mut c, None, &pairs(&[(&format!("{g}{SEP}ない"), "")])));
         // ゲームフォルダの中で見つからないものだけ外す（外のもの・ゲームフォルダごとないものは残す）
-        c.items.push(item(&format!(r"{g}\消えた作品"), "消えた作品", ""));
+        c.items.push(item(&format!("{g}{SEP}消えた作品"), "消えた作品", ""));
         assert_eq!(remove_gone(&mut c, std::slice::from_ref(&g)), 1);
         assert_eq!(c.items.len(), 2);
         assert_eq!(remove_gone(&mut c, &[r"Z:\ないゲームフォルダ".into()]), 0);
     }
 
     #[test]
-    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn exes_and_launch_target() {
         let d = temp_dir("library-exes");
         let w = d.join("作品");
@@ -910,13 +917,13 @@ mod tests {
             std::fs::write(sub.join(f), "x").unwrap();
         }
         let p = w.to_string_lossy().into_owned();
-        assert_eq!(game_exes(&p), vec![r"中\Config.exe", r"中\Game.exe"]);
+        assert_eq!(game_exes(&p), vec![win(r"中\Config.exe"), win(r"中\Game.exe")]);
         let t = resolve_launch_target(&p, "", "").unwrap();
         assert_eq!((t.file, t.choose.len()), (None, 2));
-        let t = resolve_launch_target(&p, "", r"中\game.exe").unwrap();
-        assert_eq!(t.rel, r"中\Game.exe");
+        let t = resolve_launch_target(&p, "", &win(r"中\game.exe")).unwrap();
+        assert_eq!(t.rel, win(r"中\Game.exe"));
         assert_eq!(t.dir, sub.to_string_lossy());
-        assert!(resolve_launch_target(&p, r"中\unins000.exe", "").is_err());
+        assert!(resolve_launch_target(&p, &win(r"中\unins000.exe"), "").is_err());
         assert!(resolve_launch_target(&d.join("ない").to_string_lossy(), "", "").is_err());
     }
 

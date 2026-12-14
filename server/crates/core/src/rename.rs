@@ -54,7 +54,7 @@ pub fn join(dir: &str, name: &str) -> String {
 /// path が base と同じか、その中か（大文字小文字は区別しない）
 pub fn same_or_under(path: &str, base: &str) -> bool {
     let (p, b) = (path.trim_end_matches(SEP), base.trim_end_matches(SEP));
-    ci_eq(p, b) || strip_prefix_ci(p, &format!("{b}\\")).is_some()
+    ci_eq(p, b) || strip_prefix_ci(p, &format!("{b}{SEP}")).is_some()
 }
 
 pub fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
@@ -87,12 +87,12 @@ pub struct RenameResult {
 /// owned-links.json に覚えているパスのうち、old そのものと、その下にあるパスを new に書き換える（大文字小文字は区別しない）
 pub fn update_link_paths(links: &mut Links, old: &str, new: &str) {
     let old = old.trim_end_matches(SEP);
-    let under = format!("{old}\\");
+    let under = format!("{old}{SEP}");
     let fix = |p: &mut String| {
         if ci_eq(p, old) {
             *p = new.to_string();
         } else if let Some(rest) = strip_prefix_ci(p, &under) {
-            *p = format!("{new}\\{rest}");
+            *p = format!("{new}{SEP}{rest}");
         }
     };
     for (_, v) in links.same.iter_mut() {
@@ -214,8 +214,8 @@ pub fn undo_folder_rename(log: &Path, links_path: Option<&Path>) -> Result<UndoR
         let old = ps_string(&field(&entries[i], "old"));
         let mut cur = ps_string(&field(&entries[i], "new"));
         for (o, c) in &still {
-            if let Some(rest) = strip_prefix_ci(&cur, &format!("{o}\\")) {
-                cur = format!("{c}\\{rest}");
+            if let Some(rest) = strip_prefix_ci(&cur, &format!("{o}{SEP}")) {
+                cur = format!("{c}{SEP}{rest}");
             }
         }
         let old_leaf = leaf(&old).to_string();
@@ -433,7 +433,7 @@ pub fn rename_targets(
             ci = pi;
         }
         let cp = cands.list[ci].path.trim_end_matches(SEP);
-        let under = format!("{cp}\\");
+        let under = format!("{cp}{SEP}");
         if roots.iter().any(|r| ci_eq(r, cp) || strip_prefix_ci(r, &under).is_some()) {
             continue;
         }
@@ -724,7 +724,7 @@ pub fn renamed_paths(log_dir: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::temp_dir;
+    use crate::testutil::{temp_dir, win};
 
     #[test]
     fn safe_names() {
@@ -735,22 +735,21 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(windows), ignore = "パスの区切りが \\ の Windows の形で作っている")]
     fn prefix_and_link_paths() {
-        assert_eq!(strip_prefix_ci(r"C:\Games\A\b", r"c:\games\a\"), Some("b"));
-        assert_eq!(strip_prefix_ci(r"C:\G", r"C:\Games\"), None);
+        assert_eq!(strip_prefix_ci(&win(r"C:\Games\A\b"), &win(r"c:\games\a\")), Some("b"));
+        assert_eq!(strip_prefix_ci(&win(r"C:\G"), &win(r"C:\Games\")), None);
         let mut l = Links {
-            same: vec![("RJ1".into(), r"C:\g\Old".into()), ("RJ2".into(), r"C:\g\old\in".into())],
-            diff: vec![("RJ3".into(), vec![r"C:\g\OLD\x".into(), r"C:\g\other".into()])],
+            same: vec![("RJ1".into(), win(r"C:\g\Old")), ("RJ2".into(), win(r"C:\g\old\in"))],
+            diff: vec![("RJ3".into(), vec![win(r"C:\g\OLD\x"), win(r"C:\g\other")])],
         };
-        update_link_paths(&mut l, r"C:\g\old\", r"C:\g\new");
-        assert_eq!(l.same[0].1, r"C:\g\new");
-        assert_eq!(l.same[1].1, r"C:\g\new\in");
-        assert_eq!(l.diff[0].1, vec![r"C:\g\new\x".to_string(), r"C:\g\other".to_string()]);
+        update_link_paths(&mut l, &win(r"C:\g\old\"), &win(r"C:\g\new"));
+        assert_eq!(l.same[0].1, win(r"C:\g\new"));
+        assert_eq!(l.same[1].1, win(r"C:\g\new\in"));
+        assert_eq!(l.diff[0].1, vec![win(r"C:\g\new\x"), win(r"C:\g\other")]);
     }
 
     #[test]
-    #[cfg_attr(not(windows), ignore = "大文字小文字を区別しないファイルシステムと、パスの区切り \\ に頼る")]
+    #[cfg_attr(not(windows), ignore = "大文字小文字を区別しないファイルシステムに頼る")]
     fn rename_and_undo() {
         let d = temp_dir("rename");
         let games = d.join("games");
@@ -759,7 +758,7 @@ mod tests {
         std::fs::write(games.join("別.zip"), "x").unwrap();
         let links = d.join("owned-links.json");
         let a_s = a.to_string_lossy().into_owned();
-        owned::update_links(&links, |l| owned::set_link(l, "RJ01000001", &format!("{a_s}\\中"), true)).unwrap();
+        owned::update_links(&links, |l| owned::set_link(l, "RJ01000001", &win(&format!("{a_s}\\中")), true)).unwrap();
         let logs = d.join("rename-logs");
         let t = |p: &Path, new: &str| RenameTarget {
             path: p.to_string_lossy().into_owned(),
@@ -780,7 +779,7 @@ mod tests {
         let moved = owned::read_links(&links);
         assert_eq!(
             moved.same_get("RJ01000001"),
-            Some(format!("{}\\中", games.join("作品 v1.0a").display()).as_str())
+            Some(win(&format!("{}\\中", games.join("作品 v1.0a").display())).as_str())
         );
 
         let u = undo_folder_rename(Path::new(&r.log), Some(&links)).unwrap();
@@ -788,7 +787,7 @@ mod tests {
         assert!(std::fs::read_dir(&games).unwrap().any(|e| e.unwrap().file_name() == "作品 V1.0A"));
         assert_eq!(
             owned::read_links(&links).same_get("RJ01000001"),
-            Some(format!("{a_s}\\中").as_str())
+            Some(win(&format!("{a_s}\\中")).as_str())
         );
         // 2 回目は何もしない
         let u = undo_folder_rename(Path::new(&r.log), Some(&links)).unwrap();
