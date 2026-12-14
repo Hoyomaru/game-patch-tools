@@ -44,14 +44,14 @@
 1. Ludifolio を終了します（動いている間は `Ludifolio.exe` を置き換えられません）
 2. 新しい Release の ZIP を取り、「プロパティ」→「許可する」にチェックを入れます
 3. **今の Ludifolio のフォルダに、上書きで展開します**。ZIP の中は `ludifolio` フォルダなので、前と同じ場所に展開するか、ZIP の `ludifolio` フォルダの中身を今の Ludifolio のフォルダ（`Ludifolio.exe` のあるフォルダ）へ写して上書きします
-4. Edge で `edge://extensions` を開き、拡張機能「Ludifolio」の ↻ を押します（[拡張機能](extension.md#入れ方更新)）
+4. Edge で `edge://extensions` を開き、拡張機能「Ludifolio」の「再読み込み」を押します（[拡張機能](extension.md#入れ方更新)）
 
 設定や記録（[保存されるもの](data-and-safety.md)）は `data` フォルダにあり、ZIP には入っていないので、上書きしても消えません。
 
-**別のフォルダに展開しないでください**。新しいフォルダの Ludifolio は、設定やライブラリの目録が空の状態で始まります（`data` は古いほうのフォルダに残ります）。拡張機能も、Edge は古いほうのフォルダから読み込んだままなので、↻ を押しても新しい版になりません。もし別のフォルダに展開してしまったら、Ludifolio を終了して、古いほうの `data` フォルダを新しいほうへ写してください。
+**別のフォルダに展開しないでください**。新しいフォルダの Ludifolio は、設定やライブラリの目録が空の状態で始まります（`data` は古いほうのフォルダに残ります）。拡張機能も、Edge は古いほうのフォルダから読み込んだままなので、「再読み込み」を押しても新しい版になりません。もし別のフォルダに展開してしまったら、Ludifolio を終了して、古いほうの `data` フォルダを新しいほうへ写してください。
 
 - **git を使う場合**：`git pull` のあと、一度 `Ludifolio.bat` から開きます。Rust があれば、組み立て直して `Ludifolio.exe` を置き換えます（デスクトップのショートカットから開くと、前の exe のまま開きます）。Rust がなければ、Release の ZIP の `Ludifolio.exe` で置き換えます
-- git の場合も、更新したら Edge の `edge://extensions` で拡張機能「Ludifolio」の ↻ を押します（[拡張機能](extension.md#入れ方更新)）
+- git の場合も、更新したら Edge の `edge://extensions` で拡張機能「Ludifolio」の「再読み込み」を押します（[拡張機能](extension.md#入れ方更新)）
 
 ## 最初に：設定
 

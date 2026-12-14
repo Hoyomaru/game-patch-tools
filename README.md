@@ -48,7 +48,7 @@ A Windows app and Edge extension that checks which games you already own and fin
 5. 「ライブラリ」で「作品を集める」を押します。そのあと「照らし合わせ」や「更新」を使います
 
 > [!IMPORTANT]
-> **更新するとき**は、Ludifolio を終了してから、新しい ZIP を**同じフォルダに上書きで展開**し、拡張機能の ↻ を押します。別のフォルダに展開すると、設定や記録が古いほうに残ります（[更新のしかた](docs/install.md#更新)）。
+> **更新するとき**は、Ludifolio を終了してから、新しい ZIP を**同じフォルダに上書きで展開**し、拡張機能の「再読み込み」を押します。別のフォルダに展開すると、設定や記録が古いほうに残ります（[更新のしかた](docs/install.md#更新)）。
 
 ## 使い方・困ったとき
 
