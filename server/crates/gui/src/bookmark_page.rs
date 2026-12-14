@@ -18,6 +18,7 @@ use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use owned_app::shell::FileKind;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -206,12 +207,8 @@ impl BookmarksPage {
             let r = cx
                 .background_executor()
                 .spawn(async move {
-                    let picked = api.call(
-                        "POST",
-                        "/api/pick-file",
-                        Some(&json!({ "title": "読み込むファイルを選ぶ（Session Buddy のエクスポートなど）" })),
-                    )?;
-                    let Some(path) = picked["path"].as_str().filter(|p| !p.is_empty()) else {
+                    let picked = api.pick_file("読み込むファイルを選ぶ（Session Buddy のエクスポートなど）", FileKind::Any)?;
+                    let Some(path) = picked.as_deref().filter(|p| !p.is_empty()) else {
                         return Ok(None);
                     };
                     let bytes = std::fs::read(path).map_err(|e| format!("読めません: {e}"))?;

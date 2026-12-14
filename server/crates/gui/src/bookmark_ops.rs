@@ -132,7 +132,12 @@ fn extension_ready<T: WritePage>(page: &mut T, window: &mut Window, cx: &mut Con
     cx.spawn_in(window, async move |this, cx| {
         let r = cx
             .background_executor()
-            .spawn(async move { api.call("PUT", "/api/settings", Some(&json!({ "extensionReady": true }))) })
+            .spawn(async move {
+                api.update_settings(&owned_app::settings::SettingsPatch {
+                    extension_ready: Some(true),
+                    ..Default::default()
+                })
+            })
             .await;
         let _ = this.update_in(cx, |this, window, cx| match r {
             Ok(_) => call(this, window, cx),

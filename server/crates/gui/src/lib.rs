@@ -33,8 +33,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use library::{LibraryPage, Navigate};
 use owned_app::server::App;
+use owned_app::version_check::{Action, View};
 use rename::RenamePage;
-use serde_json::{Value, json};
 use settings::SettingsPage;
 use std::sync::Arc;
 use std::time::Duration;
@@ -78,8 +78,8 @@ struct Shell {
     api: Api,
     /// 開いている画面（PAGES の道順）
     page: &'static str,
-    /// Ludifolio 自身の新しい版の知らせ（GET /api/version-check の中身）
-    version: Option<Value>,
+    /// Ludifolio 自身の新しい版の知らせ
+    version: Option<View>,
     /// 「vX.Y.Z に更新しました」の帯に出す版（起動したときに 1 回だけ。閉じるまで出す）
     updated_shown: Option<String>,
     library: Entity<LibraryPage>,
@@ -168,19 +168,15 @@ impl Shell {
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
             let a = api.clone();
-            let Ok(v) = cx.background_executor().spawn(async move { a.get("/api/version-check") }).await else {
+            let Ok(v) = cx.background_executor().spawn(async move { a.version_status() }).await else {
                 return;
             };
-            let updated = if first { v["updated"].as_str().map(str::to_string) } else { None };
+            let updated = if first { v.updated.clone() } else { None };
             if updated.is_some() {
                 let a = api.clone();
-                let seen = json!({ "action": "seen" });
-                let _ = cx
-                    .background_executor()
-                    .spawn(async move { a.call("POST", "/api/version-check", Some(&seen)) })
-                    .await;
+                let _ = cx.background_executor().spawn(async move { a.version_act(&Action::Seen) }).await;
             }
-            let due = first && v["due"] == true;
+            let due = first && v.due;
             let _ = this.update_in(cx, |this, _, cx| {
                 if updated.is_some() {
                     this.updated_shown = updated;
@@ -202,14 +198,14 @@ impl Shell {
     }
 
     /// 新しい版の知らせへの操作（allow・deny・dismiss）。allow のあとは、すぐに GitHub に尋ねる
-    fn version_action(&mut self, action: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+    fn version_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
             let r = cx
                 .background_executor()
                 .spawn(async move {
-                    let v = api.call("POST", "/api/version-check", Some(&json!({ "action": action })))?;
-                    if action == "allow" { check_version_now(&api) } else { Ok(v) }
+                    let v = api.version_act(&action)?;
+                    if action == Action::Allow { check_version_now(&api) } else { Ok(v) }
                 })
                 .await;
             if let Ok(v) = r {
@@ -225,10 +221,10 @@ impl Shell {
     /// 画面の上の帯：確かめてよいかを尋ねる・更新しました・新しい版があります（どれか 1 つ）
     fn version_banner(&self, cx: &mut Context<Self>) -> Option<Div> {
         let v = self.version.as_ref()?;
-        let current = v["current"].as_str().unwrap_or("").to_string();
+        let current = v.current.clone();
         // 文は折り返し、ボタンはその下に並べる
         let row = |text: String, buttons: Div| Some(ui::notice(text, false).child(buttons.mt_1()));
-        if v["ask"] == true {
+        if v.ask {
             return row(
                 "新しい版が出たかを、GitHub に 7 日に 1 回確かめますか？（GitHub に送るのは確かめる要求だけで、作品やフォルダのことは送りません。あとから「設定」で変えられます）".into(),
                 ui::buttons()
@@ -237,14 +233,14 @@ impl Shell {
                             .label("確かめる")
                             .xsmall()
                             .primary()
-                            .on_click(cx.listener(|this, _, window, cx| this.version_action("allow", window, cx))),
+                            .on_click(cx.listener(|this, _, window, cx| this.version_action(Action::Allow, window, cx))),
                     )
                     .child(
                         Button::new("version-deny")
                             .label("確かめない")
                             .xsmall()
                             .ghost()
-                            .on_click(cx.listener(|this, _, window, cx| this.version_action("deny", window, cx))),
+                            .on_click(cx.listener(|this, _, window, cx| this.version_action(Action::Deny, window, cx))),
                     ),
             );
         }
@@ -270,8 +266,8 @@ impl Shell {
                     ),
             );
         }
-        let newer = v["newer"].as_str()?.to_string();
-        let url = v["newerUrl"].as_str().unwrap_or("").to_string();
+        let newer = v.newer.clone()?;
+        let url = v.newer_url.clone().unwrap_or_default();
         row(
             format!(
                 "新しい版 v{newer} があります（今は v{current}）。Ludifolio を終了して、新しい ZIP を同じフォルダに上書きで展開します。"
@@ -289,7 +285,7 @@ impl Shell {
                         .label("閉じる")
                         .xsmall()
                         .ghost()
-                        .on_click(cx.listener(|this, _, window, cx| this.version_action("dismiss", window, cx))),
+                        .on_click(cx.listener(|this, _, window, cx| this.version_action(Action::Dismiss, window, cx))),
                 ),
         )
     }

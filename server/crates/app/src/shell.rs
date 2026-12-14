@@ -30,31 +30,56 @@ fn body_title(body: Option<&Value>, default: &str) -> String {
     }
 }
 
+/// フォルダを選ぶ窓を出す。答えは選んだフォルダ（やめたら None）
+pub fn pick_folder(app: &App, title: &str) -> Result<Option<String>, ApiError> {
+    pick(app, Pick::Folder, title.to_string(), None).map_err(ApiError::Bug)
+}
+
 fn post_pick_folder(app: &App, req: &crate::server::Req) -> ApiResult {
     let title = body_title(req.body.as_ref(), "フォルダを選ぶ");
-    let path = pick(app, Pick::Folder, title, None).map_err(ApiError::Bug)?;
-    Ok(json!({ "path": path }).into())
+    Ok(json!({ "path": pick_folder(app, &title)? }).into())
+}
+
+/// 選ぶファイルの種類
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FileKind {
+    /// すべてのファイル
+    Any,
+    /// アーカイブ（zip・7z・rar）。ダウンロードのフォルダから開く
+    Archive,
+}
+
+impl FileKind {
+    /// 要求の kind（archive なら Archive。大文字小文字は区別しない）
+    fn of(kind: &str) -> FileKind {
+        if ci_eq(kind, "archive") { FileKind::Archive } else { FileKind::Any }
+    }
 }
 
 /// ファイルを選ぶ窓の種類と、最初に開く場所（アーカイブはダウンロードのフォルダ）
-fn file_pick_of(kind: &str) -> (Pick, Option<PathBuf>) {
+fn file_pick_of(kind: FileKind) -> (Pick, Option<PathBuf>) {
     let all = ("すべてのファイル".to_string(), "*.*".to_string());
-    if ci_eq(kind, "archive") {
-        let dl = platform::ui::profile_dir().map(|p| p.join("Downloads")).filter(|p| p.is_dir());
-        let filters = vec![("アーカイブ（zip・7z・rar）".to_string(), "*.zip;*.7z;*.rar".to_string()), all];
-        (Pick::File { filters }, dl)
-    } else {
-        (Pick::File { filters: vec![all] }, None)
+    match kind {
+        FileKind::Archive => {
+            let dl = platform::ui::profile_dir().map(|p| p.join("Downloads")).filter(|p| p.is_dir());
+            let filters = vec![("アーカイブ（zip・7z・rar）".to_string(), "*.zip;*.7z;*.rar".to_string()), all];
+            (Pick::File { filters }, dl)
+        }
+        FileKind::Any => (Pick::File { filters: vec![all] }, None),
     }
+}
+
+/// ファイルを選ぶ窓を出す。答えは選んだファイル（やめたら None）
+pub fn pick_file(app: &App, title: &str, kind: FileKind) -> Result<Option<String>, ApiError> {
+    let (pick_kind, folder) = file_pick_of(kind);
+    pick(app, pick_kind, title.to_string(), folder).map_err(ApiError::Bug)
 }
 
 fn post_pick_file(app: &App, req: &crate::server::Req) -> ApiResult {
     let body = req.body.as_ref();
     let title = body_title(body, "ファイルを選ぶ");
     let kind = body.and_then(|b| b.get("kind")).map(ps_string).unwrap_or_default();
-    let (pick_kind, folder) = file_pick_of(&kind);
-    let path = pick(app, pick_kind, title, folder).map_err(ApiError::Bug)?;
-    Ok(json!({ "path": path }).into())
+    Ok(json!({ "path": pick_file(app, &title, FileKind::of(&kind))? }).into())
 }
 
 pub fn register(app: &mut App) {
@@ -264,7 +289,9 @@ mod tests {
 
     #[test]
     fn file_kinds_and_titles() {
-        let (k, dir) = file_pick_of("ARCHIVE");
+        assert_eq!(FileKind::of("ARCHIVE"), FileKind::Archive);
+        assert_eq!(FileKind::of("zip"), FileKind::Any);
+        let (k, dir) = file_pick_of(FileKind::Archive);
         let Pick::File { filters } = k else { panic!() };
         assert_eq!(
             filters[0],
@@ -272,7 +299,7 @@ mod tests {
         );
         assert_eq!(filters[1].1, "*.*");
         assert!(dir.is_none_or(|d| d.ends_with("Downloads")));
-        let (k, dir) = file_pick_of("");
+        let (k, dir) = file_pick_of(FileKind::Any);
         let Pick::File { filters } = k else { panic!() };
         assert_eq!(filters, vec![("すべてのファイル".to_string(), "*.*".to_string())]);
         assert!(dir.is_none());

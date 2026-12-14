@@ -396,17 +396,50 @@ pub fn parse_query(q: &str) -> HashMap<String, String> {
         .collect()
 }
 
+/// 終わる途中に、変える操作を断る文言（409）
+const STOPPING: &str = "Ludifolio を終了しています。起動し直してください。";
+
+/// 道順と画面の操作に共通の入口：1 つずつ順に動かし、先に終わった処理の後始末を済ませる（後始末の前の古い一覧で答えないように）。
+/// 終わる途中（動いている処理を待っている間）は、変える操作（refuse_when_stopping）を断る
+fn enter(app: &App, refuse_when_stopping: bool) -> Result<MutexGuard<'_, ()>, &'static str> {
+    let serial = guard(&app.serial);
+    app.complete_finished_jobs();
+    if refuse_when_stopping && !app.running() {
+        return Err(STOPPING);
+    }
+    Ok(serial)
+}
+
+/// 操作を動かす。panic はバグとして扱い、バグは中身を記録に書いて、画面に出す文言にする
+fn call_logged<T>(app: &App, label: &str, f: impl FnOnce() -> Result<T, ApiError>) -> Result<T, (u16, String)> {
+    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+        .unwrap_or_else(|p| Err(ApiError::Bug(format!("panic: {}", crate::jobs::panic_text(&p)))));
+    out.map_err(|e| match e {
+        // 利用者向けの文言は 400。それ以外はバグなので、中身を記録に書いて 500
+        ApiError::User(m) => (400, m),
+        ApiError::Bug(m) => {
+            app.log(&format!("{label}\n{m}"));
+            (500, format!("{m}（くわしくは owned-web-error.log に書きました）"))
+        }
+    })
+}
+
+/// 画面（同じプロセスの中）から型のある操作を呼ぶ。dispatch と同じく 1 つずつ順に動かし、
+/// changes（変える操作。HTTP なら GET 以外）は終わる途中なら断る。失敗は画面に出す文言で返す。label は記録に書く名前
+pub fn run<T>(app: &App, label: &str, changes: bool, f: impl FnOnce(&App) -> Result<T, ApiError>) -> Result<T, String> {
+    let _serial = enter(app, changes)?;
+    call_logged(app, label, || f(app)).map_err(|(_, m)| m)
+}
+
 pub fn dispatch(app: &App, r: Incoming) -> Outgoing {
     if let Err(no) = web::check_request(&r.host, &r.origin, &r.token, &r.path, app.port, &app.token) {
         return Outgoing::error(no.status, no.reason);
     }
-    let _serial = guard(&app.serial);
-    // 先に、終わった処理の後始末を済ませる（後始末の前の古い一覧で答えないように）
-    app.complete_finished_jobs();
-    // 終わる途中（動いている処理を待っている間）は、様子を聞く・やめる・合図のほかは受けない
-    if !app.running() && r.method != "GET" && !is_quit_or_cancel(&r.path) {
-        return Outgoing::error(409, "Ludifolio を終了しています。起動し直してください。");
-    }
+    // 終わる途中は、様子を聞く・やめる・合図のほかは受けない
+    let _serial = match enter(app, r.method != "GET" && !is_quit_or_cancel(&r.path)) {
+        Ok(s) => s,
+        Err(m) => return Outgoing::error(409, m),
+    };
     for route in &app.routes {
         let Some(params) = route.matches(&r.method, &r.path) else {
             continue;
@@ -424,16 +457,10 @@ pub fn dispatch(app: &App, r: Incoming) -> Outgoing {
             query: r.query,
             body,
         };
-        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (route.handler)(app, &req)))
-            .unwrap_or_else(|p| Err(ApiError::Bug(format!("panic: {}", crate::jobs::panic_text(&p)))));
-        return match out {
+        let label = format!("{} {}", r.method, r.path);
+        return match call_logged(app, &label, || (route.handler)(app, &req)) {
             Ok(reply) => Outgoing::json(reply.status, &reply.body),
-            // 利用者向けの文言は 400。それ以外はバグなので、中身を記録に書いて 500
-            Err(ApiError::User(m)) => Outgoing::error(400, &m),
-            Err(ApiError::Bug(m)) => {
-                app.log(&format!("{} {}\n{}", r.method, r.path, m));
-                Outgoing::error(500, &format!("{m}（くわしくは owned-web-error.log に書きました）"))
-            }
+            Err((status, m)) => Outgoing::error(status, &m),
         };
     }
     Outgoing::error(404, "その操作はありません")
