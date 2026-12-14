@@ -14,6 +14,7 @@ pub mod shell;
 mod testutil;
 pub mod tools;
 pub mod updates;
+pub mod version_check;
 pub mod watch;
 pub mod web;
 pub mod winsys;

@@ -6,7 +6,7 @@ use crate::ui;
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::select::*;
-use gpui_kit::component::{IndexPath, Sizable};
+use gpui_kit::component::{Disableable, IndexPath, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::{Value, json};
@@ -34,6 +34,9 @@ pub struct SettingsPage {
     threshold_error: Option<String>,
     /// 下に出す知らせ（文, うまくいったか）
     status: Option<(String, bool)>,
+    /// 新しい版の知らせ（GET /api/version-check の中身）と、GitHub に尋ねている途中か
+    version: Option<Value>,
+    version_busy: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -73,10 +76,55 @@ impl SettingsPage {
             depth_error: None,
             threshold_error: None,
             status: None,
+            version: None,
+            version_busy: false,
             _subs: subs,
         };
         page.load(window, cx);
+        page.load_version(window, cx);
         page
+    }
+
+    /// 新しい版の知らせの状態を読み直す（画面を開くたびに Shell から呼ぶ）
+    pub fn load_version(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let api = self.api.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let r = cx.background_executor().spawn(async move { api.get("/api/version-check") }).await;
+            let _ = this.update_in(cx, |this, _, cx| {
+                if let Ok(v) = r {
+                    this.version = Some(v);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// 「今すぐ確かめる」（now）か、確かめる・確かめないの切り替え（allow・deny）
+    fn version_action(&mut self, action: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let api = self.api.clone();
+        self.version_busy = action == "now";
+        cx.spawn_in(window, async move |this, cx| {
+            let r = cx
+                .background_executor()
+                .spawn(async move {
+                    if action == "now" {
+                        crate::api::check_version_now(&api)
+                    } else {
+                        api.call("POST", "/api/version-check", Some(&json!({ "action": action })))
+                    }
+                })
+                .await;
+            let _ = this.update_in(cx, |this, _, cx| {
+                this.version_busy = false;
+                match r {
+                    Ok(v) => this.version = Some(v),
+                    Err(e) => this.status = Some((e, false)),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -463,6 +511,43 @@ impl SettingsPage {
                 self.threshold_error.as_ref(),
             ))
     }
+
+    fn version_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let card = ui::card("新しい版のお知らせ").child(ui::help(
+            "Ludifolio の新しい版が出たかを、GitHub に 7 日に 1 回確かめ、出ていれば画面の上に知らせます。GitHub に送るのは確かめる要求だけで、作品やフォルダのことは送りません。入れ替えは自動ではしません。",
+        ));
+        let Some(v) = self.version.clone() else {
+            return card.child(ui::faint("読み込んでいます…"));
+        };
+        let allowed = v["allow"] == true;
+        card.child(div().child(model::version_summary(&v)))
+            .when_some(v["lastError"].as_str().map(str::to_string), |d, e| d.child(ui::error_text(e)))
+            .child(
+                ui::buttons()
+                    .child(
+                        Button::new("version-now")
+                            .label(if self.version_busy {
+                                "確かめています…"
+                            } else {
+                                "今すぐ確かめる"
+                            })
+                            .disabled(self.version_busy)
+                            .on_click(cx.listener(|this, _, window, cx| this.version_action("now", window, cx))),
+                    )
+                    .child(
+                        Button::new("version-toggle")
+                            .label(if allowed {
+                                "自分から確かめない"
+                            } else {
+                                "7 日に 1 回確かめる"
+                            })
+                            .ghost()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.version_action(if allowed { "deny" } else { "allow" }, window, cx)
+                            })),
+                    ),
+            )
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -500,6 +585,7 @@ impl Render for SettingsPage {
             .child(self.folder_card(&s))
             .child(self.game_dirs_card(&s, cx))
             .child(self.judge_card())
+            .child(self.version_card(cx))
             .when_some(self.status.clone(), |d, (text, ok)| d.child(ui::status_line(text, ok)))
             .into_any_element()
     }
@@ -508,6 +594,29 @@ impl Render for SettingsPage {
 /// 画面に頼らない部分（テストする）
 pub(crate) mod model {
     use serde_json::Value;
+
+    /// 新しい版の知らせの、今の様子の 1 行（今の版・確かめるか・最後に確かめた時・最新）
+    pub fn version_summary(v: &Value) -> String {
+        let current = v["current"].as_str().unwrap_or("");
+        let how = match v["allow"].as_bool() {
+            Some(true) => "7 日に 1 回確かめます",
+            Some(false) => "自分からは確かめません",
+            None => "まだ決めていません",
+        };
+        let when = v["lastCheck"]
+            .as_i64()
+            .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
+            .map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string());
+        let latest = match (when, v["latest"].as_str()) {
+            (None, _) => "まだ確かめていません".to_string(),
+            (Some(w), Some(l)) if owned_app::version_check::is_newer(l, current) => {
+                format!("最後に確かめた時：{w}（新しい版 v{l} があります）")
+            }
+            (Some(w), Some(_)) => format!("最後に確かめた時：{w}（今の版が最新です）"),
+            (Some(w), None) => format!("最後に確かめた時：{w}"),
+        };
+        format!("今の版：v{current}。{how}。{latest}")
+    }
 
     /// ブラウザのブックマーク（…\Bookmarks）か。web 版の /[\\/]Bookmarks$/i と同じ
     pub fn is_bookmarks(p: &str) -> bool {
@@ -580,6 +689,20 @@ pub(crate) mod model {
 mod tests {
     use super::model::*;
     use serde_json::json;
+
+    #[test]
+    fn version_summary_text() {
+        let s = |v: serde_json::Value| version_summary(&v);
+        assert_eq!(
+            s(serde_json::json!({ "current": "3.1.0", "allow": null })),
+            "今の版：v3.1.0。まだ決めていません。まだ確かめていません"
+        );
+        let checked = |latest: &str| s(serde_json::json!({ "current": "3.1.0", "allow": true, "lastCheck": 0, "latest": latest }));
+        assert!(checked("3.2.0").ends_with("（新しい版 v3.2.0 があります）"), "{}", checked("3.2.0"));
+        assert!(checked("3.1.0").ends_with("（今の版が最新です）"));
+        assert!(checked("3.0.0").ends_with("（今の版が最新です）"), "Release より手元が新しいとき");
+        assert!(checked("3.1.0").contains("7 日に 1 回確かめます"));
+    }
 
     #[test]
     fn bookmarks_path() {

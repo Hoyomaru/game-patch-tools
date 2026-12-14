@@ -23,15 +23,18 @@ mod updates;
 mod updates_model;
 
 pub use api::Api;
+use api::{check_version_now, open_url};
 use bookmark_page::BookmarksPage;
 use check::CheckPage;
 use dedupe::DedupePage;
+use gpui_kit::component::Sizable;
 use gpui_kit::component::button::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use library::{LibraryPage, Navigate};
 use owned_app::server::App;
 use rename::RenamePage;
+use serde_json::{Value, json};
 use settings::SettingsPage;
 use std::sync::Arc;
 use std::time::Duration;
@@ -72,8 +75,13 @@ pub fn run(app: Arc<App>) {
 }
 
 struct Shell {
+    api: Api,
     /// 開いている画面（PAGES の道順）
     page: &'static str,
+    /// Ludifolio 自身の新しい版の知らせ（GET /api/version-check の中身）
+    version: Option<Value>,
+    /// 「vX.Y.Z に更新しました」の帯に出す版（起動したときに 1 回だけ。閉じるまで出す）
+    updated_shown: Option<String>,
     library: Entity<LibraryPage>,
     updates: Entity<UpdatesPage>,
     check: Entity<CheckPage>,
@@ -136,8 +144,11 @@ impl Shell {
             }
         })
         .detach();
-        Shell {
+        let mut shell = Shell {
+            api,
             page: "library",
+            version: None,
+            updated_shown: None,
             library,
             updates,
             check,
@@ -146,7 +157,141 @@ impl Shell {
             bookmarks,
             settings,
             _subs: subs,
+        };
+        shell.load_version(true, window, cx);
+        shell
+    }
+
+    /// 新しい版の知らせの状態を読み直す。first（起動したとき）は、「更新しました」を覚えて「見た」と書き、
+    /// 確かめてよくて 7 日たっていれば GitHub に尋ねる
+    fn load_version(&mut self, first: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let api = self.api.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let a = api.clone();
+            let Ok(v) = cx.background_executor().spawn(async move { a.get("/api/version-check") }).await else {
+                return;
+            };
+            let updated = if first { v["updated"].as_str().map(str::to_string) } else { None };
+            if updated.is_some() {
+                let a = api.clone();
+                let seen = json!({ "action": "seen" });
+                let _ = cx
+                    .background_executor()
+                    .spawn(async move { a.call("POST", "/api/version-check", Some(&seen)) })
+                    .await;
+            }
+            let due = first && v["due"] == true;
+            let _ = this.update_in(cx, |this, _, cx| {
+                if updated.is_some() {
+                    this.updated_shown = updated;
+                }
+                this.version = Some(v);
+                cx.notify();
+            });
+            if due {
+                let a = api.clone();
+                if let Ok(v) = cx.background_executor().spawn(async move { check_version_now(&a) }).await {
+                    let _ = this.update_in(cx, |this, _, cx| {
+                        this.version = Some(v);
+                        cx.notify();
+                    });
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// 新しい版の知らせへの操作（allow・deny・dismiss）。allow のあとは、すぐに GitHub に尋ねる
+    fn version_action(&mut self, action: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let api = self.api.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let r = cx
+                .background_executor()
+                .spawn(async move {
+                    let v = api.call("POST", "/api/version-check", Some(&json!({ "action": action })))?;
+                    if action == "allow" { check_version_now(&api) } else { Ok(v) }
+                })
+                .await;
+            if let Ok(v) = r {
+                let _ = this.update_in(cx, |this, _, cx| {
+                    this.version = Some(v);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// 画面の上の帯：確かめてよいかを尋ねる・更新しました・新しい版があります（どれか 1 つ）
+    fn version_banner(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let v = self.version.as_ref()?;
+        let current = v["current"].as_str().unwrap_or("").to_string();
+        // 文は折り返し、ボタンはその下に並べる
+        let row = |text: String, buttons: Div| Some(ui::notice(text, false).child(buttons.mt_1()));
+        if v["ask"] == true {
+            return row(
+                "新しい版が出たかを、GitHub に 7 日に 1 回確かめますか？（GitHub に送るのは確かめる要求だけで、作品やフォルダのことは送りません。あとから「設定」で変えられます）".into(),
+                ui::buttons()
+                    .child(
+                        Button::new("version-allow")
+                            .label("確かめる")
+                            .xsmall()
+                            .primary()
+                            .on_click(cx.listener(|this, _, window, cx| this.version_action("allow", window, cx))),
+                    )
+                    .child(
+                        Button::new("version-deny")
+                            .label("確かめない")
+                            .xsmall()
+                            .ghost()
+                            .on_click(cx.listener(|this, _, window, cx| this.version_action("deny", window, cx))),
+                    ),
+            );
         }
+        if let Some(up) = self.updated_shown.clone() {
+            return row(
+                format!("v{up} に更新しました。"),
+                ui::buttons()
+                    .child(
+                        Button::new("version-changes")
+                            .label("変わったこと")
+                            .xsmall()
+                            .on_click(move |_, _, _| open_url(owned_app::version_check::release_page(&up))),
+                    )
+                    .child(
+                        Button::new("version-updated-close")
+                            .label("閉じる")
+                            .xsmall()
+                            .ghost()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.updated_shown = None;
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+        let newer = v["newer"].as_str()?.to_string();
+        let url = v["newerUrl"].as_str().unwrap_or("").to_string();
+        row(
+            format!(
+                "新しい版 v{newer} があります（今は v{current}）。Ludifolio を終了して、新しい ZIP を同じフォルダに上書きで展開します。"
+            ),
+            ui::buttons()
+                .child(
+                    Button::new("version-open")
+                        .label("Release を開く")
+                        .xsmall()
+                        .primary()
+                        .on_click(move |_, _, _| open_url(url.clone())),
+                )
+                .child(
+                    Button::new("version-dismiss")
+                        .label("閉じる")
+                        .xsmall()
+                        .ghost()
+                        .on_click(cx.listener(|this, _, window, cx| this.version_action("dismiss", window, cx))),
+                ),
+        )
     }
 
     /// ほかの画面へ（route は画面の道順。例：dedupe?code=RJ01000001）。知らない画面は何もしない
@@ -175,10 +320,13 @@ impl Shell {
                 "rename" => self.rename.update(cx, |p, cx| p.load(true, window, cx)),
                 "dedupe" => self.dedupe.update(cx, |p, cx| p.open(String::new(), window, cx)),
                 "bookmarks" => self.bookmarks.update(cx, |p, cx| p.load(window, cx)),
+                "settings" => self.settings.update(cx, |p, cx| p.load_version(window, cx)),
                 _ => {}
             }
         }
         self.page = route;
+        // 新しい版の知らせも読み直す（「設定」で確かめた・変えたあとなど）
+        self.load_version(false, window, cx);
         cx.notify();
     }
 
@@ -201,12 +349,22 @@ impl Shell {
                     .when(self.page != route, |b| b.ghost())
                     .on_click(cx.listener(move |this, _, window, cx| this.show(route, window, cx)))
             }))
+            .child(div().flex_1())
+            .child(ui::faint(format!("v{}", owned_app::version_check::CURRENT)))
     }
 }
 
 impl Render for Shell {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let content = div().flex_1().min_w_0().h_full().p_5();
+        let content = div().flex_1().min_w_0().min_h_0().p_5();
+        // 右側：上に新しい版の知らせの帯、その下に画面
+        let right = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .children(self.version_banner(cx).map(|b| div().px_5().pt_3().child(b)));
         div()
             .size_full()
             .flex()
@@ -215,7 +373,7 @@ impl Render for Shell {
             .bg(rgb(0xffffff))
             .text_color(ui::text())
             .child(self.nav(cx))
-            .map(|d| match self.page {
+            .child(right.map(|d| match self.page {
                 // ライブラリは一覧が自分でスクロールする（見えている所だけを描く）
                 "library" => d.child(content.flex().flex_col().child(self.library.clone())),
                 // 照らし合わせ・フォルダ名・重なった作品・ブックマークは、下の帯や確かめる欄を置いたまま、中だけがスクロールする
@@ -225,6 +383,6 @@ impl Render for Shell {
                 "bookmarks" => d.child(content.flex().flex_col().child(self.bookmarks.clone())),
                 "updates" => d.child(content.id("content").overflow_y_scroll().child(self.updates.clone())),
                 _ => d.child(content.id("content").overflow_y_scroll().child(self.settings.clone())),
-            })
+            }))
     }
 }

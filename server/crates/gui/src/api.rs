@@ -58,6 +58,23 @@ pub fn open_in_edge(url: String) {
     });
 }
 
+/// ふだんのブラウザで開く（Release のページなど）
+pub fn open_url(url: String) {
+    std::thread::spawn(move || {
+        owned_app::winsys::shell_open(&url, None);
+    });
+}
+
+/// GitHub に最新の Release を尋ね、結果を書く（POST /api/version-check の record）。答えは新しい知らせの状態。
+/// 尋ねる間（最大 15 秒）はほかの道順を止めないよう、尋ねるのは道順の外で行う。裏のスレッドから呼ぶ
+pub fn check_version_now(api: &Api) -> Result<Value, String> {
+    let body = match owned_app::version_check::fetch_latest() {
+        Ok((version, url)) => serde_json::json!({ "action": "record", "version": version, "url": url }),
+        Err(e) => serde_json::json!({ "action": "record", "error": e }),
+    };
+    api.call("POST", "/api/version-check", Some(&body))
+}
+
 /// URL の ?a=b の値にする（%XX にする）
 pub fn encode(s: &str) -> String {
     let mut out = String::new();

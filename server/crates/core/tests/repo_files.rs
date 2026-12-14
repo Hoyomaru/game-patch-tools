@@ -160,6 +160,25 @@ fn no_guide_to_removed_files() {
 }
 
 #[test]
+fn exe_and_extension_versions_match() {
+    // It: exe の版（server/Cargo.toml の workspace の版）と拡張機能の版（manifest.json）が同じ。
+    // 新しい版の知らせは exe の版と GitHub のタグを比べ、タグは manifest の版と同じにする（release.yml が確かめる）
+    let manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(root().join("edge-extension/manifest.json")).unwrap()).unwrap();
+    let cargo = std::fs::read_to_string(root().join("server/Cargo.toml")).unwrap();
+    let workspace = cargo.split("[workspace.package]").nth(1).expect("[workspace.package] がない");
+    let version = workspace
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("version = \"").and_then(|r| r.strip_suffix('"')))
+        .expect("[workspace.package] に version がない");
+    assert_eq!(
+        version,
+        manifest["version"].as_str().unwrap(),
+        "server/Cargo.toml の版と edge-extension/manifest.json の版をそろえてください"
+    );
+}
+
+#[test]
 fn extension_key_is_kept() {
     // It: 拡張機能の manifest に、ID を決める key（3.1.0 で入れた公開鍵）がそのまま入っている。
     // key を消す・作り直すと ID が変わり、使っている人の拡張機能の保存が読めなくなる

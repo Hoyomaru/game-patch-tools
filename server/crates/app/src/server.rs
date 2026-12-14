@@ -36,6 +36,8 @@ pub struct Paths {
     pub library: PathBuf,
     /// ライブラリの印・メモ・起動する exe
     pub library_notes: PathBuf,
+    /// Ludifolio 自身の新しい版を知らせる状態（確かめてよいか・最後に確かめた時と版・前に動いた版）
+    pub version_check: PathBuf,
 }
 
 impl Paths {
@@ -52,6 +54,7 @@ impl Paths {
             save_backups: data_dir.join("save-backups"),
             library: data_dir.join("owned-library.json"),
             library_notes: data_dir.join("owned-library-notes.json"),
+            version_check: data_dir.join("update-check.json"),
             data_dir,
         }
     }
@@ -228,6 +231,7 @@ impl App {
         crate::tools::register(&mut app);
         crate::bookmark_tools::register(&mut app);
         crate::shell::register(&mut app);
+        crate::version_check::register(&mut app);
         app
     }
 
