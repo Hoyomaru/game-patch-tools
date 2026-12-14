@@ -6,9 +6,9 @@ use crate::fsx;
 use crate::settings::read_json;
 use crate::title::{ci_capture1, ci_eq, ci_is_match, ci_key, find_code};
 use crate::values::{get_ci, get_ci_mut, items, ps_string, remove_ci, truthy};
-use crate::winsys;
 use chrono::Local;
 use fancy_regex::Regex;
+use platform::sys;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -246,7 +246,7 @@ pub fn running_browsers(path: &Path) -> Vec<String> {
         "Chrome" => &["chrome"],
         _ => &["chrome", "msedge"],
     };
-    let names = winsys::process_names();
+    let names = sys::process_names();
     want.iter()
         .filter(|w| names.iter().any(|n| n.eq_ignore_ascii_case(w)))
         .map(|w| w.to_string())

@@ -5194,6 +5194,7 @@ dependencies = [
  "chrono",
  "gpui-kit",
  "owned-app",
+ "platform",
  "serde_json",
  "unicode-normalization",
 ]
@@ -5217,6 +5218,7 @@ dependencies = [
  "owned-core",
  "owned-gui",
  "owned-http",
+ "platform",
  "regex",
  "serde_json",
  "winresource",

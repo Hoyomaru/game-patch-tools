@@ -17,10 +17,10 @@ use crate::settings;
 use crate::title::{ci_eq, ci_is_match};
 use crate::updates::{self, BUSY, OwnedWork, folder_version_text, version_reads_back, versioned_name};
 use crate::values::fold_ordinal;
-use crate::winsys;
 use chrono::{Local, TimeZone};
 use fancy_regex::Regex;
 use owned_core::pathsep::{SEP, SEP_STR};
+use platform::sys;
 use platform::sys::HideWindow;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -230,7 +230,7 @@ fn read_lines(mut r: impl Read, mut send: impl FnMut(String)) {
             }
             after_cr = b == b'\r';
             if b == b'\r' || b == b'\n' {
-                send(winsys::decode_oem(&line));
+                send(sys::decode_oem(&line));
                 line.clear();
             } else {
                 line.push(b);
@@ -238,7 +238,7 @@ fn read_lines(mut r: impl Read, mut send: impl FnMut(String)) {
         }
     }
     if !line.is_empty() {
-        send(winsys::decode_oem(&line));
+        send(sys::decode_oem(&line));
     }
 }
 
@@ -359,7 +359,7 @@ fn expand_zip(archive: &str, dest: &str, prog: &mut Prog) -> Result<(), JobError
         names.push(if flags & 0x0800 != 0 {
             String::from_utf8_lossy(raw).into_owned()
         } else {
-            winsys::decode_codepage(raw, 932)
+            sys::decode_codepage(raw, 932)
         });
     }
     // (中の番号, 書き出す場所, フォルダか)
@@ -720,13 +720,13 @@ pub fn invoke_import(plan: &ImportPlan, o: &ImportOptions, ctx: Option<&JobCtx>)
             if Path::new(new).exists() {
                 return Err(JobError::User(format!("同じ名前のものがもうあります: {}", plan.new_name)));
             }
-            winsys::move_no_replace(Path::new(&content), Path::new(new)).map_err(|e| JobError::User(fsx::error_text(&e)))
+            sys::move_no_replace(Path::new(&content), Path::new(new)).map_err(|e| JobError::User(fsx::error_text(&e)))
         })();
         remove_temp(&tmp);
         placed?;
     } else if !in_place {
         prog.say("フォルダを移しています…");
-        winsys::move_no_replace(Path::new(&plan.source), Path::new(new)).map_err(|e| {
+        sys::move_no_replace(Path::new(&plan.source), Path::new(new)).map_err(|e| {
             JobError::User(format!(
                 "展開したフォルダを移せませんでした（{}）。そのフォルダを開いているアプリを閉じてください。",
                 fsx::error_text(&e)

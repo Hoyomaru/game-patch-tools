@@ -436,12 +436,12 @@ pub fn game_exes(path: &str) -> Vec<String> {
         Some(rest) if rt.len() > base.len() => format!("{rest}{SEP}"),
         _ => String::new(),
     };
-    let mut names: Vec<String> = crate::winsys::find_names(&root, "*.exe", false)
+    let mut names: Vec<String> = platform::sys::find_names(&root, "*.exe", false)
         .into_iter()
         .filter(|n| !ci_is_match(&NOT_GAME_EXE_RE, n))
         .collect();
     // Sort-Object（国の設定の並び。大文字小文字を区別しない）
-    names.sort_by(|a, b| crate::winsys::compare_culture_ignore_case(a, b));
+    names.sort_by(|a, b| platform::sys::compare_culture_ignore_case(a, b));
     names.into_iter().map(|n| format!("{prefix}{n}")).collect()
 }
 

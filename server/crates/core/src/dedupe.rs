@@ -7,9 +7,9 @@ use crate::owned::{self, Links, leaf};
 use crate::pathsep::SEP;
 use crate::rename::{join, safe_file_name, strip_prefix_ci};
 use crate::title::{ci_eq, ci_is_match};
-use crate::winsys;
 use chrono::{DateTime, Local};
 use fancy_regex::Regex;
+use platform::sys;
 use platform::sys::MetadataAttrs;
 use serde_json::{Value, json};
 use std::fs;
@@ -37,7 +37,7 @@ pub fn is_game_folder(path: &str) -> bool {
     if Path::new(&join(path, "www")).is_dir() {
         return true;
     }
-    winsys::has_match(path, "*.exe", false) || winsys::has_match(path, "*_Data", true)
+    sys::has_match(path, "*.exe", false) || sys::has_match(path, "*_Data", true)
 }
 
 /// セーブのフォルダの名前（save・saves・savedata・save_data・savefile・savefiles・save data）
@@ -276,7 +276,7 @@ pub fn recycle_available(path: &str) -> bool {
     if path.is_empty() || path.starts_with('\\') || b.len() < 2 || !b[0].is_ascii_alphabetic() || b[1] != b':' {
         return false;
     }
-    winsys::drive_is_fixed(&format!("{}:\\", b[0] as char))
+    sys::drive_is_fixed(&format!("{}:\\", b[0] as char))
 }
 
 /// 消し方（パス, アーカイブか, ごみ箱へ送るか）
@@ -327,7 +327,7 @@ fn clear_readonly(p: &Path) {
 /// 既定の消し方：ごみ箱に送れるならごみ箱、そうでなければそのまま消す
 pub fn default_remove(path: &str, _is_archive: bool, recycle: bool) -> Result<(), String> {
     if recycle {
-        winsys::recycle(path)?;
+        sys::recycle(path)?;
         if Path::new(path).exists() {
             return Err("ごみ箱へ送れませんでした".into());
         }
@@ -442,8 +442,8 @@ pub fn work_edition(name: &str) -> String {
         .map(|m| m.as_str().to_string())
         .collect();
     // Sort-Object -Unique（国の設定の並び。大文字小文字を区別しない）
-    words.sort_by(|a, b| winsys::compare_culture_ignore_case(a, b));
-    words.dedup_by(|a, b| winsys::compare_culture_ignore_case(a, b).is_eq());
+    words.sort_by(|a, b| sys::compare_culture_ignore_case(a, b));
+    words.dedup_by(|a, b| sys::compare_culture_ignore_case(a, b).is_eq());
     words.join(",")
 }
 
@@ -796,11 +796,11 @@ pub fn dedupe_delete(
                 .push((g.key.clone(), "残すものが見つからないので、この組は消しませんでした".into()));
             continue;
         }
-        let keep_id = winsys::file_identity(&keep[0].path);
+        let keep_id = sys::file_identity(&keep[0].path);
         let mut mine: Vec<Todo> = Vec::new();
         for d in dels {
             let name = leaf(&d.path).to_string();
-            let del_id = winsys::file_identity(&d.path);
+            let del_id = sys::file_identity(&d.path);
             if !keep_id.is_empty() && del_id == keep_id {
                 out.failed
                     .push((name, "残すものと同じ場所を別の道すじで見ているので、消しませんでした".into()));

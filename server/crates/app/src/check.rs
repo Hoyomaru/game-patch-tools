@@ -8,9 +8,9 @@ use crate::owned::{self, Candidates, CheckRow, NO_TITLE};
 use crate::server::{ApiError, App};
 use crate::settings::{self, Settings, is_bookmarks_file};
 use crate::title::ci_eq;
-use crate::winsys;
 use crate::wishlist::{Wish, read_wishlist};
 use chrono::Local;
+use platform::sys;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -549,7 +549,7 @@ pub fn op_open(app: &App, id: &str, step: i64) -> Result<String, ApiError> {
     op.before.insert(i, before);
     let url = app.paths.with_extension_version(&op.urls[i]);
     if !app.args.no_browser {
-        winsys::shell_open("msedge.exe", Some(&format!("--profile-directory=\"{}\" {url}", op.profile)));
+        sys::shell_open("msedge.exe", Some(&format!("--profile-directory=\"{}\" {url}", op.profile)));
     }
     Ok(url)
 }

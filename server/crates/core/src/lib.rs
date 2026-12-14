@@ -27,6 +27,3 @@ pub mod updates;
 pub mod values;
 pub mod version_check;
 pub mod wishlist;
-
-/// OS の部品（前の winsys.rs の呼び名のまま使う）
-pub use platform::sys as winsys;

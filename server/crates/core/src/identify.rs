@@ -396,7 +396,7 @@ fn read_all_lines(p: &Path, codepage: u32) -> Option<Vec<String>> {
     let text = if has_bom || codepage == 65001 {
         read_all_text(&b)
     } else {
-        crate::winsys::decode_codepage(&b, codepage)
+        platform::sys::decode_codepage(&b, codepage)
     };
     Some(split_lines(&text))
 }
@@ -467,7 +467,7 @@ pub fn inner_game_title(path: &str) -> String {
             return t;
         }
     }
-    for d in crate::winsys::find_names(path, "*_Data", true) {
+    for d in platform::sys::find_names(path, "*_Data", true) {
         let p = base.join(&d).join("app.info");
         if p.is_file()
             && let Some(l) = read_all_lines(&p, 65001)
@@ -490,7 +490,7 @@ pub fn read_text_any_encoding(b: &[u8]) -> String {
     }
     match std::str::from_utf8(b) {
         Ok(s) => s.to_string(),
-        Err(_) => crate::winsys::decode_codepage(b, 932),
+        Err(_) => platform::sys::decode_codepage(b, 932),
     }
 }
 
@@ -591,7 +591,7 @@ pub fn readme_titles(path: &str, max: usize) -> Vec<String> {
             Err(_) => continue,
         };
         // Sort-Object（国の設定の並び。大文字小文字を区別しない）
-        files.sort_by(|a, b| crate::winsys::compare_culture_ignore_case(a, b));
+        files.sort_by(|a, b| platform::sys::compare_culture_ignore_case(a, b));
         for f in files {
             let Ok(m) = std::fs::metadata(&f) else { continue };
             if m.len() >= INSIDE_MAX_TEXT_BYTES {
@@ -917,7 +917,7 @@ pub fn search_needed(cache: &SearchCache, term: &str) -> bool {
 /// 書く（Save-SearchCache。言葉の並びは Sort-Object と同じ。途中で止まっても壊れないように差し替えで書く）
 pub fn save_search_cache(path: &Path, cache: &SearchCache) -> std::io::Result<()> {
     let mut keys: Vec<&(String, SearchEntry)> = cache.items.values().collect();
-    keys.sort_by(|a, b| crate::winsys::compare_culture_ignore_case(&a.0, &b.0));
+    keys.sort_by(|a, b| platform::sys::compare_culture_ignore_case(&a.0, &b.0));
     let mut o = Map::new();
     for (k, e) in keys {
         let hits: Vec<Value> = e

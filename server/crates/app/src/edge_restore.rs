@@ -9,7 +9,7 @@ use crate::bookmark_tools::Restored;
 use crate::fsx;
 use crate::jobs::{JobCtx, JobError};
 use crate::shell::{self, BoxIcon};
-use crate::winsys;
+use platform::sys;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -81,11 +81,11 @@ impl Waiter<'_> {
         if self.w.process.is_empty() {
             return Vec::new();
         }
-        winsys::processes_in_my_session(&self.w.process)
+        sys::processes_in_my_session(|stem| crate::title::ci_eq(stem, &self.w.process))
     }
 
     fn any_window(pids: &[u32]) -> bool {
-        let w = winsys::pids_with_main_window();
+        let w = sys::pids_with_main_window();
         pids.iter().any(|p| w.contains(p))
     }
 
@@ -107,7 +107,7 @@ impl Waiter<'_> {
             return Ok(false);
         }
         for pid in procs {
-            winsys::wait_exit_or_kill(pid, 0);
+            sys::wait_exit_or_kill(pid, 0);
         }
         std::thread::sleep(Duration::from_secs(1));
         Ok(true)

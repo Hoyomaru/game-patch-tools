@@ -6,10 +6,10 @@ use crate::patterns;
 use crate::settings::read_json;
 use crate::title::{self, BestMatch, Cand, ci_eq, ci_is_match, ci_key, find_code, normalize_title};
 use crate::values::{items, ps_string};
-use crate::winsys;
 use crate::wishlist::Wish;
 use fancy_regex::Regex;
 use md5::{Digest, Md5};
+use platform::sys;
 use platform::sys::MetadataAttrs;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -152,7 +152,7 @@ pub fn game_candidates(dirs: &[String], depth: i32) -> Result<(Candidates, Vec<S
             continue;
         }
         // .NET Framework と同じく、~ のある短い名前（RUNNER~1 など）は長い名前に直す（候補のパスがそれで始まる）
-        let full = winsys::long_path(&std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()));
+        let full = sys::long_path(&std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()));
         if p.is_file() {
             // Get-ChildItem にファイルを渡すと、そのファイル自身が返る
             let name = full.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -352,7 +352,7 @@ pub fn update_links(path: &Path, change: impl FnOnce(&mut Links)) -> std::io::Re
     let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let lower = title::lower_invariant(&full.to_string_lossy());
     let hash: String = Md5::digest(lower.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
-    winsys::with_named_mutex(&format!("Local\\owned-links-{hash}"), || {
+    sys::with_named_mutex(&format!("Local\\owned-links-{hash}"), || {
         let mut links = read_links(path);
         change(&mut links);
         save_links(path, &links)?;

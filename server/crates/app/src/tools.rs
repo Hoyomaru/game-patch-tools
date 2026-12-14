@@ -232,7 +232,7 @@ fn rename_logs(dir: &Path) -> Vec<RenameLog> {
     if !dir.is_dir() {
         return Vec::new();
     }
-    let mut logs: Vec<(std::time::SystemTime, RenameLog)> = crate::winsys::find_names(&dir.to_string_lossy(), "rename-*.json", false)
+    let mut logs: Vec<(std::time::SystemTime, RenameLog)> = platform::sys::find_names(&dir.to_string_lossy(), "rename-*.json", false)
         .into_iter()
         .filter(|n| !n.to_ascii_lowercase().ends_with(".links.json"))
         .filter_map(|n| {
@@ -1148,7 +1148,7 @@ pub fn open_save_backups(app: &App, dir: &str) -> Result<(), ApiError> {
         std::fs::create_dir_all(&root).map_err(|e| ApiError::Bug(fsx::error_text(&e)))?;
         dir = root;
     }
-    crate::winsys::shell_open("explorer.exe", Some(&format!("\"{dir}\"")));
+    platform::sys::shell_open("explorer.exe", Some(&format!("\"{dir}\"")));
     Ok(())
 }
 
