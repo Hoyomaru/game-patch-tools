@@ -187,6 +187,45 @@ impl Srv {
         id.result(&v).unwrap()
     }
 
+    /// 読むだけの型のある操作を呼ぶ（画面の api.rs と同じく server::run を通す）。断られたら止める
+    pub fn read<T>(&self, f: impl FnOnce(&App) -> Result<T, ApiError>) -> T {
+        server::run(&self.app, "テスト（読む）", false, f).unwrap_or_else(|e| panic!("断られました: {e}"))
+    }
+
+    /// 変える型のある操作を呼ぶ（終わる途中なら断られる）。断られたら止める
+    pub fn write<T>(&self, f: impl FnOnce(&App) -> Result<T, ApiError>) -> T {
+        server::run(&self.app, "テスト（変える）", true, f).unwrap_or_else(|e| panic!("断られました: {e}"))
+    }
+
+    /// 断られるはずの変える操作を呼び、その文言を返す。通ってしまったら止める
+    pub fn refused<T: std::fmt::Debug>(&self, f: impl FnOnce(&App) -> Result<T, ApiError>) -> String {
+        match server::run(&self.app, "テスト（断られる）", true, f) {
+            Ok(v) => panic!("断られるはずが通りました: {v:?}"),
+            Err(e) => e,
+        }
+    }
+
+    /// 裏の処理を始めて、終わった様子を返す（done でなくても返す）
+    pub fn job_view<R>(&self, f: impl FnOnce(&App) -> Result<JobId<R>, ApiError>) -> (JobId<R>, JobView) {
+        let id = self.write(f);
+        let until = Instant::now() + Duration::from_secs(60);
+        while Instant::now() < until {
+            let v = self.read(|app| server::job_status(app, &id)).expect("処理がある");
+            if v.state != JobState::Running {
+                return (id, v);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("裏の処理が 60 秒で終わりませんでした");
+    }
+
+    /// 裏の処理を始めて、終わるまで待ち、結果を型のまま返す。done でなければ止める
+    pub fn job<R: JobResult>(&self, f: impl FnOnce(&App) -> Result<JobId<R>, ApiError>) -> R {
+        let (id, v) = self.job_view(f);
+        assert_eq!(v.state, JobState::Done, "裏の処理が終わりませんでした: {}", v.error);
+        id.result(&v).unwrap()
+    }
+
     pub fn read_data(&self, name: &str) -> String {
         std::fs::read_to_string(self.data.join(name)).unwrap()
     }
