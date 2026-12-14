@@ -21,7 +21,7 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `docs/images/` | README と docs の画像。画面の画像は、作品名・表紙・番号をすべて作り物で撮り、名前に版を入れる（`main-3.1.png` なら 3.1 の画面）。`extension-install-*.png`・`extension-reload-*.png` は Edge の拡張機能の画面（ほかの拡張機能が入っていない、まっさらな Edge の利用者データで撮る。赤い枠と番号は後から描く）、`banner.png` は README の頭のバナー、`logo.svg` はロゴ（白い線の L）の元 |
 | `server/crates/bin/build.rs`・`server/crates/bin/assets/ludifolio.ico` | exe に入れるアイコンと名前（Windows で組み立てるときだけ。GPUI は窓のアイコンも exe の番号 1 のアイコンから読む） |
 | `tools/make-icon.py` | `ludifolio.ico` と拡張機能のアイコン（`edge-extension/icons/icon*.png`）を作り直す（Python と Pillow が要る）。ロゴの形を変えたら、`logo.svg` とこのファイルの点を両方直す |
-| `docs/dev/` | 開発の設計の記録（`gpui-migration-design.md`・`restore-in-process-design.md`）と、AI に作業を頼むときの例（`prompts.md`）。Pages と ZIP には載せない |
+| `docs/dev/` | 開発の設計の記録（`gpui-migration-design.md`・`restore-in-process-design.md`・`http-three-paths-design.md`）と、AI に作業を頼むときの例（`prompts.md`）。Pages と ZIP には載せない |
 | `AGENTS.md`・`CLAUDE.md` | AI のエージェントが作業するときの手引き（確かめるコマンド・進め方・気をつけること）。中身は `AGENTS.md` にあり、`CLAUDE.md` は Claude Code がそれを読むための 1 行（`@AGENTS.md`）だけ |
 | `.claude/skills/` | AI のエージェントが決まった作業をするときの手順（`pr`：PR を出す、`release`：版を出す、`screenshot`：docs の画面の画像を撮る。撮るための `cdp.mjs`・`mark.py` も） |
 | `Ludifolio.exe` | Ludifolio の本体（`server/` を組み立てた物。GPUI の窓を開き、ターミナルの窓は出さない）。Release の ZIP に入っている。git には入らない（git で使うときは、`server/` で `cargo build --release` を回し、`server\target\release\owned-web.exe` を写す） |
@@ -35,6 +35,7 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `edge-extension/icons/` | 拡張機能のアイコン（16・32・48・128） |
 | `server/crates/core/src/version_check.rs` | Ludifolio 自身の新しい版の知らせの中身（版を比べる・7 日たったか・GitHub の答えを読む・`fetch_latest`）。道順（`GET`・`POST /api/version-check`、`data\update-check.json`）は `server/crates/app/src/version_check.rs`。道順は 1 つずつ順に動くので、GitHub に尋ねるのは画面（`server/crates/gui/src/api.rs` の `check_version_now`）が裏のスレッドで行い、結果を `Action::record` で書く |
 | `.github/ISSUE_TEMPLATE/` | issue のフォーム（`bug_report.yml`。日本語。版は必須）と、空の issue を止めて docs へ案内する `config.yml` |
+| `docs/dev/http-three-paths-design.md` | HTTP の道順を拡張機能と 2 つ目の起動が使う 3 本だけにし、テストを画面と同じ型のある操作で確かめ、`-TestApi` をなくす設計 |
 | `docs/dev/gpui-migration-design.md` | これからの作り替えの設計（Rust の Workspace 化・Linux で回す CI・画面を GPUI にするかの試し方と段の順） |
 | `docs/dev/restore-in-process-design.md` | Edge のブックマークを戻す処理を、別プロセス（`-Restore`）から同じプロセスの中の裏の処理にする設計 |
 | `server/crates/app/` | サーバーの App の状態と操作：道順（入ってきた要求から答えを作る `server.rs` の `dispatch`。HTTP の部品は使わない）と、画面が呼ぶ型のある操作（`server::run`。`dispatch` と同じく 1 つずつ順に動かす。道順は JSON を読んで同じ関数を呼ぶ）、照らし合わせ・更新・ライブラリ・設定・ツール・ブックマークの道順、裏の処理の後始末、終わり方の見張り（`watch.rs`：合図が途絶えたら終わる・終わる前に AS の途中の結果を書く・裏の処理の区切りまで待つ）、前の置き場（exe の横）から `data` へデータを移す（`relocate.rs`） |
