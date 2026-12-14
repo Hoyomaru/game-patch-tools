@@ -15,4 +15,4 @@
 | [保存されるもの・安全のこと](data-and-safety.md) | `data` フォルダに置く物・ネットに送る物・待ち受けのこと |
 | [困ったとき](troubleshooting.md) | 起動できない・途中で止まった・更新で設定が消えた・つながらない・不具合の知らせ方 |
 
-開発する人は [CONTRIBUTING.md](../CONTRIBUTING.md) を読んでください。
+開発する人は [CONTRIBUTING.md](https://github.com/Hoyomaru/ludifolio/blob/main/CONTRIBUTING.md) を読んでください。

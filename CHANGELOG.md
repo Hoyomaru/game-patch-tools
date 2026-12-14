@@ -11,6 +11,7 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 - 困ったときに見る所をまとめたページを足しました（[困ったとき](docs/troubleshooting.md)）
 - 安全にかかわる不具合を、公開せずに知らせる方法を書きました（[SECURITY.md](.github/SECURITY.md)）
 - Release の ZIP に、`Ludifolio.exe` に入っているほかのソフトウェアのライセンスの一覧（`THIRD-PARTY-LICENSES.html`）を入れるようにしました
+- 使い方のページを Web でも読めるようにしました（[hoyomaru.github.io/ludifolio](https://hoyomaru.github.io/ludifolio/)）
 - 拡張機能の入れ方と更新のしかたに、Edge の画面の画像を足しました（[拡張機能](docs/extension.md#入れ方更新)）
 
 ### 変更
