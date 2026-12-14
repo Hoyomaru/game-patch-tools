@@ -40,9 +40,9 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `server/crates/core/src/version_check.rs` | Ludifolio 自身の新しい版の知らせの中身（版を比べる・7 日たったか・GitHub の答えを読む・`fetch_latest`）。道順（`GET`・`POST /api/version-check`、`data\update-check.json`）は `server/crates/app/src/version_check.rs`。道順は 1 つずつ順に動くので、GitHub に尋ねるのは画面（`server/crates/gui/src/api.rs` の `check_version_now`）が裏のスレッドで行い、結果を `Action::record` で書く |
 | `.github/ISSUE_TEMPLATE/` | issue のフォーム（`bug_report.yml`。日本語。版は必須）と、空の issue を止めて docs へ案内する `config.yml` |
 | `docs/dev/http-three-paths-design.md` | HTTP の道順を拡張機能と 2 つ目の起動が使う 3 本だけにし、テストを画面と同じ型のある操作で確かめ、`-TestApi` をなくす設計 |
-| `docs/dev/gpui-migration-design.md` | これからの作り替えの設計（Rust の Workspace 化・Linux で回す CI・画面を GPUI にするかの試し方と段の順） |
+| `docs/dev/gpui-migration-design.md` | 作り替えの設計の記録（Rust の Workspace 化・Linux で回す CI・画面を GPUI にするかの試し方と段の順。全部の段を終えた） |
 | `docs/dev/restore-in-process-design.md` | Edge のブックマークを戻す処理を、別プロセス（`-Restore`）から同じプロセスの中の裏の処理にした設計（`server/crates/app/src/edge_restore.rs`） |
-| `docs/dev/wxt-migration-design.md` | 拡張機能を WXT（組み立ての道具）へ移す設計の案（フォルダの形・Ludifolio の直す所・段の順・Firefox で考えること） |
+| `docs/dev/wxt-migration-design.md` | 拡張機能を WXT（組み立ての道具）へ移す設計（フォルダの形・Ludifolio の直す所・段の順・Firefox で考えること。段 0〜3 は済み、段 4 の Firefox は後回し） |
 | `server/crates/app/` | サーバーの App の状態と操作：画面が呼ぶ型のある操作（`server::run`。1 つずつ順に動かし、終わる途中は変える操作を断る）と、HTTP で受ける 3 本（入ってきた要求から答えを作る `server.rs` の `dispatch`。`as-results`・`show`・`ping`。HTTP の部品は使わない）、照らし合わせ・更新・ライブラリ・設定・ツール・ブックマークの操作、裏の処理の後始末、終わり方の見張り（`watch.rs`：合図が途絶えたら終わる・終わる前に AS の途中の結果を書く・裏の処理の区切りまで待つ）、前の置き場（exe の横）から `data` へデータを移す（`relocate.rs`） |
 | `server/crates/http/` | サーバーの HTTP の受け口（axum）。受けるのは `POST /api/as-results`（拡張機能）・`POST /api/show`（2 つ目の起動）・`GET /api/ping` だけで、ほかは 404（どれを受けるかは app の `dispatch` が決める）。要求を `dispatch` に渡し、答えに安全のための見出しを付ける。待ち受けている間は app の `watch.rs` で終わり方を見張る |
 | `server/crates/core/tests/repo_files.rs` | リポジトリの形のテスト（前は Pester の `tests/owned-repo.Tests.ps1`）。拡張機能と画面（GPUI）のファイルが .gitignore に当たらない・`*.ps1` と bat がない・もうないファイルを案内していない、など。Linux でも回る |

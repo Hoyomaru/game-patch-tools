@@ -1,6 +1,8 @@
 # Ludifolio：Rust の整理・GPUI の画面・CI の刷新（設計）
 
-2026-12-13 に決めたこと。ここに書いた順に、PR を分けて進める。
+2026-12-13 に決めたこと。ここに書いた順に、PR を分けて進めた。
+
+**全部の段を終えた（段 8 まで）。** この文書は記録として残す。「今の形」の節は移す前の形、CI の節は移したあとの形。
 
 ## 決めたこと
 
@@ -135,7 +137,7 @@ B 案のときは 3〜6 だけをして、7・8 はしない。
 | Linux（Rust） | core の単体テスト、Pester の HTTP の振る舞いの大半（作り物の DLsite と一時フォルダで、操作を直接呼ぶ）、owned-repo |
 | Windows（Rust の結合テスト、`cfg(windows)`） | 二重起動・Mutex・port がふさがっている、`-Restore` の待つ・やめる・番号の使い回し、遊んだ時間（本物のプロセス）、CP932・OEM、並び、短い名前、ごみ箱、つなぎ（ジャンクション）、開けないフォルダ（icacls）、ショートカット、PE のサブシステム |
 | Pester | なし（最後に残した owned-start は、git で入れた人の起動 `Ludifolio.bat`・`owned-start.ps1` ごと消した。最後の PowerShell の片付けも Node の `tools/clean.js` にし、`*.ps1` はもうない（`repo_files.rs` が見る）） |
-| node（Linux） | 拡張機能のテストと Biome（そのまま）。`web/` のテストは `web/` を消すまで |
+| node（Linux） | 拡張機能のテストと Biome（そのまま。拡張機能のテストは、あとで WXT 移行の段 2 で Vitest にした）。`web/` のテストは段 8-3 で `web/` と一緒に消した |
 
 ## CI
 
