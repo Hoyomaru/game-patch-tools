@@ -351,12 +351,17 @@ pub fn undo_rename(app: &App, log: &str) -> ApiResult {
 }
 
 fn post_open_folder(app: &App, req: &Req) -> ApiResult {
-    let path = body_text(req, "path");
+    open_folder(app, &body_text(req, "path"))?;
+    Ok(json!({ "ok": true }).into())
+}
+
+/// ゲームフォルダの中のもの（path）をエクスプローラーで開く。ファイルなら、それを選んだ形で開く
+pub fn open_folder(app: &App, path: &str) -> Result<(), ApiError> {
     let s = settings::current(app)?;
-    if !fsx::path_under_dirs(&path, &s.game_dirs) {
+    if !fsx::path_under_dirs(path, &s.game_dirs) {
         return Err(ApiError::User("ゲームフォルダの中のものだけ開けます。".into()));
     }
-    let p = Path::new(&path);
+    let p = Path::new(path);
     if !p.exists() {
         return Err(ApiError::User(format!("見つかりません: {path}")));
     }
@@ -365,7 +370,7 @@ fn post_open_folder(app: &App, req: &Req) -> ApiResult {
     } else {
         crate::winsys::shell_open("explorer.exe", Some(&format!("\"{path}\"")));
     }
-    Ok(json!({ "ok": true }).into())
+    Ok(())
 }
 
 /// メニューの数：新しい版があって、まだ直していない作品の数と、遊んでいる作品の数

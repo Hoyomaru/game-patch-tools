@@ -57,6 +57,11 @@ fn try_update_after_changes(app: &App, moves: &[(String, String)], removed: &[(S
 }
 
 fn post_collect(app: &App, _: &Req) -> ApiResult {
+    Ok(json!({ "id": start_collect(app)? }).into())
+}
+
+/// ゲームフォルダから作品を集め直す裏の処理を始める。答えは処理の id（結果は {count, missingDirs, unreadableDirs}）
+pub fn start_collect(app: &App) -> Result<String, ApiError> {
     let s = settings::current(app)?;
     if s.game_dirs.is_empty() {
         return Err(ApiError::User("設定で「ゲームフォルダ」を足してください。".into()));
@@ -64,8 +69,7 @@ fn post_collect(app: &App, _: &Req) -> ApiResult {
     let reuse = crate::check::cached_candidates(app, &s);
     let links_path = app.paths.links.clone();
     let backup_dir = app.paths.backups.clone();
-    let id = app
-        .jobs
+    app.jobs
         .start(
             "library-collect",
             Box::new(move |ctx| {
@@ -105,8 +109,7 @@ fn post_collect(app: &App, _: &Req) -> ApiResult {
                 Ok(Value::Null)
             }),
         )
-        .map_err(ApiError::User)?;
-    Ok(json!({ "id": id }).into())
+        .map_err(ApiError::User)
 }
 
 fn finish_collect(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, ApiError> {
@@ -125,6 +128,12 @@ fn finish_collect(app: &App, _: Value, payload: Option<Payload>) -> Result<Value
 }
 
 fn get_library(app: &App, _: &Req) -> ApiResult {
+    Ok(json!(view(app)?).into())
+}
+
+/// ライブラリの一覧（目録に AS の結果・印とメモ・表紙・遊んでいるかを付けたもの）。
+/// Ludifolio の外で消した作品は、ここで目録から外す
+pub fn view(app: &App) -> Result<LibraryView, ApiError> {
     let mut cat = read_catalog(&app.paths.library);
     // Ludifolio の外で消した作品は、集め直さなくても一覧から外す（ゲームフォルダごと見つからないときは残す）
     let gone = settings::current(app)
@@ -146,26 +155,32 @@ fn get_library(app: &App, _: &Req) -> ApiResult {
         .flatten();
     let notes = read_notes(&app.paths.library_notes);
     let covers = covers::read_cover_index(&app.paths.covers);
-    let marks: Vec<Value> = MARKS.iter().map(|(v, l)| json!({ "value": v, "label": l })).collect();
     let items = library_dtos(&cat.items, info.as_ref(), &notes, &covers, &app.play().sessions);
-    Ok(json!({
-        "scannedAt": cat.scanned_at, "missingDirs": cat.missing_dirs, "unreadableDirs": cat.unreadable_dirs,
-        "asReceivedAt": st.received_at, "marks": marks, "items": items,
+    Ok(LibraryView {
+        scanned_at: cat.scanned_at,
+        missing_dirs: cat.missing_dirs,
+        unreadable_dirs: cat.unreadable_dirs,
+        as_received_at: st.received_at,
+        marks: mark_views(),
+        items,
     })
-    .into())
 }
 
 fn put_note(app: &App, req: &Req) -> ApiResult {
-    let key = body_text(req, "key");
+    save_note(app, &body_text(req, "key"), &body_text(req, "mark"), &body_text(req, "memo"))?;
+    Ok(json!({ "ok": true }).into())
+}
+
+/// 作品（key）の印とメモを書く。mark は MARKS の値か空
+pub fn save_note(app: &App, key: &str, mark: &str, memo: &str) -> Result<(), ApiError> {
     let known = key_set(&read_catalog(&app.paths.library));
-    if key.is_empty() || !known.contains(&ci_key(&key)) {
+    if key.is_empty() || !known.contains(&ci_key(key)) {
         return Err(ApiError::User("その作品はライブラリにありません。集め直してください。".into()));
     }
     let mut notes = read_notes(&app.paths.library_notes);
-    set_note(&mut notes, &key, &body_text(req, "mark"), &body_text(req, "memo")).map_err(ApiError::User)?;
+    set_note(&mut notes, key, mark, memo).map_err(ApiError::User)?;
     save_notes(&app.paths.library_notes, &notes)
-        .map_err(|e| ApiError::Bug(format!("owned-library-notes.json を書けません: {}", fsx::error_text(&e))))?;
-    Ok(json!({ "ok": true }).into())
+        .map_err(|e| ApiError::Bug(format!("owned-library-notes.json を書けません: {}", fsx::error_text(&e))))
 }
 
 /// テスト用（-FakeLaunch）：起動せずに fake-launch.txt に書く（Add-Content -Encoding UTF8 と同じく、新しいファイルは BOM 付き）
@@ -183,7 +198,26 @@ fn write_fake_launch(app: &App, file: &str) -> std::io::Result<()> {
 // 起動するのは、作品の中でサーバーが見つけた exe だけ（画面から任意のパスは起動させない）。
 // 2 つ以上あって決まらなければ choose で一覧を返し、画面で選んだものを覚える
 fn post_launch(app: &App, req: &Req) -> ApiResult {
-    let path = body_text(req, "path");
+    Ok(match launch(app, &body_text(req, "path"), &body_text(req, "exe"))? {
+        Launch::Started { exe } => json!({ "launched": true, "exe": exe }),
+        Launch::Choose(list) => json!({ "launched": false, "choose": list }),
+    }
+    .into())
+}
+
+/// 起動した結果
+#[derive(Debug, Clone, PartialEq)]
+pub enum Launch {
+    /// 起動した（exe は作品のフォルダからの相対パス）
+    Started { exe: String },
+    /// exe が 2 つ以上あって決まらない。この中から選んで、もう一度 exe を付けて呼ぶ
+    Choose(Vec<String>),
+}
+
+/// 作品（ゲームフォルダの中のフォルダ path）を起動する。chosen は画面で選んだ exe（空なら覚えたもの・1 つだけのもの）。
+/// 起動したら遊んでいる間を見張り始め、選んだ exe を覚える
+pub fn launch(app: &App, path: &str, chosen: &str) -> Result<Launch, ApiError> {
+    let path = path.to_string();
     let s = settings::current(app)?;
     if !fsx::path_under_dirs(&path, &s.game_dirs) {
         return Err(ApiError::User("ゲームフォルダの中の作品だけ起動できます。".into()));
@@ -204,10 +238,9 @@ fn post_launch(app: &App, req: &Req) -> ApiResult {
     let key = library_key(&code, &path);
     let mut notes = read_notes(&app.paths.library_notes);
     let saved = notes.get(&key).map(|n| n.exe.clone()).unwrap_or_default();
-    let chosen = body_text(req, "exe");
-    let t = resolve_launch_target(&path, &chosen, &saved).map_err(ApiError::User)?;
+    let t = resolve_launch_target(&path, chosen, &saved).map_err(ApiError::User)?;
     let Some(file) = t.file.clone() else {
-        return Ok(json!({ "launched": false, "choose": t.choose }).into());
+        return Ok(Launch::Choose(t.choose));
     };
     // 起動したプロセス（分からなければ None）と、遊んでいる間を見張るか
     let (proc_info, track) = if app.args.fake_launch {
@@ -231,10 +264,15 @@ fn post_launch(app: &App, req: &Req) -> ApiResult {
         save_notes(&app.paths.library_notes, &notes)
             .map_err(|e| ApiError::Bug(format!("owned-library-notes.json を書けません: {}", fsx::error_text(&e))))?;
     }
-    Ok(json!({ "launched": true, "exe": t.rel }).into())
+    Ok(Launch::Started { exe: t.rel })
 }
 
 fn post_covers(app: &App, _: &Req) -> ApiResult {
+    Ok(json!({ "id": start_covers(app)? }).into())
+}
+
+/// お店から表紙を取る裏の処理を始める。答えは処理の id（結果は {got, missing, failed, error}）
+pub fn start_covers(app: &App) -> Result<String, ApiError> {
     let cat = read_catalog(&app.paths.library);
     // Select-Object -Unique（大文字小文字を区別する）
     let mut codes: Vec<String> = Vec::new();
@@ -257,8 +295,7 @@ fn post_covers(app: &App, _: &Req) -> ApiResult {
         None
     };
     let dir = app.paths.covers.clone();
-    let id = app
-        .jobs
+    app.jobs
         .start(
             "library-covers",
             Box::new(move |ctx| {
@@ -273,8 +310,7 @@ fn post_covers(app: &App, _: &Req) -> ApiResult {
                 Ok(json!({ "got": r.got, "missing": r.missing, "failed": r.failed, "error": r.error }))
             }),
         )
-        .map_err(ApiError::User)?;
-    Ok(json!({ "id": id }).into())
+        .map_err(ApiError::User)
 }
 
 pub fn register(app: &mut App) {

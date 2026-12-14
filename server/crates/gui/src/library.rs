@@ -17,7 +17,7 @@ use gpui_kit::component::select::*;
 use gpui_kit::component::{IndexPath, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use serde_json::json;
+use owned_app::library::Launch;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -157,7 +157,7 @@ impl LibraryPage {
     // ---------- 読む ----------
 
     fn read_library(api: &Api) -> Result<Data, String> {
-        let mut d = Data::from_value(&api.get("/api/library")?);
+        let mut d = Data::from_view(&api.library()?);
         // 表紙のファイルは、表紙の置き場の中の、名前の形が合うものだけ（web 版の /covers/ と同じ確かめ）
         let dir = &api.app().paths.covers;
         for it in &mut d.items {
@@ -286,10 +286,9 @@ impl LibraryPage {
 
     fn collect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.status = None;
-        job::start(
+        job::start_with(
             self,
-            "/api/library/collect",
-            json!({}),
+            |api: &Api| api.start_collect(),
             "作品を集めています…",
             window,
             cx,
@@ -305,10 +304,9 @@ impl LibraryPage {
 
     fn get_covers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.status = None;
-        job::start(
+        job::start_with(
             self,
-            "/api/library/covers",
-            json!({}),
+            |api: &Api| api.start_covers(),
             "お店から表紙を取っています…",
             window,
             cx,
@@ -338,38 +336,25 @@ impl LibraryPage {
 
     fn launch(&mut self, key: String, exe: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(it) = self.item(&key) else { return };
-        let body = json!({ "path": it.path, "exe": exe });
+        let path = it.path.clone();
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx
-                .background_executor()
-                .spawn(async move { api.call("POST", "/api/library/launch", Some(&body)) })
-                .await;
+            let r = cx.background_executor().spawn(async move { api.launch(&path, &exe) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match r {
-                    Ok(v) if v["launched"].as_bool() == Some(true) => {
+                    Ok(Launch::Started { exe }) => {
                         let mut title = String::new();
                         if let Some(it) = this.item_mut(&key) {
                             it.playing = true;
                             title = it.title.clone();
                         }
                         this.choose = None;
-                        this.status = Some((
-                            format!(
-                                "「{title}」を起動しました（{}）。終わるまでの時間を数えます。",
-                                v["exe"].as_str().unwrap_or("")
-                            ),
-                            true,
-                        ));
+                        this.status = Some((format!("「{title}」を起動しました（{exe}）。終わるまでの時間を数えます。"), true));
                         this.refresh_counts(window, cx);
                         this.refresh_rows(cx);
                         this.watch_play(window, cx);
                     }
-                    Ok(v) => {
-                        let list = v["choose"]
-                            .as_array()
-                            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
-                            .unwrap_or_default();
+                    Ok(Launch::Choose(list)) => {
                         this.choose = Some((key, list));
                         this.edit = None;
                     }
@@ -384,10 +369,7 @@ impl LibraryPage {
     fn open_folder(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx
-                .background_executor()
-                .spawn(async move { api.call("POST", "/api/open-folder", Some(&json!({ "path": path }))) })
-                .await;
+            let r = cx.background_executor().spawn(async move { api.open_folder(&path) }).await;
             if let Err(e) = r {
                 let _ = this.update(cx, |this, cx| {
                     this.status = Some((e, false));
@@ -432,13 +414,10 @@ impl LibraryPage {
             d.marks.get(row - 1).map(|(v, _)| v.clone()).unwrap_or_default()
         };
         let memo = self.memo.read(cx).value().to_string();
-        let body = json!({ "key": key, "mark": mark, "memo": memo });
         let api = self.api.clone();
+        let (k, mk, me) = (key.clone(), mark.clone(), memo.clone());
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx
-                .background_executor()
-                .spawn(async move { api.call("PUT", "/api/library/note", Some(&body)) })
-                .await;
+            let r = cx.background_executor().spawn(async move { api.save_note(&k, &mk, &me) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match r {
                     Ok(_) => {

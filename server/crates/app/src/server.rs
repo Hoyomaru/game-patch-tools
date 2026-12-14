@@ -3,7 +3,7 @@
 
 use crate::args::Args;
 use crate::fsx;
-use crate::jobs::{JobHost, JobState, Payload};
+use crate::jobs::{JobHost, JobState, JobView, Payload};
 use crate::web;
 use chrono::NaiveDateTime;
 use serde_json::{Value, json};
@@ -522,30 +522,43 @@ fn register_core(app: &mut App) {
         });
         Ok(json!({ "job": job }).into())
     });
-    app.route("GET", "/api/jobs/{id}", |app, req| {
-        let Some(j) = app.jobs.get(&req.params["id"]) else {
-            return not_found_job();
-        };
-        // 処理は別のスレッドで動くので、state はいつでも running から done に変わりうる。
-        // 先に state を 1 回だけ読み、そのとき終わっていたものだけ、後始末を済ませてから結果ごと返す。
-        // そのあとに終わったものは running のまま返す（後始末の前の結果を、終わったものとして画面に渡さない）
-        let was_running = j.data().state == JobState::Running;
-        app.complete_finished_jobs();
-        let mut dto = j.dto();
-        if was_running {
-            dto["state"] = json!("running");
-            dto["result"] = Value::Null;
-        }
-        Ok(dto.into())
+    app.route("GET", "/api/jobs/{id}", |app, req| match job_status(app, &req.params["id"])? {
+        Some(v) => Ok(json!(v).into()),
+        None => not_found_job(),
     });
     app.route("POST", "/api/jobs/{id}/cancel", |app, req| {
-        let id = &req.params["id"];
-        if app.jobs.get(id).is_none() {
+        if !job_cancel(app, &req.params["id"])? {
             return not_found_job();
         }
-        app.jobs.cancel(id);
         Ok(json!({ "ok": true }).into())
     });
+}
+
+/// 裏の処理の様子（その処理がなければ None）。終わっていれば、後始末を済ませてから結果ごと返す
+pub fn job_status(app: &App, id: &str) -> Result<Option<JobView>, ApiError> {
+    let Some(j) = app.jobs.get(id) else {
+        return Ok(None);
+    };
+    // 処理は別のスレッドで動くので、state はいつでも running から done に変わりうる。
+    // 先に state を 1 回だけ読み、そのとき終わっていたものだけ、後始末を済ませてから結果ごと返す。
+    // そのあとに終わったものは running のまま返す（後始末の前の結果を、終わったものとして画面に渡さない）
+    let was_running = j.data().state == JobState::Running;
+    app.complete_finished_jobs();
+    let mut v = j.view();
+    if was_running {
+        v.state = JobState::Running;
+        v.result = Value::Null;
+    }
+    Ok(Some(v))
+}
+
+/// 裏の処理に「やめる」を頼む（終わる途中でも断らない）。その処理がなければ false
+pub fn job_cancel(app: &App, id: &str) -> Result<bool, ApiError> {
+    if app.jobs.get(id).is_none() {
+        return Ok(false);
+    }
+    app.jobs.cancel(id);
+    Ok(true)
 }
 
 #[cfg(test)]

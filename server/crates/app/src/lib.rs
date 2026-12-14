@@ -20,4 +20,5 @@ pub mod web;
 pub mod winsys;
 
 // 中身は crates/core（owned_core）。今までどおり crate::title のように呼べるようにする
-use owned_core::{bookmark_file, covers, dedupe, fsx, identify, jobs, owned, playtime, rename, stores, title, values, wishlist};
+pub use owned_core::jobs;
+use owned_core::{bookmark_file, covers, dedupe, fsx, identify, owned, playtime, rename, stores, title, values, wishlist};
