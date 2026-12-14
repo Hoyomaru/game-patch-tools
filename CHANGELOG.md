@@ -6,6 +6,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [3.3.0] - 2026-12-14
+
 ### 変更
 
 - **拡張機能のフォルダの名前を `edge-extension` から `extension` に変えました**。更新するときは、`edge://extensions` で「Ludifolio」の「削除」は押さずに、「展開して読み込み」で新しい `extension` フォルダを選び直します。ID が同じなので、AS Patch Finder の保存はそのまま残ります。古い `edge-extension` フォルダは、そのあと消してかまいません（[拡張機能](docs/extension.md#入れ方更新)）
@@ -81,7 +83,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v3.2.0...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v3.3.0...HEAD
+[3.3.0]: https://github.com/Hoyomaru/ludifolio/compare/v3.2.0...v3.3.0
 [3.2.0]: https://github.com/Hoyomaru/ludifolio/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/Hoyomaru/ludifolio/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/Hoyomaru/ludifolio/releases/tag/v3.0.0
