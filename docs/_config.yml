@@ -1,0 +1,13 @@
+# GitHub Pages（https://hoyomaru.github.io/ludifolio/）の設定。main の docs/ をそのまま公開する。
+# 目次は README.md（jekyll-readme-index でトップになる）。ページの間の .md のリンクは、Pages が .html に直す（jekyll-relative-links）。
+# 見出しへのリンク（#…）は GitHub と同じ形になるよう、GFM で読む
+title: Ludifolio
+description: 持っているゲームと、その更新を、ひと目で。
+lang: ja
+theme: jekyll-theme-primer
+markdown: kramdown
+kramdown:
+  input: GFM
+# 開発の設計の記録は載せない
+exclude:
+  - dev

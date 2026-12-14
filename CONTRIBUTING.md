@@ -15,6 +15,7 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `docs/` | 使い方のページ（作業ごと。目次は `docs/README.md`。困ったときに見る所と不具合の知らせ方は `docs/troubleshooting.md`） |
 | `server/about.toml`・`server/about.hbs` | Release の ZIP に入れるライセンスの一覧（`THIRD-PARTY-LICENSES.html`）を `cargo about` で作るときの設定（使ってよいライセンス）とひな形。新しい依存のライセンスが `accepted` になければ、CI の `build` が落ちる。足してよいかを確かめてから足す |
 | `.github/SECURITY.md` | 安全にかかわる不具合の知らせ方（非公開の「Report a vulnerability」へ案内する。GitHub の「Security」タブに出る） |
+| `docs/_config.yml` | GitHub Pages（https://hoyomaru.github.io/ludifolio/）の設定。Pages は main の `docs/` をそのまま公開する（`docs/dev` は除く）。目次の `docs/README.md` がトップになる。docs から docs の外へのリンクは、Pages と ZIP で切れないよう GitHub の URL で書く。ZIP には入れない |
 | `docs/images/` | README と docs の画像。画面の画像は、作品名・表紙・番号をすべて作り物で撮り、名前に版を入れる（`main-3.1.png` なら 3.1 の画面）。`extension-install-*.png`・`extension-reload-*.png` は Edge の拡張機能の画面（ほかの拡張機能が入っていない、まっさらな Edge の利用者データで撮る。赤い枠と番号は後から描く）、`banner.png` は README の頭のバナー、`logo.svg` はロゴ（白い線の L）の元 |
 | `server/crates/bin/build.rs`・`server/crates/bin/assets/ludifolio.ico` | exe に入れるアイコンと名前（Windows で組み立てるときだけ。GPUI は窓のアイコンも exe の番号 1 のアイコンから読む） |
 | `tools/make-icon.py` | `ludifolio.ico` と拡張機能のアイコン（`edge-extension/icons/icon*.png`）を作り直す（Python と Pillow が要る）。ロゴの形を変えたら、`logo.svg` とこのファイルの点を両方直す |

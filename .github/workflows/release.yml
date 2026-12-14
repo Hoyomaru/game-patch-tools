@@ -64,7 +64,7 @@ jobs:
           $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
           if ($sub -ne 2) { Write-Host "::error::窓を持たない exe ではありません（サブシステム $sub）"; exit 1 }
           $zip = Join-Path $PWD "Ludifolio-$ver-windows-x64.zip"
-          git archive --format=zip --prefix=ludifolio/ -o $zip HEAD -- README.md CHANGELOG.md LICENSE edge-extension docs ':(exclude)docs/dev'
+          git archive --format=zip --prefix=ludifolio/ -o $zip HEAD -- README.md CHANGELOG.md LICENSE edge-extension docs ':(exclude)docs/dev' ':(exclude)docs/_config.yml'
           if ($LASTEXITCODE) { exit 1 }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $z = [IO.Compression.ZipFile]::Open($zip, 'Update')

@@ -52,7 +52,7 @@ A Windows app and Edge extension that checks which games you already own and fin
 
 ## 使い方・困ったとき
 
-- [使い方の目次（docs/）](docs/README.md)
+- [使い方の目次（docs/）](docs/README.md)（[Web で読む](https://hoyomaru.github.io/ludifolio/)）
 - [入れ方・更新・最初の設定](docs/install.md)（git で入れる場合も）
 - [困ったとき](docs/troubleshooting.md)：起動できない・つながらない・[不具合の知らせ方](docs/troubleshooting.md#不具合の知らせ方)
 
