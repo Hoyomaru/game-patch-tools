@@ -3,12 +3,14 @@
 
 mod common;
 use common::*;
+use owned_app::bookmark_tools::{self, BulkAdd, Restored};
+use owned_app::check::{self, WriteResult};
 use owned_app::import::{self, NewVersion};
 use owned_app::jobs::{JobState, JobView};
 use owned_app::library::{self, Launch};
 use owned_app::server::{self, ApiError};
 use owned_app::settings::{self, SettingsPatch};
-use owned_app::tools;
+use owned_app::tools::{self, DedupeDelete};
 use owned_app::updates;
 use owned_app::version_check::{self, Action};
 use serde_json::json;
@@ -287,4 +289,280 @@ fn version_check_same_as_http() {
         server::run(app, "知らせを書く", true, |app| version_check::act(app, &none)),
         Err("確かめた結果がありません".into())
     );
+}
+
+#[test]
+fn check_and_bookmarks_same_as_http() {
+    let t = temp_dir("typed-check");
+    let data = t.join("data");
+    let games = t.join("ゲーム-typed-check");
+    mkdirs(&[
+        &games.join("架空の冒険2 v1.02 [RJ01000001]"),
+        &games.join("架空の旅路"),
+        &games.join("夜明けの物語"),
+    ]);
+    let bm = t.join("plain").join("Bookmarks");
+    new_test_bookmarks(&bm, false);
+    new_check_data(&data, &bm, &[&games], false);
+    write_fake_dlsite(&data, &json!({ "search": {}, "titles": {} }));
+    let srv = Srv::start(&data, |a| {
+        a.skip_browser_check = true;
+        a.fake_dlsite = true;
+    });
+    let app = &srv.app;
+
+    // It: 照らし合わせる処理を始め、終わると一覧が HTTP と同じ
+    let before = server::run(app, "読む", false, check::view).unwrap();
+    assert!(!before.ran && before.rows.is_empty());
+    let id = server::run(app, "照らし合わせる", true, |app| check::start_run(app, false)).unwrap();
+    assert_eq!(wait_job(app, &id).state, JobState::Done);
+    let v = server::run(app, "読む", false, check::view).unwrap();
+    assert!(v.ran && v.can_delete && !v.rows.is_empty());
+    assert_eq!(json!(v), srv.get("/api/check"));
+
+    // It: 候補を覚えると、覚えたあとの一覧を返す（HTTP と同じ）。知らない作品は同じ文言で断る
+    let maybe = v.rows.iter().find(|r| r.status == "maybe").expect("たぶんの作品").code.clone();
+    let v = server::run(app, "覚える", true, |app| check::link(app, &maybe, true)).unwrap();
+    assert_eq!(v.rows.iter().find(|r| r.code == maybe).unwrap().status, "owned");
+    assert_eq!(json!(v), srv.get("/api/check"));
+    assert_eq!(
+        server::run(app, "覚える", true, |app| check::link(app, "RJ09999999", true)).unwrap_err(),
+        srv.send("POST", "/api/check/link", Some(&json!({ "code": "RJ09999999", "same": true })))
+            .body["error"]
+    );
+
+    // It: 消すと、直接書き換えた結果を返す（消した数は removed）。何も選ばなければ断る
+    let r = server::run(app, "消す", true, |app| {
+        check::delete(app, &["rj01000001".into(), "RJ01000001".into()])
+    })
+    .unwrap();
+    match &r[..] {
+        [
+            WriteResult::Done {
+                removed: Some(1),
+                count: None,
+                backup,
+                ..
+            },
+        ] => assert!(!backup.is_empty()),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(json!(r[0])["kind"], "done");
+    assert_eq!(
+        server::run(app, "消す", true, |app| check::delete(app, &[" ".into()])).unwrap_err(),
+        "消す作品にチェックを入れてください。"
+    );
+
+    // It: AS の結果を読み込み、見つかった作品をまとめる下見と実行が HTTP の形と同じ
+    let line = |v: &serde_json::Value| tsv_line(v);
+    let tsv = format!("{}\r\n{}", line(&head()), line(&row("RJ01000009", "v1.0", "", "")));
+    assert_eq!(
+        server::run(app, "読み込む", true, |app| updates::import_check_tsv(app, &tsv)),
+        Ok(1)
+    );
+    let p = server::run(app, "下見", true, |app| {
+        bookmark_tools::as_move_preview(app, "ASで見つかった", "")
+    })
+    .unwrap();
+    assert_eq!((p.moved, p.created, p.skipped_mark), (1, true, 0));
+    let pj = json!(p);
+    assert!(pj["planId"].is_string() && pj["skippedMark"] == 0);
+    let r = server::run(app, "まとめる", true, |app| bookmark_tools::as_move_apply(app, &p.plan_id)).unwrap();
+    assert!(
+        matches!(
+            &r[..],
+            [WriteResult::Done {
+                count: Some(1),
+                removed: None,
+                ..
+            }]
+        ),
+        "{r:?}"
+    );
+    assert_eq!(
+        server::run(app, "まとめる", true, |app| bookmark_tools::as_move_apply(app, &p.plan_id)).unwrap_err(),
+        "その下見はもうありません。もう一度、下見からやり直してください。",
+        "済んだ下見は捨てる"
+    );
+
+    // It: まとめて追加の下見（裏の処理）と実行
+    let b = BulkAdd {
+        text: "https://www.dlsite.com/maniax/work/=/product_id/RJ01000040.html".into(),
+        ..Default::default()
+    };
+    let id = server::run(app, "下見", true, |app| bookmark_tools::start_bulk_preview(app, &b)).unwrap();
+    let j = wait_job(app, &id);
+    assert_eq!(j.result["added"], 1, "{:?}", j.error);
+    let plan = j.result["planId"].as_str().unwrap().to_string();
+    let r = server::run(app, "足す", true, |app| bookmark_tools::bulk_apply(app, &plan)).unwrap();
+    assert!(matches!(&r[..], [WriteResult::Done { count: Some(1), .. }]), "{r:?}");
+
+    // It: バックアップの一覧が HTTP と同じ。いちばん古いもので戻すと、戻す前の分を返す
+    let list = server::run(app, "読む", false, bookmark_tools::backups).unwrap();
+    assert!(list.items.len() >= 3, "{list:?}");
+    assert_eq!(json!(list), srv.get("/api/backups"));
+    let oldest = list.items.last().unwrap().name.clone();
+    let r = server::run(app, "戻す", true, |app| bookmark_tools::restore(app, &oldest, "")).unwrap();
+    match &r {
+        Restored::Done { before, .. } => assert!(before.contains("before-restore-")),
+        other => panic!("{other:?}"),
+    }
+    assert!(std::fs::read_to_string(&bm).unwrap().contains("RJ01000001"));
+    assert_eq!(
+        server::run(app, "戻す", true, |app| bookmark_tools::restore(app, "ない.json", "")).unwrap_err(),
+        "そのバックアップは見つかりません。"
+    );
+    assert_eq!(server::run(app, "やめる", true, bookmark_tools::restore_cancel), Ok(false));
+}
+
+#[test]
+fn rename_same_as_http() {
+    let t = temp_dir("typed-rename");
+    let data = t.join("data");
+    let games = t.join("ゲーム-typed-rename");
+    let a = games.join("番号のない作品A");
+    write(&a.join("Game.exe"), "x");
+    write(&a.join("readme.txt"), "作品番号 RJ01000020 です");
+    write(&games.join("名前だけの作品B").join("Game.exe"), "x");
+    new_updates_data(&data, &[&games]);
+    write_fake_dlsite(
+        &data,
+        &json!({
+            "search": { "名前だけの作品B": [{ "code": "RJ01000021", "title": "名前だけの作品B" }] },
+            "titles": { "RJ01000020": "架空の作品A", "RJ01000021": "架空の作品B" }
+        }),
+    );
+    let srv = Srv::start(&data, |x| x.fake_dlsite = true);
+    let app = &srv.app;
+    let row_of = |v: &tools::RenameView, name: &str| v.rows.iter().find(|r| r.old_name == name).cloned().unwrap();
+
+    // It: 集める・検索する・作品名を取る処理を始め、一覧が HTTP と同じ
+    let id = server::run(app, "集める", true, tools::start_rename_collect).unwrap();
+    assert_eq!(wait_job(app, &id).result["searchTerms"], 1);
+    let (id, terms) = server::run(app, "検索する", true, tools::start_rename_search).unwrap();
+    assert_eq!(terms, 1);
+    wait_job(app, &id);
+    let id = server::run(app, "作品名を取る", true, |app| tools::start_rename_titles(app, "")).unwrap();
+    wait_job(app, &id);
+    let v = tools::rename_view(app);
+    assert_eq!(row_of(&v, "番号のない作品A").state, "ok");
+    assert_eq!(row_of(&v, "番号のない作品A").state_text, Some("変えられる"));
+    assert_eq!(json!(v), srv.get("/api/rename"));
+
+    // It: 番号を入れると、作品名をまだ取っていないことを返し、その番号だけ取ると変えられるになる。古い世代・ない行は断る
+    let b = row_of(&v, "名前だけの作品B");
+    let r = server::run(app, "番号", true, |app| {
+        tools::set_rename_code(app, b.id, &v.generation, "RJ01000021")
+    })
+    .unwrap();
+    assert_eq!(
+        (r.code.as_str(), r.fetch_title, r.need_title, r.store.as_str()),
+        ("RJ01000021", true, false, "")
+    );
+    assert_eq!(row_of(&r.list, "名前だけの作品B").state, "notitle");
+    let id = server::run(app, "作品名を取る", true, |app| tools::start_rename_titles(app, &r.code)).unwrap();
+    assert_eq!(wait_job(app, &id).result["fetched"], 1);
+    assert_eq!(row_of(&tools::rename_view(app), "名前だけの作品B").state, "ok");
+    assert!(
+        server::run(app, "番号", true, |app| tools::set_rename_code(app, b.id, "古い", "RJ01000021"))
+            .unwrap_err()
+            .starts_with("一覧が古くなっています")
+    );
+    assert_eq!(
+        server::run(app, "番号", true, |app| tools::set_rename_code(
+            app,
+            99,
+            &v.generation,
+            "RJ01000021"
+        ))
+        .unwrap_err(),
+        "その行はもうありません。「対象を集める」からやり直してください。"
+    );
+    let path = format!("/api/rename/{}/code", 99);
+    assert_eq!(
+        srv.send("POST", &path, Some(&json!({ "text": "RJ01000021", "gen": v.generation })))
+            .body["error"],
+        "その行はもうありません。「対象を集める」からやり直してください。"
+    );
+
+    // It: 名前を変えると記録を返し、記録で戻せる（HTTP と同じ形）
+    let v = tools::rename_view(app);
+    let ids: Vec<i32> = v.rows.iter().filter(|r| r.state == "ok").map(|r| r.id as i32).collect();
+    let r = server::run(app, "変える", true, |app| tools::apply_rename(app, &v.generation, &ids)).unwrap();
+    assert_eq!((r.done, r.failed.len()), (2, 0));
+    assert!(!a.exists());
+    assert_eq!(json!(r)["failed"], json!([]));
+    let u = server::run(app, "戻す", true, |app| tools::undo_rename(app, &r.log)).unwrap();
+    assert_eq!(u.done, 2);
+    assert!(a.exists());
+    assert_eq!(tools::rename_view(app).logs.len(), 1);
+}
+
+#[test]
+fn dedupe_same_as_http() {
+    let t = temp_dir("typed-dedupe");
+    let data = t.join("data");
+    let games = t.join("ゲーム-typed-dedupe");
+    let (old, new) = (
+        games.join("架空の冒険2 v1.02 [RJ01000030]"),
+        games.join("架空の冒険2 v1.10 [RJ01000030]"),
+    );
+    write(&old.join("Game.exe"), "x");
+    write(&new.join("Game.exe"), "x");
+    write(&games.join("別の作品 [RJ01000031]").join("Game.exe"), "x");
+    new_updates_data(&data, &[&games]);
+    let srv = Srv::start(&data, |x| x.no_recycle = true);
+    let app = &srv.app;
+
+    // It: 探す処理を始め、一覧が HTTP と同じ（code で絞っても同じ）
+    let id = server::run(app, "探す", true, tools::start_dedupe_collect).unwrap();
+    assert_eq!(wait_job(app, &id).state, JobState::Done);
+    let v = tools::dedupe_view(app, "");
+    assert_eq!(v.groups.len(), 1);
+    assert_eq!(json!(v), srv.get("/api/dedupe"));
+    assert_eq!(
+        json!(tools::dedupe_view(app, " rj01000030 ")),
+        srv.get("/api/dedupe?code=RJ01000030")
+    );
+    assert!(tools::dedupe_view(app, "RJ01000031").groups.is_empty());
+
+    // It: 組の全部は断り、古い方を消すと消える
+    let g = &v.groups[0];
+    let all = DedupeDelete {
+        generation: v.generation.clone(),
+        deletes: g.items.iter().map(|i| i.id.clone()).collect(),
+        hard: true,
+        saves_backup_only: false,
+    };
+    assert!(
+        server::run(app, "消す", true, |app| tools::start_dedupe_delete(app, &all))
+            .unwrap_err()
+            .contains("1 つは残します")
+    );
+    let oid = g.items.iter().find(|i| i.path == s(&old)).unwrap().id.clone();
+    let one = DedupeDelete { deletes: vec![oid], ..all };
+    let id = server::run(app, "消す", true, |app| tools::start_dedupe_delete(app, &one)).unwrap();
+    let j = wait_job(app, &id);
+    assert_eq!(j.result["done"], 1, "{}", j.error);
+    assert!(!old.exists() && new.exists());
+    assert!(tools::dedupe_view(app, "").groups.is_empty());
+    assert!(
+        server::run(app, "消す", true, |app| tools::start_dedupe_delete(app, &one))
+            .unwrap_err()
+            .starts_with("一覧が古くなっています"),
+        "消したあとは世代が変わる"
+    );
+}
+
+#[test]
+fn ping_typed() {
+    let t = temp_dir("typed-ping");
+    let srv = Srv::start(&t.join("data"), |_| {});
+    let app = &srv.app;
+    // It: 生きている間は答え、終わる途中は None（HTTP は 503）
+    let p = server::ping(app).expect("生きている");
+    assert_eq!(json!(p)["shown"], srv.get("/api/ping")["shown"]);
+    app.life().running = false;
+    assert_eq!(server::ping(app), None);
+    assert_eq!(srv.send("GET", "/api/ping", None).status, 503);
 }

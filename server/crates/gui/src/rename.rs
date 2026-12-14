@@ -7,7 +7,7 @@
 
 use crate::api::Api;
 use crate::job::{self, CANCELLED, Job, JobPage};
-use crate::library_model::{text, when_text};
+use crate::library_model::when_text;
 use crate::rename_model::{self as m, Data, Row};
 use crate::ui;
 use chrono::Local;
@@ -17,7 +17,6 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 /// 一覧に最初に出す行の数（web の ROW_LIMIT と同じ）
@@ -152,11 +151,11 @@ impl RenamePage {
         self.load_error = None;
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx.background_executor().spawn(async move { api.get("/api/rename") }).await;
+            let r = cx.background_executor().spawn(async move { api.rename() }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match r {
                     Ok(v) => {
-                        this.set_data(Data::from_value(&v), reset);
+                        this.set_data(Data::from_view(&v), reset);
                         then(this, window, cx);
                     }
                     Err(e) => this.load_error = Some(e),
@@ -189,21 +188,17 @@ impl RenamePage {
         self.data.as_ref().map(|d| d.generation.clone()).unwrap_or_default()
     }
 
-    /// 裏のスレッドで道順を呼び、答えで then を呼ぶ。失敗したら fail を呼ぶ
-    fn post(
+    /// 裏のスレッドで操作を呼び、答え（失敗も）で then を呼ぶ
+    fn post<R: Send + 'static>(
         &mut self,
-        path: String,
-        body: Value,
+        f: impl FnOnce(&Api) -> Result<R, String> + Send + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
-        then: impl FnOnce(&mut Self, Result<Value, String>, &mut Window, &mut Context<Self>) + 'static,
+        then: impl FnOnce(&mut Self, Result<R, String>, &mut Window, &mut Context<Self>) + 'static,
     ) {
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx
-                .background_executor()
-                .spawn(async move { api.call("POST", &path, Some(&body)) })
-                .await;
+            let r = cx.background_executor().spawn(async move { f(&api) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 then(this, r, window, cx);
                 cx.notify();
@@ -218,10 +213,10 @@ impl RenamePage {
         self.status = None;
         self.asking = None;
         self.edit = None;
-        job::start(
+        // 裏の処理の結果（後始末の答え）は JSON のまま
+        job::start_with(
             self,
-            "/api/rename/collect",
-            json!({}),
+            |api: &Api| api.start_rename_collect(),
             "名前を変えるフォルダを集めています…",
             window,
             cx,
@@ -279,10 +274,9 @@ impl RenamePage {
     }
 
     fn search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        job::start(
+        job::start_with(
             self,
-            "/api/rename/search",
-            json!({}),
+            |api: &Api| api.start_rename_search(),
             "DLsite で検索しています…",
             window,
             cx,
@@ -309,10 +303,9 @@ impl RenamePage {
     }
 
     fn titles(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        job::start(
+        job::start_with(
             self,
-            "/api/rename/titles",
-            json!({}),
+            |api: &Api| api.start_rename_titles(""),
             "作品名を取っています…",
             window,
             cx,
@@ -376,20 +369,18 @@ impl RenamePage {
         if self.job.is_some() {
             return;
         }
-        let body = json!({ "text": text_in, "gen": self.generation() });
+        let generation = self.generation();
         self.post(
-            format!("/api/rename/{id}/code"),
-            body,
+            move |api| api.set_rename_code(row_index(id), &generation, &text_in),
             window,
             cx,
             move |this, r, window, cx| match r {
                 Ok(r) => {
-                    this.set_data(Data::from_value(&r["list"]), false);
-                    let store = text(&r["store"]);
-                    if r["fetchTitle"].as_bool() == Some(true) {
-                        this.fetch_title(id, text(&r["code"]), store, window, cx);
+                    this.set_data(Data::from_view(&r.list), false);
+                    if r.fetch_title {
+                        this.fetch_title(id, r.code, r.store, window, cx);
                     } else {
-                        this.code_decided(id, r["needTitle"].as_bool() == Some(true), store, window, cx);
+                        this.code_decided(id, r.need_title, r.store, window, cx);
                     }
                 }
                 Err(e) => {
@@ -411,10 +402,9 @@ impl RenamePage {
     fn fetch_title(&mut self, id: i64, code: String, store: String, window: &mut Window, cx: &mut Context<Self>) {
         self.edit = None;
         let title = format!("{code} の作品名を取っています…（送るのは番号だけ）");
-        job::start(
+        job::start_with(
             self,
-            "/api/rename/titles",
-            json!({ "code": code }),
+            move |api: &Api| api.start_rename_titles(&code),
             &title,
             window,
             cx,
@@ -456,14 +446,13 @@ impl RenamePage {
         let Some(id) = self.edit.as_ref().filter(|e| e.mode == Mode::Manual).map(|e| e.id) else {
             return;
         };
-        let body = json!({
-            "store": self.store_input.read(cx).value().to_string(),
-            "title": self.title_input.read(cx).value().to_string(),
-            "gen": self.generation(),
-        });
-        self.post(format!("/api/rename/{id}/manual"), body, window, cx, move |this, r, _, _| match r {
-            Ok(r) => {
-                this.set_data(Data::from_value(&r["list"]), false);
+        let store = self.store_input.read(cx).value().to_string();
+        let title = self.title_input.read(cx).value().to_string();
+        let generation = self.generation();
+        let set = move |api: &Api| api.set_rename_manual(row_index(id), &generation, &store, &title);
+        self.post(set, window, cx, move |this, r, _, _| match r {
+            Ok(list) => {
+                this.set_data(Data::from_view(&list), false);
                 this.edit = None;
                 if this.data.as_ref().and_then(|d| d.row(id)).is_some_and(Row::is_ok) {
                     this.chosen.insert(id);
@@ -522,8 +511,10 @@ impl RenamePage {
                 }
             }
             Ask::Apply(ids) if yes => {
-                let body = json!({ "ids": ids, "gen": self.generation() });
-                self.post("/api/rename/apply".into(), body, window, cx, |this, r, window, cx| {
+                let generation = self.generation();
+                let ids: Vec<i32> = ids.iter().filter_map(|&i| i32::try_from(i).ok()).collect();
+                let apply = move |api: &Api| api.apply_rename(&generation, &ids);
+                self.post(apply, window, cx, |this, r, window, cx| {
                     match r {
                         Ok(r) => {
                             let (t, warn) = m::apply_lines(&r);
@@ -536,8 +527,7 @@ impl RenamePage {
             }
             Ask::Undo(log) if yes => {
                 self.post(
-                    "/api/rename/undo".into(),
-                    json!({ "log": log }),
+                    move |api| api.undo_rename_list(&log),
                     window,
                     cx,
                     |this, r, window, cx| match r {
@@ -556,11 +546,16 @@ impl RenamePage {
     }
 
     fn open_folder(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.post("/api/open-folder".into(), json!({ "path": path }), window, cx, |this, r, _, _| {
-            if let Err(e) = r {
-                this.status = Some((e, false));
-            }
-        });
+        self.post(
+            move |api| api.open_folder(&path),
+            window,
+            cx,
+            |this, r, _, _| {
+                if let Err(e) = r {
+                    this.status = Some((e, false));
+                }
+            },
+        );
     }
 
     // ---------- 描く ----------
@@ -1053,4 +1048,9 @@ impl Render for RenamePage {
             .child(self.logs(d, cx));
         root.child(body).children(self.dock(d, cx)).into_any_element()
     }
+}
+
+/// 行の番号（id）をサーバーの一覧の番号にする（負の数は、ない行の番号にする）
+fn row_index(id: i64) -> usize {
+    usize::try_from(id).unwrap_or(usize::MAX)
 }

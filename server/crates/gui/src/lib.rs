@@ -132,10 +132,7 @@ impl Shell {
         cx.spawn(async move |_, cx| {
             loop {
                 let a = ping.clone();
-                let alive = cx
-                    .background_executor()
-                    .spawn(async move { a.get("/api/ping").is_ok() || a.app().running() })
-                    .await;
+                let alive = cx.background_executor().spawn(async move { a.ping() || a.app().running() }).await;
                 if !alive {
                     cx.update(|cx| cx.quit());
                     break;

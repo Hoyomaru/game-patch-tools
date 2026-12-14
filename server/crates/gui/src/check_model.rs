@@ -1,7 +1,11 @@
 // 「照らし合わせ」の画面の中身（描かない計算。web/lib/format.js の照らし合わせの所と同じ）。テストはこのファイルの下
 
-use crate::library_model::{date, fold, text};
+#[cfg(test)]
+use crate::library_model::{date, text};
+use crate::library_model::{date_of, fold};
 use chrono::NaiveDateTime;
+use owned_app::check::{CheckRowView, CheckView};
+#[cfg(test)]
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
@@ -16,7 +20,7 @@ pub struct AsCell {
 }
 
 /// GET /api/check の 1 行：気になるリストの 1 作品
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
     pub code: String,
     pub title: String,
@@ -37,6 +41,30 @@ pub struct Row {
 }
 
 impl Row {
+    pub fn from_view(v: &CheckRowView) -> Row {
+        Row {
+            code: v.code.clone(),
+            title: v.title.clone(),
+            url: v.url.clone(),
+            status: v.status.clone(),
+            score: v.score,
+            how: v.how.clone(),
+            confirmed: v.confirmed,
+            match_name: v.match_name.clone(),
+            match_path: v.match_path.clone(),
+            near: v.near.clone(),
+            near_path: v.near_path.clone(),
+            as_cell: v.as_cell.as_ref().map(|a| AsCell {
+                found: a.found,
+                kind: a.kind.clone(),
+                version: a.version.clone(),
+                url: a.url.clone(),
+            }),
+            default_delete: v.default_delete,
+        }
+    }
+
+    #[cfg(test)]
     pub fn from_value(v: &Value) -> Row {
         let a = &v["as"];
         Row {
@@ -76,7 +104,7 @@ impl Row {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Data {
     /// 照らし合わせたか（起動してからまだなら false）
     pub ran: bool,
@@ -93,6 +121,23 @@ pub struct Data {
 }
 
 impl Data {
+    pub fn from_view(v: &CheckView) -> Data {
+        Data {
+            ran: v.ran,
+            ran_at: date_of(&v.ran_at),
+            wish_count: v.wish_count as i64,
+            cand_count: v.cand_count as i64,
+            rows: v.rows.iter().map(Row::from_view).collect(),
+            bookmark_folder: v.bookmark_folder.clone(),
+            game_dir_count: v.game_dir_count as i64,
+            threshold: v.threshold,
+            can_delete: v.can_delete,
+            delete_note: v.delete_note.clone(),
+            extension_version: v.extension_version.clone().unwrap_or_default(),
+        }
+    }
+
+    #[cfg(test)]
     pub fn from_value(v: &Value) -> Data {
         Data {
             ran: v["ran"].as_bool().unwrap_or(false),
@@ -288,6 +333,58 @@ mod tests {
         assert!(!d.rows[1].has_cand());
         assert!(d.has_as());
         assert_eq!(as_text(d.rows[1].as_cell.as_ref().unwrap()), "見つかった v1.1");
+    }
+
+    /// 型から読んだものと、同じ中身を JSON（GET /api/check の形）にして読んだものが同じ
+    #[test]
+    fn from_view_same_as_json() {
+        let row = CheckRowView {
+            code: "RJ01000001".into(),
+            title: "架空の作品".into(),
+            url: "https://example.invalid/w".into(),
+            status: "maybe".into(),
+            score: 0.75,
+            how: "名前".into(),
+            confirmed: false,
+            match_name: String::new(),
+            match_path: String::new(),
+            near: "架空".into(),
+            near_path: "X:\\g\\架空".into(),
+            as_cell: Some(owned_app::updates::AsCellView {
+                found: true,
+                kind: String::new(),
+                version: "v1.1".into(),
+                url: String::new(),
+            }),
+            default_delete: false,
+        };
+        let v = CheckView {
+            ran: true,
+            ran_at: Some("2026-12-01T10:20:30".into()),
+            wish_count: 3,
+            cand_count: 9,
+            missing_dirs: vec![],
+            unreadable_dirs: vec![],
+            rows: vec![
+                row.clone(),
+                CheckRowView {
+                    status: "owned".into(),
+                    score: 1.0,
+                    as_cell: None,
+                    default_delete: true,
+                    ..row
+                },
+            ],
+            bookmark_folder: "気になる".into(),
+            game_dir_count: 2,
+            threshold: 0.6,
+            can_delete: true,
+            delete_note: String::new(),
+            extension_version: Some("3.1.0".into()),
+        };
+        let (a, b) = (Data::from_view(&v), Data::from_value(&serde_json::to_value(&v).unwrap()));
+        assert_eq!(a, b);
+        assert_eq!(a.rows[1].score, 1.0);
     }
 
     #[test]

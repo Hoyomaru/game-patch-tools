@@ -3,7 +3,7 @@
 // - 確かめる欄（セーブをどうするか・ごみ箱が使えないものも消すか）は、画面の下（「消す」の帯の所）に出す
 // - 知らせ（web のトーストと帯）は、画面の上に出す
 
-use crate::api::{Api, encode};
+use crate::api::Api;
 use crate::dedupe_model::{self as m, Data, Group};
 use crate::job::{self, Job, JobPage};
 use crate::library_model::size_text;
@@ -14,7 +14,7 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use serde_json::{Value, json};
+use owned_app::tools::DedupeDelete;
 use std::collections::BTreeSet;
 
 /// 一度に描く組の数（web の GROUP_LIMIT と同じ。残りは「残りも表示」で出す）
@@ -105,17 +105,13 @@ impl DedupePage {
     pub fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.load_error = None;
         let api = self.api.clone();
-        let path = if self.code.is_empty() {
-            "/api/dedupe".to_string()
-        } else {
-            format!("/api/dedupe?code={}", encode(&self.code))
-        };
+        let code = self.code.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx.background_executor().spawn(async move { api.get(&path) }).await;
+            let r = cx.background_executor().spawn(async move { api.dedupe(&code) }).await;
             let _ = this.update_in(cx, |this, _, cx| {
                 match r {
                     Ok(v) => {
-                        let d = Data::from_value(&v);
+                        let d = Data::from_view(&v);
                         this.marked = d.initial_marked();
                         this.data = Some(d);
                     }
@@ -127,13 +123,11 @@ impl DedupePage {
         .detach();
     }
 
-    fn post(&mut self, path: &'static str, body: Value, window: &mut Window, cx: &mut Context<Self>) {
+    /// 裏のスレッドで操作を呼ぶ。失敗したら知らせる
+    fn post(&mut self, f: impl FnOnce(&Api) -> Result<(), String> + Send + 'static, window: &mut Window, cx: &mut Context<Self>) {
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx
-                .background_executor()
-                .spawn(async move { api.call("POST", path, Some(&body)) })
-                .await;
+            let r = cx.background_executor().spawn(async move { f(&api) }).await;
             if let Err(e) = r {
                 let _ = this.update(cx, |this, cx| {
                     this.status = Some((e, false));
@@ -149,10 +143,9 @@ impl DedupePage {
     fn collect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.status = None;
         self.asking = None;
-        job::start(
+        job::start_with(
             self,
-            "/api/dedupe/collect",
-            json!({}),
+            |api: &Api| api.start_dedupe_collect(),
             "重なった作品を探しています…",
             window,
             cx,
@@ -257,22 +250,22 @@ impl DedupePage {
     }
 
     fn delete(&mut self, ids: Vec<String>, mode: &'static str, hard: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let body = json!({
-            "deletes": ids,
-            "hard": if hard { "yes" } else { "no" },
-            "gen": self.data.as_ref().map(|d| d.generation.clone()).unwrap_or_default(),
-            "saves": mode,
-        });
-        job::start(
+        let d = DedupeDelete {
+            generation: self.data.as_ref().map(|d| d.generation.clone()).unwrap_or_default(),
+            deletes: ids,
+            hard,
+            saves_backup_only: mode == "backup",
+        };
+        job::start_with(
             self,
-            "/api/dedupe/delete",
-            body,
+            move |api: &Api| api.start_dedupe_delete(&d),
             "消しています…",
             window,
             cx,
             |this, r, window, cx| {
                 match r {
                     Ok(r) => {
+                        // 消した結果（裏の処理の後始末の答え）は JSON のまま
                         let (text, warn) = m::result_text(&r);
                         this.notice = Some(Notice {
                             text,
@@ -343,9 +336,12 @@ impl DedupePage {
         let dir = n.backup_dir.clone();
         let mut buttons = ui::buttons();
         if !dir.is_empty() {
-            buttons = buttons.child(Button::new("open-backup").label("退避先を開く").xsmall().on_click(
-                cx.listener(move |this, _, window, cx| this.post("/api/save-backups/open-folder", json!({ "dir": dir }), window, cx)),
-            ));
+            buttons = buttons.child(Button::new("open-backup").label("退避先を開く").xsmall().on_click(cx.listener(
+                move |this, _, window, cx| {
+                    let dir = dir.clone();
+                    this.post(move |api| api.open_save_backups(&dir), window, cx)
+                },
+            )));
         }
         buttons = buttons.child(
             Button::new("notice-close")
@@ -448,9 +444,10 @@ impl DedupePage {
                             .cursor_pointer()
                             .child(div().truncate().text_color(ui::accent_strong()).child(leaf))
                             .child(div().truncate().text_size(px(12.)).text_color(ui::faint_color()).child(parent))
-                            .on_click(
-                                cx.listener(move |this, _, window, cx| this.post("/api/open-folder", json!({ "path": path }), window, cx)),
-                            )
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                let path = path.clone();
+                                this.post(move |api| api.open_folder(&path), window, cx)
+                            }))
                     })
                     .child(div().w(px(90.)).flex_none().truncate().child(it.version.clone()))
                     .child(div().w(px(80.)).flex_none().child(size_text(it.size)))

@@ -18,8 +18,8 @@ use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use owned_app::bookmark_tools::BulkAdd;
 use owned_app::shell::FileKind;
-use serde_json::{Value, json};
 use std::time::Duration;
 
 /// 一覧に出すバックアップの数（web と同じ）
@@ -122,12 +122,12 @@ impl BookmarksPage {
     pub fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx.background_executor().spawn(async move { api.get("/api/backups") }).await;
+            let r = cx.background_executor().spawn(async move { api.backups() }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match r {
                     Ok(v) => {
                         this.load_error = None;
-                        this.set_backups(Backups::from_value(&v), window, cx);
+                        this.set_backups(Backups::from_view(&v), window, cx);
                     }
                     Err(e) => this.load_error = Some(e),
                 }
@@ -152,12 +152,12 @@ impl BookmarksPage {
                 loop {
                     cx.background_executor().timer(POLL_EVERY).await;
                     let a = api.clone();
-                    let now = cx.background_executor().spawn(async move { a.get("/api/backups") }).await;
+                    let now = cx.background_executor().spawn(async move { a.backups() }).await;
                     if let Ok(v) = now
-                        && v["restore"] != was
+                        && v.restore != was
                     {
                         let _ = this.update_in(cx, |this, window, cx| {
-                            this.set_backups(Backups::from_value(&v), window, cx);
+                            this.set_backups(Backups::from_view(&v), window, cx);
                             cx.notify();
                         });
                         break;
@@ -172,21 +172,17 @@ impl BookmarksPage {
         self.backups.as_ref().and_then(|b| b.targets.get(ix).cloned()).unwrap_or_default()
     }
 
-    /// 裏のスレッドで道順を呼び、答えで then を呼ぶ。失敗したら知らせる
-    fn post(
+    /// 裏のスレッドで操作を呼び、答えで then を呼ぶ。失敗したら知らせる
+    fn post<R: Send + 'static>(
         &mut self,
-        path: &'static str,
-        body: Value,
+        f: impl FnOnce(&Api) -> Result<R, String> + Send + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
-        then: impl FnOnce(&mut Self, Value, &mut Window, &mut Context<Self>) + 'static,
+        then: impl FnOnce(&mut Self, R, &mut Window, &mut Context<Self>) + 'static,
     ) {
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx
-                .background_executor()
-                .spawn(async move { api.call("POST", path, Some(&body)) })
-                .await;
+            let r = cx.background_executor().spawn(async move { f(&api) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match r {
                     Ok(v) => then(this, v, window, cx),
@@ -236,21 +232,21 @@ impl BookmarksPage {
         }
         self.status = None;
         self.notice = None;
-        let body = json!({
-            "text": self.text_input.read(cx).value().to_string(),
-            "fetchTitles": self.fetch_titles,
-            "skipOwned": self.skip_owned,
-            "target": self.target(self.add_target),
-        });
-        job::start(
+        let b = BulkAdd {
+            text: self.text_input.read(cx).value().to_string(),
+            fetch_titles: self.fetch_titles,
+            skip_owned: self.skip_owned,
+            target: self.target(self.add_target),
+        };
+        job::start_with(
             self,
-            "/api/bulk-add/preview",
-            body,
+            move |api: &Api| api.start_bulk_preview(&b),
             "下見しています…",
             window,
             cx,
             |this, r, _, _| match r {
                 Ok(p) => {
+                    // 下見の結果（裏の処理の後始末の答え）は JSON のまま
                     let lines = m::preview_lines(&p);
                     let added = p["added"].as_i64().unwrap_or(0);
                     if added == 0 {
@@ -290,18 +286,10 @@ impl BookmarksPage {
         let Some(a) = self.asking.take() else { return };
         if yes {
             match a.ask {
-                Ask::Add(plan_id) => bookmark_ops::start(
-                    self,
-                    "/api/bulk-add/apply",
-                    json!({ "planId": plan_id }),
-                    "追加しました",
-                    window,
-                    cx,
-                ),
+                Ask::Add(plan_id) => bookmark_ops::start(self, move |api| api.bulk_apply(&plan_id), "追加しました", window, cx),
                 Ask::Restore(name, target) => {
                     self.post(
-                        "/api/backups/restore",
-                        json!({ "name": name, "target": target }),
+                        move |api| api.restore(&name, &target),
                         window,
                         cx,
                         |this, r, window, cx| {
@@ -316,9 +304,7 @@ impl BookmarksPage {
     }
 
     fn cancel_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.post("/api/backups/restore-cancel", json!({}), window, cx, |this, _, window, cx| {
-            this.load(window, cx)
-        });
+        self.post(|api| api.restore_cancel(), window, cx, |this, _, window, cx| this.load(window, cx));
     }
 
     // ---------- 描く ----------
@@ -477,9 +463,11 @@ impl BookmarksPage {
             }
         }
         card.child(
-            ui::buttons().child(Button::new("open-backups").label("バックアップのフォルダを開く").on_click(
-                cx.listener(|this, _, window, cx| this.post("/api/backups/open-folder", json!({}), window, cx, |_, _, _, _| {})),
-            )),
+            ui::buttons().child(
+                Button::new("open-backups")
+                    .label("バックアップのフォルダを開く")
+                    .on_click(cx.listener(|this, _, window, cx| this.post(|api| api.open_backups(), window, cx, |_, _, _, _| {}))),
+            ),
         )
     }
 

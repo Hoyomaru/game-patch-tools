@@ -38,26 +38,6 @@ pub trait JobPage: Sized + 'static {
 pub trait Begin: FnOnce(&Api) -> Result<String, String> + Send + 'static {}
 impl<F: FnOnce(&Api) -> Result<String, String> + Send + 'static> Begin for F {}
 
-/// 裏の処理を始め（POST path に body を送る）、終わるまで進み具合を出す（まだ型のある操作にしていない画面のため）
-pub fn start<T: JobPage>(
-    page: &mut T,
-    path: &'static str,
-    body: Value,
-    title: &str,
-    window: &mut Window,
-    cx: &mut Context<T>,
-    done: impl FnOnce(&mut T, Result<Value, String>, &mut Window, &mut Context<T>) + 'static,
-) {
-    let begin = move |api: &Api| {
-        let started = api.call("POST", path, Some(&body))?;
-        started["id"]
-            .as_str()
-            .map(str::to_string)
-            .ok_or_else(|| "処理を始められませんでした。".to_string())
-    };
-    start_with(page, begin, title, window, cx, done);
-}
-
 /// 裏の処理を begin で始め、終わるまで進み具合を出す。終わったら done に結果を渡す。
 /// 同じ画面でほかの処理が動いていれば、始めずに done に Err（BUSY）を渡す
 pub fn start_with<T: JobPage>(

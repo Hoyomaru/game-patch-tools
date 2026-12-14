@@ -22,7 +22,6 @@ use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use owned_app::shell::FileKind;
-use serde_json::{Value, json};
 use std::collections::HashSet;
 
 /// 一覧に最初に出す行の数（web の ROW_LIMIT と同じ）
@@ -154,10 +153,10 @@ impl CheckPage {
         self.load_error = None;
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx.background_executor().spawn(async move { api.get("/api/check") }).await;
+            let r = cx.background_executor().spawn(async move { api.check() }).await;
             let _ = this.update(cx, |this, cx| {
                 match r {
-                    Ok(v) => this.set_data(Data::from_value(&v), keep, cx),
+                    Ok(v) => this.set_data(Data::from_view(&v), keep, cx),
                     Err(e) => this.load_error = Some(e),
                 }
                 cx.notify();
@@ -192,21 +191,17 @@ impl CheckPage {
         }
     }
 
-    /// 裏のスレッドで道順を呼び、答えで then を呼ぶ。失敗したら知らせに出す
-    fn post(
+    /// 裏のスレッドで操作を呼び、答えで then を呼ぶ。失敗したら知らせに出す
+    fn post<R: Send + 'static>(
         &mut self,
-        path: &'static str,
-        body: Value,
+        f: impl FnOnce(&Api) -> Result<R, String> + Send + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
-        then: impl FnOnce(&mut Self, Value, &mut Window, &mut Context<Self>) + 'static,
+        then: impl FnOnce(&mut Self, R, &mut Window, &mut Context<Self>) + 'static,
     ) {
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx
-                .background_executor()
-                .spawn(async move { api.call("POST", path, Some(&body)) })
-                .await;
+            let r = cx.background_executor().spawn(async move { f(&api) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match r {
                     Ok(v) => then(this, v, window, cx),
@@ -228,15 +223,15 @@ impl CheckPage {
         } else {
             "気になるリストを読んでいます…"
         };
-        job::start(
+        job::start_with(
             self,
-            "/api/check/run",
-            json!({ "reuse": reuse }),
+            move |api: &Api| api.start_check_run(reuse),
             title,
             window,
             cx,
             move |this, r, window, cx| match r {
                 Ok(v) => {
+                    // 裏の処理の結果（後始末の答え）は JSON のまま
                     let list = |k: &str| -> Vec<String> { v[k].as_array().map(|a| a.iter().map(text).collect()).unwrap_or_default() };
                     let skipped = skipped_dirs_text(
                         &list("missingDirs"),
@@ -254,12 +249,11 @@ impl CheckPage {
     /// この候補で合っている（same）・別の作品だと覚える
     fn link(&mut self, code: String, same: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.post(
-            "/api/check/link",
-            json!({ "code": code, "same": same }),
+            move |api| api.check_link(&code, same),
             window,
             cx,
             move |this, v, _, cx| {
-                this.set_data(Data::from_value(&v), true, cx);
+                this.set_data(Data::from_view(&v), true, cx);
                 this.status = Some((
                     if same {
                         "この候補で合っていると覚えました。"
@@ -337,11 +331,11 @@ impl CheckPage {
         match a.ask {
             Ask::Delete(codes) => {
                 self.write_key = "delete-report";
-                bookmark_ops::start(self, "/api/check/delete", json!({ "codes": codes }), "消しました", window, cx);
+                bookmark_ops::start(self, move |api| api.check_delete(&codes), "消しました", window, cx);
             }
             Ask::Move(plan_id) => {
                 self.write_key = "move-report";
-                bookmark_ops::start(self, "/api/as-move/apply", json!({ "planId": plan_id }), "移しました", window, cx);
+                bookmark_ops::start(self, move |api| api.as_move_apply(&plan_id), "移しました", window, cx);
             }
         }
         cx.notify();
@@ -356,27 +350,27 @@ impl CheckPage {
         }
         let name = self.move_name.read(cx).value().to_string();
         self.status = None;
-        self.post("/api/as-move/preview", json!({ "name": name }), window, cx, |this, p, _, _| {
-            let mut lines = Vec::new();
-            if p["created"].as_bool() == Some(true) {
-                lines.push("フォルダはまだないので作ります。".to_string());
-            }
-            let skipped = p["skippedMark"].as_i64().unwrap_or(0);
-            if skipped > 0 {
-                lines.push(format!("「見送り」の印を付けた {skipped} 作品は移しません。"));
-            }
-            lines.push("移す前にバックアップを取ります。".into());
-            this.asking = Some(Asking {
-                title: format!(
-                    "「{} / {}」に {} 作品のブックマークを移します",
-                    text(&p["folder"]),
-                    text(&p["name"]),
-                    p["moved"].as_i64().unwrap_or(0)
-                ),
-                lines,
-                ask: Ask::Move(text(&p["planId"])),
-            });
-        });
+        self.post(
+            move |api| api.as_move_preview(&name),
+            window,
+            cx,
+            |this, p, _, _| {
+                let mut lines = Vec::new();
+                if p.created {
+                    lines.push("フォルダはまだないので作ります。".to_string());
+                }
+                let skipped = p.skipped_mark;
+                if skipped > 0 {
+                    lines.push(format!("「見送り」の印を付けた {skipped} 作品は移しません。"));
+                }
+                lines.push("移す前にバックアップを取ります。".into());
+                this.asking = Some(Asking {
+                    title: format!("「{} / {}」に {} 作品のブックマークを移します", p.folder, p.name, p.moved),
+                    lines,
+                    ask: Ask::Move(p.plan_id),
+                });
+            },
+        );
     }
 
     /// AS Patch Finder で保存した結果（TSV）を読み込む
@@ -393,12 +387,12 @@ impl CheckPage {
                     let bytes = std::fs::read(path).map_err(|e| format!("読めません: {e}"))?;
                     let text = String::from_utf8_lossy(&bytes);
                     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-                    let res = api.call("POST", "/api/check/as-import", Some(&json!({ "text": text })))?;
+                    let n = api.import_check_tsv(text)?;
                     let name = std::path::Path::new(path)
                         .file_name()
                         .map(|n| n.to_string_lossy().to_string())
                         .unwrap_or_default();
-                    Ok::<_, String>(Some((name, res["count"].as_i64().unwrap_or(0))))
+                    Ok::<_, String>(Some((name, n)))
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -417,7 +411,7 @@ impl CheckPage {
     }
 
     fn open_folder(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.post("/api/open-folder", json!({ "path": path }), window, cx, |_, _, _, _| {});
+        self.post(move |api| api.open_folder(&path), window, cx, |_, _, _, _| {});
     }
 
     // ---------- 描く ----------

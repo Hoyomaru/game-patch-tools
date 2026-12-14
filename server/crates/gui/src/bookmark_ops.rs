@@ -4,13 +4,13 @@
 // web 版は await で答えを待つが、ここでは今の段（Stage）を覚えておき、ボタンが押されたら次へ進める
 
 use crate::api::Api;
-use crate::library_model::text;
 use crate::ui;
 use gpui_kit::component::Sizable;
 use gpui_kit::component::button::*;
 use gpui_kit::*;
-use serde_json::{Value, json};
+use owned_app::check::WriteResult;
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 /// 書き換えの途中で、今出している欄
 enum Stage {
@@ -32,14 +32,16 @@ struct EdgeRun {
     changed: bool,
 }
 
+/// 書き換えを頼む操作（拡張機能を入れたと答えたら、もう一度呼ぶ）。裏のスレッドで呼ぶ
+pub type Request = Arc<dyn Fn(&Api) -> Result<Vec<WriteResult>, String> + Send + Sync>;
+
 /// 動いている書き換え
 pub struct Write {
-    path: &'static str,
-    body: Value,
+    request: Request,
     /// 「消しました」「足しました」「移しました」
     verb: &'static str,
     /// まだ見ていないサーバーの結果
-    queue: VecDeque<Value>,
+    queue: VecDeque<WriteResult>,
     edge: Option<EdgeRun>,
     report: Vec<String>,
     any_change: bool,
@@ -54,14 +56,19 @@ pub trait WritePage: Sized + 'static {
     fn write_done(&mut self, report: Vec<String>, any_change: bool, window: &mut Window, cx: &mut Context<Self>);
 }
 
-/// 書き換えを始める（POST path に body を送る。拡張機能を入れたと答えたら、もう一度送る）
-pub fn start<T: WritePage>(page: &mut T, path: &'static str, body: Value, verb: &'static str, window: &mut Window, cx: &mut Context<T>) {
+/// 書き換えを始める（request を呼ぶ。拡張機能を入れたと答えたら、もう一度呼ぶ）
+pub fn start<T: WritePage>(
+    page: &mut T,
+    request: impl Fn(&Api) -> Result<Vec<WriteResult>, String> + Send + Sync + 'static,
+    verb: &'static str,
+    window: &mut Window,
+    cx: &mut Context<T>,
+) {
     if page.write().is_some() {
         return;
     }
     *page.write() = Some(Write {
-        path,
-        body,
+        request: Arc::new(request),
         verb,
         queue: VecDeque::new(),
         edge: None,
@@ -72,21 +79,17 @@ pub fn start<T: WritePage>(page: &mut T, path: &'static str, body: Value, verb: 
     call(page, window, cx);
 }
 
-/// 裏のスレッドで道順を呼び、答えで then を呼ぶ。失敗したら、その文を結果に足して終える
-fn request<T: WritePage>(
+/// 裏のスレッドで f を呼び、答えで then を呼ぶ。失敗したら、その文を結果に足して終える
+fn request<T: WritePage, R: Send + 'static>(
     page: &T,
-    path: String,
-    body: Value,
+    f: impl FnOnce(&Api) -> Result<R, String> + Send + 'static,
     window: &mut Window,
     cx: &mut Context<T>,
-    then: impl FnOnce(&mut T, Value, &mut Window, &mut Context<T>) + 'static,
+    then: impl FnOnce(&mut T, R, &mut Window, &mut Context<T>) + 'static,
 ) {
     let api = page.api().clone();
     cx.spawn_in(window, async move |this, cx| {
-        let r = cx
-            .background_executor()
-            .spawn(async move { api.call("POST", &path, Some(&body)) })
-            .await;
+        let r = cx.background_executor().spawn(async move { f(&api) }).await;
         let _ = this.update_in(cx, |this, window, cx| {
             match r {
                 Ok(v) => then(this, v, window, cx),
@@ -112,17 +115,26 @@ fn set_stage<T: WritePage>(page: &mut T, stage: Stage, cx: &mut Context<T>) {
 
 fn call<T: WritePage>(page: &mut T, window: &mut Window, cx: &mut Context<T>) {
     let Some(w) = page.write() else { return };
-    let (path, body) = (w.path.to_string(), w.body.clone());
-    request(page, path, body, window, cx, |this, v, window, cx| {
-        let results: Vec<Value> = v["results"].as_array().cloned().unwrap_or_default();
-        let Some(w) = this.write() else { return };
-        if let Some(need) = results.iter().find(|x| x["kind"] == "needExtension") {
-            w.stage = Stage::NeedExtension(text(&need["extensionDir"]));
-            return;
-        }
-        w.queue = results.into();
-        advance(this, window, cx);
-    });
+    let req = w.request.clone();
+    request(
+        page,
+        move |api| req(api),
+        window,
+        cx,
+        |this, results, window, cx| {
+            let Some(w) = this.write() else { return };
+            let need = results.iter().find_map(|x| match x {
+                WriteResult::NeedExtension { extension_dir, .. } => Some(extension_dir.clone()),
+                _ => None,
+            });
+            if let Some(dir) = need {
+                w.stage = Stage::NeedExtension(dir);
+                return;
+            }
+            w.queue = results.into();
+            advance(this, window, cx);
+        },
+    );
 }
 
 /// 拡張機能を入れたと答えた：覚えてから、もう一度頼む
@@ -158,20 +170,20 @@ fn advance<T: WritePage>(page: &mut T, window: &mut Window, cx: &mut Context<T>)
         let Some(w) = page.write() else { return };
         let Some(x) = w.queue.pop_front() else { break };
         if let Some(line) = result_line(&x, w.verb) {
-            if x["kind"] == "done" && done_count(&x) > 0 {
+            if done_count(&x) > 0 {
                 w.any_change = true;
             }
             w.report.push(line);
             continue;
         }
-        if x["kind"] != "edge" {
+        let WriteResult::Edge { id, file, steps, .. } = x else {
             continue;
-        }
+        };
         w.edge = Some(EdgeRun {
-            id: text(&x["id"]),
-            file: text(&x["file"]),
+            id,
+            file,
             step: 0,
-            steps: x["steps"].as_u64().unwrap_or(0) as usize,
+            steps,
             changed: false,
         });
         open_step(page, window, cx);
@@ -189,11 +201,15 @@ fn open_step<T: WritePage>(page: &mut T, window: &mut Window, cx: &mut Context<T
         edge_end(page, false, window, cx);
         return;
     }
-    let (path, step) = (format!("/api/bookmark-ops/{}/open", e.id), e.step);
+    let (id, step) = (e.id.clone(), e.step);
     set_stage(page, Stage::Working("Edge で開いています…".into()), cx);
-    request(page, path, json!({ "step": step }), window, cx, |this, _, _, cx| {
-        set_stage(this, Stage::Edge, cx)
-    });
+    request(
+        page,
+        move |api| api.bookmark_op_open(&id, step),
+        window,
+        cx,
+        |this, _, _, cx| set_stage(this, Stage::Edge, cx),
+    );
 }
 
 /// 「済んだ」：Edge がブックマークを書き出すのを待ち、次の回へ
@@ -201,15 +217,21 @@ fn step_done<T: WritePage>(page: &mut T, window: &mut Window, cx: &mut Context<T
     let Some(e) = page.write().as_ref().and_then(|w| w.edge.as_ref()) else {
         return;
     };
-    let (path, step) = (format!("/api/bookmark-ops/{}/done", e.id), e.step);
+    let (id, step) = (e.id.clone(), e.step);
     set_stage(page, Stage::Working("Edge がブックマークを書き出すのを待っています…".into()), cx);
-    request(page, path, json!({ "step": step }), window, cx, |this, v, window, cx| {
-        if let Some(e) = this.write().as_mut().and_then(|w| w.edge.as_mut()) {
-            e.changed |= v["changed"].as_bool().unwrap_or(false);
-            e.step += 1;
-        }
-        open_step(this, window, cx);
-    });
+    request(
+        page,
+        move |api| api.bookmark_op_done(&id, step),
+        window,
+        cx,
+        |this, changed, window, cx| {
+            if let Some(e) = this.write().as_mut().and_then(|w| w.edge.as_mut()) {
+                e.changed |= changed;
+                e.step += 1;
+            }
+            open_step(this, window, cx);
+        },
+    );
 }
 
 /// 拡張機能の手順を終える（stopped：「やめる」を押した）
@@ -318,9 +340,12 @@ pub fn panel<T: WritePage>(w: &Write, cx: &mut Context<T>) -> Div {
 
 // ---------- 描かない計算 ----------
 
-/// done の数（消したものは removed、足した・移したものは count）
-fn done_count(x: &Value) -> i64 {
-    x["removed"].as_i64().or_else(|| x["count"].as_i64()).unwrap_or(0)
+/// done の数（消したものは removed、足した・移したものは count）。done でなければ 0
+fn done_count(x: &WriteResult) -> usize {
+    match x {
+        WriteResult::Done { removed, count, .. } => removed.or(*count).unwrap_or(0),
+        _ => 0,
+    }
 }
 
 /// ブックマークのファイルの呼び名（Edge・Chrome はプロフィールの名前、ほかはパスのまま）
@@ -348,11 +373,10 @@ pub fn file_label(path: &str) -> String {
 }
 
 /// 書き換えの結果の一言（Edge の拡張機能の手順のもの（edge）は、手順を進める側で作るので None）
-pub fn result_line(x: &Value, verb: &str) -> Option<String> {
-    let name = file_label(&text(&x["file"]));
-    match x["kind"].as_str()? {
-        "done" => {
-            let backup = text(&x["backup"]);
+pub fn result_line(x: &WriteResult, verb: &str) -> Option<String> {
+    match x {
+        WriteResult::Done { file, backup, .. } => {
+            let name = file_label(file);
             let leaf = backup.rsplit(['\\', '/']).next().unwrap_or("");
             let tail = if backup.is_empty() {
                 String::new()
@@ -361,16 +385,14 @@ pub fn result_line(x: &Value, verb: &str) -> Option<String> {
             };
             Some(format!("{name}：{} 件{verb}{tail}", done_count(x)))
         }
-        "skipped" => Some(format!("{name}：{}", text(&x["reason"]))),
-        "browserRunning" => {
-            let b: Vec<String> = x["browsers"].as_array().map(|a| a.iter().map(text).collect()).unwrap_or_default();
-            Some(format!(
-                "{name}：ブラウザ（{}）が起動中なので変えていません。終了してから、もう一度押してください。",
-                b.join(" / ")
-            ))
-        }
-        "needExtension" => Some(format!("{name}：拡張機能が入っていないので、変えていません。")),
-        _ => None,
+        WriteResult::Skipped { file, reason } => Some(format!("{}：{reason}", file_label(file))),
+        WriteResult::BrowserRunning { file, browsers } => Some(format!(
+            "{}：ブラウザ（{}）が起動中なので変えていません。終了してから、もう一度押してください。",
+            file_label(file),
+            browsers.join(" / ")
+        )),
+        WriteResult::NeedExtension { file, .. } => Some(format!("{}：拡張機能が入っていないので、変えていません。", file_label(file))),
+        WriteResult::Edge { .. } => None,
     }
 }
 
@@ -378,7 +400,7 @@ pub fn result_line(x: &Value, verb: &str) -> Option<String> {
 mod tests {
     // super::* だと gpui の test（属性）も入り、ふつうの #[test] と取り違えるので、使うものだけを入れる
     use super::{file_label, result_line};
-    use serde_json::json;
+    use owned_app::check::WriteResult;
 
     #[test]
     fn labels() {
@@ -396,15 +418,34 @@ mod tests {
     #[test]
     fn lines() {
         let f = "C:\\x\\Microsoft\\Edge\\User Data\\Default\\Bookmarks";
-        let done = json!({ "kind": "done", "file": f, "removed": 3, "backup": "C:\\b\\Bookmarks-20261201.json" });
+        let done = WriteResult::Done {
+            file: f.into(),
+            removed: Some(3),
+            count: None,
+            backup: "C:\\b\\Bookmarks-20261201.json".into(),
+        };
         assert_eq!(
             result_line(&done, "消しました").unwrap(),
             "Edge（Default）：3 件消しました（バックアップ：Bookmarks-20261201.json）"
         );
-        let moved = json!({ "kind": "done", "file": "D:\\b.json", "count": 2, "backup": "" });
+        let moved = WriteResult::Done {
+            file: "D:\\b.json".into(),
+            removed: None,
+            count: Some(2),
+            backup: String::new(),
+        };
         assert_eq!(result_line(&moved, "移しました").unwrap(), "D:\\b.json：2 件移しました");
-        let running = json!({ "kind": "browserRunning", "file": "D:\\b.json", "browsers": ["chrome", "vivaldi"] });
+        let running = WriteResult::BrowserRunning {
+            file: "D:\\b.json".into(),
+            browsers: vec!["chrome".into(), "vivaldi".into()],
+        };
         assert!(result_line(&running, "").unwrap().contains("（chrome / vivaldi）が起動中"));
-        assert_eq!(result_line(&json!({ "kind": "edge", "file": f }), ""), None);
+        let edge = WriteResult::Edge {
+            id: "x".into(),
+            file: f.into(),
+            folder: String::new(),
+            steps: 1,
+        };
+        assert_eq!(result_line(&edge, ""), None);
     }
 }
