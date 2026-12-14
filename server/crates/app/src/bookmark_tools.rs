@@ -1,18 +1,17 @@
-// ブックマークを書き換える道順（owned-web-tools.ps1 の後半）：まとめて追加（/api/bulk-add/*）・AS で見つかった作品をまとめる（/api/as-move/*）・
+// ブックマークを書き換える操作（owned-web-tools.ps1 の後半から）：まとめて追加（/api/bulk-add/*）・AS で見つかった作品をまとめる（/api/as-move/*）・
 // バックアップから戻す（/api/backups/*）。部品は owned-core.ps1 の Add-BookmarksToFolder・Move-BookmarksToSubfolder・New-BookmarkOpUrls・
 // Read-WishlistFromText。下見はサーバーのメモリに持つ（起動し直したら下見からやり直す）。
 // 戻すのは裏の処理「restore」。Edge のブックマークは、Edge が全部終わるのを待ってから戻す（edge_restore.rs）
 
 use crate::bookmark_file::{self, escape_data_string, folder_nodes, ps_compact_json};
-use crate::check::{self, WriteResult, results_reply};
+use crate::check::{self, WriteResult};
 use crate::fsx;
 use crate::jobs::{JobCtx, JobError, JobId, JobResult, Payload};
 use crate::owned;
-use crate::server::{ApiError, ApiResult, App, Req};
+use crate::server::{ApiError, App};
 use crate::settings::{self, is_bookmarks_file, read_json};
 use crate::title::{ci_eq, ci_is_match, ci_key, ci_regex, find_code};
-use crate::updates::{body_get, body_text};
-use crate::values::{get_ci, get_ci_mut, items, ps_sort, ps_string, strict_bool, truthy};
+use crate::values::{get_ci, get_ci_mut, items, ps_sort, ps_string, truthy};
 use crate::wishlist::{Wish, read_wishlist};
 use chrono::{Local, NaiveDateTime};
 use serde::{Deserialize, Serialize};
@@ -572,22 +571,6 @@ pub struct BulkAdd {
     pub target: String,
 }
 
-fn post_bulk_preview(app: &App, req: &Req) -> ApiResult {
-    let s = settings::current(app)?;
-    if s.bookmark_folder.is_empty() {
-        return Err(no_folder_to_add());
-    }
-    let target = resolve_target(app, &body_text(req, "target"))?;
-    let b = BulkAdd {
-        text: body_text(req, "text"),
-        fetch_titles: strict_bool(body_get(req, "fetchTitles"), "fetchTitles", Some(false))?,
-        skip_owned: strict_bool(body_get(req, "skipOwned"), "skipOwned", Some(false))?,
-        target,
-    };
-    let id = start_bulk_preview(app, &b)?;
-    Ok(json!({ "id": id }).into())
-}
-
 fn no_folder_to_add() -> ApiError {
     ApiError::User("先に設定で「ブックマークのフォルダ」（追加先）を選んでください。".into())
 }
@@ -725,10 +708,6 @@ fn finish_bulk_preview(app: &App, _: Value, payload: Option<Payload>) -> Result<
     .into_value())
 }
 
-fn post_bulk_apply(app: &App, req: &Req) -> ApiResult {
-    results_reply(bulk_apply(app, &body_text(req, "planId"))?)
-}
-
 /// まとめて追加の下見（plan_id）のとおりに足す
 pub fn bulk_apply(app: &App, id: &str) -> Result<Vec<WriteResult>, ApiError> {
     let (file, folder, wishes) = match app.plans().0.get(&ci_key(id)) {
@@ -775,10 +754,6 @@ pub struct MovePreview {
     pub created: bool,
     /// 「見送り」の印を付けたので移さない数
     pub skipped_mark: usize,
-}
-
-fn post_as_move_preview(app: &App, req: &Req) -> ApiResult {
-    Ok(json!(as_move_preview(app, &body_text(req, "name"), &body_text(req, "target"))?).into())
 }
 
 /// 「持っていない作品を AS で検索」で見つかった作品を、ブックマークのフォルダの中のサブフォルダ（name）へ移す下見（変えない）
@@ -841,10 +816,6 @@ pub fn as_move_preview(app: &App, name: &str, target: &str) -> Result<MovePrevie
     })
 }
 
-fn post_as_move_apply(app: &App, req: &Req) -> ApiResult {
-    results_reply(as_move_apply(app, &body_text(req, "planId"))?)
-}
-
 /// まとめる下見（plan_id）のとおりに移す
 pub fn as_move_apply(app: &App, id: &str) -> Result<Vec<WriteResult>, ApiError> {
     let (file, folder, codes, sub) = match app.plans().0.get(&ci_key(id)) {
@@ -886,10 +857,6 @@ pub struct BackupView {
     /// 名前の頭のブラウザ（Edge・Chrome。わからなければ空）
     pub browser: String,
     pub size: u64,
-}
-
-fn get_backups(app: &App, _: &Req) -> ApiResult {
-    Ok(json!(backups(app)?).into())
 }
 
 /// バックアップの一覧と、書き込み先
@@ -965,11 +932,6 @@ pub enum Restored {
 
 impl JobResult for Restored {}
 
-fn post_restore(app: &App, req: &Req) -> ApiResult {
-    let id = restore(app, &body_text(req, "name"), &body_text(req, "target"))?;
-    Ok(json!({ "id": id }).into())
-}
-
 /// 戻す処理（裏の処理「restore」）が動いているか（Edge が終わるのを待っている間など。窓を閉じる前に確かめる）
 pub fn restore_running(app: &App) -> bool {
     app.jobs.current().is_some_and(|j| j.kind == RESTORE_KIND)
@@ -1031,11 +993,6 @@ pub fn restore(app: &App, name: &str, target: &str) -> Result<JobId<Restored>, A
         .map_err(ApiError::User)
 }
 
-fn post_backups_open(app: &App, _: &Req) -> ApiResult {
-    open_backups(app)?;
-    Ok(json!({ "ok": true }).into())
-}
-
 /// ブックマークのバックアップの置き場をエクスプローラーで開く
 pub fn open_backups(app: &App) -> Result<(), ApiError> {
     std::fs::create_dir_all(&app.paths.backups).map_err(|e| ApiError::Bug(fsx::error_text(&e)))?;
@@ -1043,15 +1000,8 @@ pub fn open_backups(app: &App) -> Result<(), ApiError> {
     Ok(())
 }
 
-pub fn register(app: &mut App) {
-    app.route("POST", "/api/bulk-add/preview", post_bulk_preview);
+pub fn register_finishers(app: &mut App) {
     app.finisher("bulk-preview", finish_bulk_preview);
-    app.route("POST", "/api/bulk-add/apply", post_bulk_apply);
-    app.route("POST", "/api/as-move/preview", post_as_move_preview);
-    app.route("POST", "/api/as-move/apply", post_as_move_apply);
-    app.route("GET", "/api/backups", get_backups);
-    app.route("POST", "/api/backups/restore", post_restore);
-    app.route("POST", "/api/backups/open-folder", post_backups_open);
 }
 
 #[cfg(test)]

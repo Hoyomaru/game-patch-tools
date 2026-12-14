@@ -1,7 +1,7 @@
 // ライブラリ（持っている作品の一覧・起動・表紙・印とメモ）。owned-library.ps1 の目録・印とメモ・起動・画面に渡す形・
-// 名前を変えた・消したあとの書き換えと、owned-web-library.ps1 の道順。
+// 名前を変えた・消したあとの書き換えと、owned-web-library.ps1 の道順の中身。
 // 目録は owned-library.json、印とメモと起動する exe は owned-library-notes.json、表紙は covers\ に置く
-// 中身（App を使わない所）は crates/core の library.rs にある。ここは道順など App を使う所だけ
+// 中身（App を使わない所）は crates/core の library.rs にある。ここは App を使う所だけ
 
 pub use owned_core::library::*;
 
@@ -10,15 +10,15 @@ use crate::covers::{self, CoverFetch};
 use crate::fsx;
 use crate::jobs::{JobError, JobId, JobResult, Payload};
 use crate::playtime;
-use crate::server::{ApiError, ApiResult, App, Req};
+use crate::server::{ApiError, App};
 use crate::settings::{self, read_json};
 use crate::title::{ci_eq, ci_key};
-use crate::updates::{self, body_text};
+use crate::updates;
 use crate::values::{get_ci, truthy};
 use chrono::{DateTime, Local};
 use owned_core::pathsep::SEP;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::path::Path;
 
 /// 名前を変えた（戻した）・重なった作品を消した・新しい版を取り込んだあと、目録と記録を直す（owned-web-library.ps1 の
@@ -56,10 +56,6 @@ fn try_update_after_changes(app: &App, moves: &[(String, String)], removed: &[(S
         save_catalog(cat_path, &cat).map_err(|e| format!("owned-library.json を書けません: {}", fsx::error_text(&e)))?;
     }
     Ok(())
-}
-
-fn post_collect(app: &App, _: &Req) -> ApiResult {
-    Ok(json!({ "id": start_collect(app)? }).into())
 }
 
 /// 作品を集め直した結果（裏の処理 library-collect の結果）
@@ -145,10 +141,6 @@ fn finish_collect(app: &App, _: Value, payload: Option<Payload>) -> Result<Value
     .into_value())
 }
 
-fn get_library(app: &App, _: &Req) -> ApiResult {
-    Ok(json!(view(app)?).into())
-}
-
 /// ライブラリの一覧（目録に AS の結果・印とメモ・表紙・遊んでいるかを付けたもの）。
 /// Ludifolio の外で消した作品は、ここで目録から外す
 pub fn view(app: &App) -> Result<LibraryView, ApiError> {
@@ -184,11 +176,6 @@ pub fn view(app: &App) -> Result<LibraryView, ApiError> {
     })
 }
 
-fn put_note(app: &App, req: &Req) -> ApiResult {
-    save_note(app, &body_text(req, "key"), &body_text(req, "mark"), &body_text(req, "memo"))?;
-    Ok(json!({ "ok": true }).into())
-}
-
 /// 作品（key）の印とメモを書く。mark は MARKS の値か空
 pub fn save_note(app: &App, key: &str, mark: &str, memo: &str) -> Result<(), ApiError> {
     let known = key_set(&read_catalog(&app.paths.library));
@@ -213,16 +200,6 @@ fn write_fake_launch(app: &App, file: &str) -> std::io::Result<()> {
     f.write_all(format!("{file}\r\n").as_bytes())
 }
 
-// 起動するのは、作品の中でサーバーが見つけた exe だけ（画面から任意のパスは起動させない）。
-// 2 つ以上あって決まらなければ choose で一覧を返し、画面で選んだものを覚える
-fn post_launch(app: &App, req: &Req) -> ApiResult {
-    Ok(match launch(app, &body_text(req, "path"), &body_text(req, "exe"))? {
-        Launch::Started { exe } => json!({ "launched": true, "exe": exe }),
-        Launch::Choose(list) => json!({ "launched": false, "choose": list }),
-    }
-    .into())
-}
-
 /// 起動した結果
 #[derive(Debug, Clone, PartialEq)]
 pub enum Launch {
@@ -233,6 +210,7 @@ pub enum Launch {
 }
 
 /// 作品（ゲームフォルダの中のフォルダ path）を起動する。chosen は画面で選んだ exe（空なら覚えたもの・1 つだけのもの）。
+/// 起動するのは、作品の中で見つけた exe だけ（画面から任意のパスは起動させない）。
 /// 起動したら遊んでいる間を見張り始め、選んだ exe を覚える
 pub fn launch(app: &App, path: &str, chosen: &str) -> Result<Launch, ApiError> {
     let path = path.to_string();
@@ -285,10 +263,6 @@ pub fn launch(app: &App, path: &str, chosen: &str) -> Result<Launch, ApiError> {
     Ok(Launch::Started { exe: t.rel })
 }
 
-fn post_covers(app: &App, _: &Req) -> ApiResult {
-    Ok(json!({ "id": start_covers(app)? }).into())
-}
-
 /// お店から表紙を取る裏の処理を始める。答えは処理の id（結果は取った数 CoverResult）
 pub fn start_covers(app: &App) -> Result<JobId<CoverResult>, ApiError> {
     let cat = read_catalog(&app.paths.library);
@@ -331,16 +305,9 @@ pub fn start_covers(app: &App) -> Result<JobId<CoverResult>, ApiError> {
         .map_err(ApiError::User)
 }
 
-pub fn register(app: &mut App) {
-    app.route("POST", "/api/library/collect", post_collect);
+pub fn register_finishers(app: &mut App) {
     app.finisher("library-collect", finish_collect);
-    app.route("GET", "/api/library", get_library);
-    app.route("PUT", "/api/library/note", put_note);
-    app.route("POST", "/api/library/launch", post_launch);
-    app.route("POST", "/api/library/covers", post_covers);
 }
-
-// ---------- 6. 道順 ----------
 
 /// 集めた目録（裏の処理から後始末へ）
 pub struct CollectOutput {

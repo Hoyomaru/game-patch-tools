@@ -1,7 +1,7 @@
 // 裏の処理（owned-jobs.ps1 と同じ決まり）。時間のかかる処理を別のスレッドで 1 つずつ回す。
 // 画面は進み具合（message・done・total）を何度も聞き、「やめる」は cancel の印を立てるだけ。
 // 処理は JobCtx に進み具合を書き、check_cancel() で区切りのよいところで止まる。戻り値が result になる。
-// result は HTTP（拡張機能・-TestApi）にそのまま渡すので JSON で持つ。処理を始める操作は JobId<R> を返し、
+// result は処理の種類を問わず同じ形で持ち、後始末（App::finisher）に渡すので JSON で持つ。処理を始める操作は JobId<R> を返し、
 // 画面は R（処理の種類ごとの結果の型）で読む（JobId::result）。名前がちがえば黙って 0 にならず、読めないと知らせる
 
 use chrono::{DateTime, Local};

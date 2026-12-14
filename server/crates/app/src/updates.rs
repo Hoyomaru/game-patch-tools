@@ -1,11 +1,12 @@
-// 更新（持っている作品の新しい版）の道順（owned-web-routes.ps1 の /api/updates*・/api/as-results・/api/check/as-import・
-// /api/open-folder、owned-web-library.ps1 の /api/nav）と、その部品：
+// 更新（持っている作品の新しい版）の操作（owned-web-routes.ps1 の /api/updates*・/api/as-results・/api/check/as-import・
+// /api/open-folder から）と、その部品：
 //   状態ファイル as-results.json（owned-web-core.ps1 の Read-WebState・Save-WebState）と、AS の途中結果のまとめ書き（Save-ASPending）
 //   AS Patch Finder の結果を読む（owned-core.ps1 の ConvertFrom-ASRows）・持っている作品を集める（Get-OwnedWorks）
 //   版の読み書き（owned-core.ps1 の Get-FolderVersion と owned-updates.ps1）
-// 新しい版を取り込む（/api/updates/new-version）は import.rs。
+// 拡張機能が HTTP で送る AS の結果（POST /api/as-results）は receive_as_results で受ける（server::dispatch から）。
+// 新しい版を取り込むのは import.rs。
 // 名前を変えた・戻したあとはライブラリの目録も直し、遊んでいる途中の作品の名前は変えない（library.rs・playtime.rs）
-// 中身（App を使わない所）は crates/core の updates.rs にある。ここは道順など App を使う所だけ
+// 中身（App を使わない所）は crates/core の updates.rs にある。ここは App を使う所だけ
 
 pub use owned_core::updates::*;
 
@@ -14,12 +15,12 @@ use crate::fsx;
 use crate::jobs::{JobError, JobId, JobResult, Payload};
 use crate::owned::{self, leaf, split_ext};
 use crate::rename::{self, RenameTarget, join, parent};
-use crate::server::{ApiError, ApiResult, App, Req};
+use crate::server::{ApiError, App};
 use crate::settings::{self};
 use crate::title::ci_eq;
 use crate::values::{get_ci, ps_string, strict_bool, truthy};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -110,17 +111,9 @@ pub fn as_info_for_check(app: &App) -> AsInfo {
     info
 }
 
-// ---------- 道順 ----------
+// ---------- 更新の画面 ----------
 
-pub(crate) fn body_get<'a>(req: &'a Req, name: &str) -> Option<&'a Value> {
-    req.body.as_ref().and_then(Value::as_object).and_then(|b| get_ci(b, name))
-}
-
-pub(crate) fn body_text(req: &Req, name: &str) -> String {
-    body_get(req, name).map(ps_string).unwrap_or_default()
-}
-
-/// 更新の画面に渡すもの（GET /api/updates の中身）
+/// 更新の画面に渡すもの
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdatesView {
@@ -137,10 +130,6 @@ pub struct UpdatesView {
     pub done: bool,
     pub done_at: Option<String>,
     pub check_started_at: Option<String>,
-}
-
-fn get_updates(app: &App) -> ApiResult {
-    Ok(json!(view(app)?).into())
 }
 
 /// 更新の一覧（持っている作品のうち、AS に新しい版があるもの）と、調べている様子
@@ -160,10 +149,6 @@ pub fn view(app: &App) -> Result<UpdatesView, ApiError> {
         done_at: st.done_at,
         check_started_at: st.check_started_at,
     })
-}
-
-fn post_check(app: &App, _: &Req) -> ApiResult {
-    Ok(json!({ "id": start_check(app)? }).into())
 }
 
 /// 持っている作品を集めて、AS Patch Finder に渡す URL にした結果（裏の処理 owned の結果）
@@ -262,21 +247,18 @@ fn finish_owned(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, 
     .into_value())
 }
 
-fn post_as_results(app: &App, req: &Req) -> ApiResult {
-    let head = body_get(req, "head").filter(|h| truthy(h));
-    let Some(head) = head.filter(|_| req.body.as_ref().is_some_and(truthy)) else {
+/// 拡張機能（AS Patch Finder）が HTTP で送った結果（POST /api/as-results の中身。head・rows・done）を受ける。答えは作品の数。
+/// 項目の名前は大文字小文字を区別しない。done は真偽か "true"・"false"（ないときは偽）
+pub fn receive_as_results(app: &App, body: Option<&Value>) -> Result<usize, ApiError> {
+    let get = |name: &str| body.and_then(Value::as_object).and_then(|b| get_ci(b, name));
+    let head = get("head").filter(|h| truthy(h));
+    let Some(head) = head.filter(|_| body.is_some_and(truthy)) else {
         return Err(ApiError::User("AS Patch Finder の結果ではないようです。".into()));
     };
     let head = str_list(head);
-    let rows = row_list(body_get(req, "rows").unwrap_or(&Value::Null));
-    let done = strict_bool(body_get(req, "done"), "done", Some(false))?;
-    let count = save_as_rows(app, head, rows, done)?;
-    Ok(json!({ "ok": true, "count": count }).into())
-}
-
-fn post_import(app: &App, req: &Req) -> ApiResult {
-    let count = import_tsv(app, &body_text(req, "text"))?;
-    Ok(json!({ "ok": true, "count": count }).into())
+    let rows = row_list(get("rows").unwrap_or(&Value::Null));
+    let done = strict_bool(get("done"), "done", Some(false))?;
+    save_as_rows(app, head, rows, done)
 }
 
 /// AS Patch Finder で保存した結果（TSV の中身）を、調べ終わった結果として読み込む。答えは作品の数
@@ -285,13 +267,7 @@ pub fn import_tsv(app: &App, text: &str) -> Result<usize, ApiError> {
     save_as_rows(app, head, rows, true)
 }
 
-/// 「持っていない作品を AS で検索」の結果（AS Patch Finder で保存した TSV）を読み込む。更新の結果とは別に残す
-fn post_check_as_import(app: &App, req: &Req) -> ApiResult {
-    let count = import_check_tsv(app, &body_text(req, "text"))?;
-    Ok(json!({ "ok": true, "count": count }).into())
-}
-
-/// 「持っていない作品を AS で検索」の結果（TSV の中身）を読み込む。答えは作品の数
+/// 「持っていない作品を AS で検索」の結果（AS Patch Finder で保存した TSV の中身）を読み込む。更新の結果とは別に残す。答えは作品の数
 pub fn import_check_tsv(app: &App, text: &str) -> Result<usize, ApiError> {
     let (head, rows) = split_tsv(text)?;
     let info = from_as_rows(&head, &rows).map_err(ApiError::User)?;
@@ -337,10 +313,6 @@ fn version_plan(app: &App, code: &str, version: &str) -> Result<VersionPlan, Api
     })
 }
 
-fn post_preview(app: &App, req: &Req) -> ApiResult {
-    Ok(json!(preview_rename(app, &body_text(req, "code"), &body_text(req, "version"))?).into())
-}
-
 /// フォルダ名の版を直すときの、今の名前と新しい名前
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -356,10 +328,6 @@ pub fn preview_rename(app: &App, code: &str, version: &str) -> Result<NamePrevie
         old_name: p.old_name,
         new_name: p.new_name,
     })
-}
-
-fn post_rename(app: &App, req: &Req) -> ApiResult {
-    Ok(json!(rename_version(app, &body_text(req, "code"), &body_text(req, "version"))?).into())
 }
 
 /// フォルダ名の版を直した結果
@@ -465,11 +433,6 @@ pub fn undo_rename(app: &App, log: &str) -> Result<Undone, ApiError> {
     Ok(Undone { done: r.done, skipped })
 }
 
-fn post_open_folder(app: &App, req: &Req) -> ApiResult {
-    open_folder(app, &body_text(req, "path"))?;
-    Ok(json!({ "ok": true }).into())
-}
-
 /// ゲームフォルダの中のもの（path）をエクスプローラーで開く。ファイルなら、それを選んだ形で開く
 pub fn open_folder(app: &App, path: &str) -> Result<(), ApiError> {
     let s = settings::current(app)?;
@@ -488,29 +451,8 @@ pub fn open_folder(app: &App, path: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// メニューの数：新しい版があって、まだ直していない作品の数と、遊んでいる作品の数
-fn get_nav(app: &App) -> ApiResult {
-    let updates = update_dtos(&read_now(app))
-        .map(|rows| rows.iter().filter(|r| !r.fixed).count())
-        .unwrap_or(0);
-    let playing = app.play().sessions.len();
-    Ok(json!({ "updates": updates, "playing": playing }).into())
-}
-
-pub fn register(app: &mut App) {
-    app.route("GET", "/api/updates", |app, _| get_updates(app));
-    app.route("POST", "/api/updates/check", post_check);
+pub fn register_finishers(app: &mut App) {
     app.finisher("owned", finish_owned);
-    app.route("POST", "/api/as-results", post_as_results);
-    app.route("POST", "/api/updates/import", post_import);
-    app.route("POST", "/api/updates/preview", post_preview);
-    app.route("POST", "/api/updates/rename", post_rename);
-    app.route("POST", "/api/updates/undo", |app, req| {
-        Ok(json!(undo_rename(app, &body_text(req, "log"))?).into())
-    });
-    app.route("POST", "/api/open-folder", post_open_folder);
-    app.route("POST", "/api/check/as-import", post_check_as_import);
-    app.route("GET", "/api/nav", |app, _| get_nav(app));
 }
 
 // ---------- AS の途中結果のまとめ書き ----------

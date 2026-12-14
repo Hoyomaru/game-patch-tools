@@ -1,4 +1,4 @@
-// 画面なしの判定（owned-web-core.ps1 から）：合言葉、要求の確かめ、HTTP で受ける道順、表紙の場所
+// 画面なしの判定（owned-web-core.ps1 から）：合言葉、要求の確かめ、表紙の場所。HTTP で受ける 3 本は server::dispatch
 
 use regex::Regex;
 use std::path::{Path, PathBuf};
@@ -19,7 +19,7 @@ pub struct Rejection {
 
 /// 要求を受けてよいか（Test-WebRequest）。
 ///   Host は 127.0.0.1:<port> だけ（DNS rebinding 対策。localhost も受けない）
-///   どの道順も合言葉が要る。Origin は自分のもの（または Origin なし）だけ。
+///   どの要求も合言葉が要る。Origin は自分のもの（または Origin なし）だけ。
 ///   /api/as-results は AS Patch Finder（anime-sharing.com のページ）から来るので Origin は見ず、合言葉で受ける
 pub fn check_request(host: &str, origin: &str, token: &str, path: &str, port: u16, expected: &str) -> Result<(), Rejection> {
     let me = format!("127.0.0.1:{port}");
@@ -42,37 +42,6 @@ pub fn check_request(host: &str, origin: &str, token: &str, path: &str, port: u1
         });
     }
     Ok(())
-}
-
-/// HTTP で受ける道順（ほかは 404）。画面（GPUI）は同じプロセスの中で dispatch を呼ぶので、ここは通らない。
-///   POST /api/as-results：拡張機能（AS Patch Finder）が結果を送る
-///   POST /api/show：2 つ目の起動が「窓を前に出して」と頼む
-///   GET /api/ping：-NoBrowser（テスト）のとき、動いているか確かめ、合図にする
-/// テストで exe を HTTP から操作するときは -TestApi を付ける（全部受ける）
-const OPEN_OVER_HTTP: &[(&str, &str)] = &[("POST", "/api/as-results"), ("POST", "/api/show"), ("GET", "/api/ping")];
-
-pub fn open_over_http(method: &str, path: &str) -> bool {
-    OPEN_OVER_HTTP.iter().any(|&(m, p)| m == method && p == path)
-}
-
-/// %XX をほどく（Uri.UnescapeDataString）。UTF-8 にならないところは � にする
-pub fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && i + 2 < b.len()
-            && let (Some(h), Some(l)) = ((b[i + 1] as char).to_digit(16), (b[i + 2] as char).to_digit(16))
-        {
-            out.push((h * 16 + l) as u8);
-            i += 3;
-            continue;
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 static COVER_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -122,25 +91,6 @@ mod tests {
         assert_eq!(ok("127.0.0.1:18731", "", "", "/").unwrap_err().status, 403);
         // 合言葉がまだない（空）ときは、空の合言葉でも通さない
         assert!(check_request("127.0.0.1:1", "", "", "/api/ping", 1, "").is_err());
-    }
-
-    #[test]
-    fn only_three_paths_over_http() {
-        assert!(open_over_http("POST", "/api/as-results"));
-        assert!(open_over_http("POST", "/api/show"));
-        assert!(open_over_http("GET", "/api/ping"));
-        assert!(!open_over_http("GET", "/api/as-results"));
-        assert!(!open_over_http("GET", "/api/settings"));
-        assert!(!open_over_http("POST", "/api/quit"));
-        assert!(!open_over_http("GET", "/"));
-        assert!(!open_over_http("GET", "/api/ping/"));
-    }
-
-    #[test]
-    fn decode() {
-        assert_eq!(percent_decode("/a%20b/%E6%9E%B6"), "/a b/架");
-        assert_eq!(percent_decode("100%"), "100%");
-        assert_eq!(percent_decode("%zz%4"), "%zz%4");
     }
 
     #[test]

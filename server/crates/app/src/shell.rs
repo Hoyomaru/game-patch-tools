@@ -1,13 +1,10 @@
-// 窓とショートカットを使う所：フォルダ・ファイルを選ぶ窓の API（owned-web-routes.ps1 の /api/pick-folder・/api/pick-file）と、
+// 窓とショートカットを使う所：フォルダ・ファイルを選ぶ窓（owned-web-routes.ps1 の /api/pick-folder・/api/pick-file から）と、
 // 初めて使うときに置くデスクトップのショートカットと、その知らせの窓（前の C# の起動役がしていたこと）。
 // 窓・ショートカットそのもの（Windows の COM）は platform クレートの ui にある。
 // 選ぶ窓はエクスプローラーと同じ形（IFileOpenDialog）。PowerShell 版の FolderBrowserDialog（古い木の形）には合わせない
 
-use crate::server::{ApiError, ApiResult, App};
-use crate::title::ci_eq;
-use crate::values::{ps_string, truthy};
+use crate::server::{ApiError, App};
 pub use platform::ui::{BoxIcon, Pick, desktop_dir};
-use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -22,22 +19,9 @@ pub fn pick(app: &App, kind: Pick, title: String, folder: Option<PathBuf>) -> Re
     platform::ui::pick(kind, title, folder, LAUNCHER_NAME, || app.life().last_ping = Instant::now())
 }
 
-/// 要求の title（なければ既定の文言）
-fn body_title(body: Option<&Value>, default: &str) -> String {
-    match body.and_then(|b| b.get("title")) {
-        Some(t) if truthy(t) => ps_string(t),
-        _ => default.to_string(),
-    }
-}
-
 /// フォルダを選ぶ窓を出す。答えは選んだフォルダ（やめたら None）
 pub fn pick_folder(app: &App, title: &str) -> Result<Option<String>, ApiError> {
     pick(app, Pick::Folder, title.to_string(), None).map_err(ApiError::Bug)
-}
-
-fn post_pick_folder(app: &App, req: &crate::server::Req) -> ApiResult {
-    let title = body_title(req.body.as_ref(), "フォルダを選ぶ");
-    Ok(json!({ "path": pick_folder(app, &title)? }).into())
 }
 
 /// 選ぶファイルの種類
@@ -47,13 +31,6 @@ pub enum FileKind {
     Any,
     /// アーカイブ（zip・7z・rar）。ダウンロードのフォルダから開く
     Archive,
-}
-
-impl FileKind {
-    /// 要求の kind（archive なら Archive。大文字小文字は区別しない）
-    fn of(kind: &str) -> FileKind {
-        if ci_eq(kind, "archive") { FileKind::Archive } else { FileKind::Any }
-    }
 }
 
 /// ファイルを選ぶ窓の種類と、最初に開く場所（アーカイブはダウンロードのフォルダ）
@@ -73,18 +50,6 @@ fn file_pick_of(kind: FileKind) -> (Pick, Option<PathBuf>) {
 pub fn pick_file(app: &App, title: &str, kind: FileKind) -> Result<Option<String>, ApiError> {
     let (pick_kind, folder) = file_pick_of(kind);
     pick(app, pick_kind, title.to_string(), folder).map_err(ApiError::Bug)
-}
-
-fn post_pick_file(app: &App, req: &crate::server::Req) -> ApiResult {
-    let body = req.body.as_ref();
-    let title = body_title(body, "ファイルを選ぶ");
-    let kind = body.and_then(|b| b.get("kind")).map(ps_string).unwrap_or_default();
-    Ok(json!({ "path": pick_file(app, &title, FileKind::of(&kind))? }).into())
-}
-
-pub fn register(app: &mut App) {
-    app.route("POST", "/api/pick-folder", post_pick_folder);
-    app.route("POST", "/api/pick-file", post_pick_file);
 }
 
 // ---------- ショートカット ----------
@@ -288,9 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn file_kinds_and_titles() {
-        assert_eq!(FileKind::of("ARCHIVE"), FileKind::Archive);
-        assert_eq!(FileKind::of("zip"), FileKind::Any);
+    fn file_kinds() {
         let (k, dir) = file_pick_of(FileKind::Archive);
         let Pick::File { filters } = k else { panic!() };
         assert_eq!(
@@ -303,9 +266,5 @@ mod tests {
         let Pick::File { filters } = k else { panic!() };
         assert_eq!(filters, vec![("すべてのファイル".to_string(), "*.*".to_string())]);
         assert!(dir.is_none());
-        assert_eq!(body_title(None, "既定"), "既定");
-        assert_eq!(body_title(Some(&json!({ "title": "" })), "既定"), "既定");
-        assert_eq!(body_title(Some(&json!({ "title": 5 })), "既定"), "5");
-        assert_eq!(body_title(Some(&json!({ "title": "題" })), "既定"), "題");
     }
 }

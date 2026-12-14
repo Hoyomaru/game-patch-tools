@@ -107,11 +107,9 @@ impl Srv {
 
     pub fn send_with(&self, method: &str, path: &str, body: Option<&Value>, o: Opt) -> Res {
         let me = format!("127.0.0.1:{PORT}");
-        let (p, q) = path.split_once('?').unwrap_or((path, ""));
         let r = Incoming {
             method: method.to_string(),
-            path: p.to_string(),
-            query: owned_app::server::parse_query(q),
+            path: path.to_string(),
             host: o.host.unwrap_or(&me).to_string(),
             origin: o.origin.map_or_else(|| format!("http://{me}"), str::to_string),
             token: o.token.unwrap_or("").to_string(),

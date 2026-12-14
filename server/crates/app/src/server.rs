@@ -1,4 +1,6 @@
-// 1 つの要求の扱い（owned-web.ps1 の Invoke-Request）と、土台の道順（ping・quit・裏の処理）。
+// App（サーバーの中の状態）と、操作の入口。
+//   画面（GPUI）は同じプロセスの中で run から型のある操作を呼ぶ。
+//   HTTP で受けるのは 3 本だけ（dispatch。拡張機能の as-results・2 つ目の起動の show・ping）。
 // HTTP の受け口（axum）は crates/http。ここは HTTP の部品を使わずに、入ってきたもの（Incoming）から答え（Outgoing）を作る
 
 use crate::args::Args;
@@ -98,67 +100,11 @@ pub struct Life {
     pub show_requests: u64,
 }
 
-/// 道順に渡すもの
-pub struct Req {
-    /// パスの {name}
-    pub params: HashMap<String, String>,
-    pub query: HashMap<String, String>,
-    pub body: Option<Value>,
-}
-
-/// 道順の答え（200 以外も返せる）
-pub struct Reply {
-    pub status: u16,
-    pub body: Value,
-}
-
-impl From<Value> for Reply {
-    fn from(body: Value) -> Reply {
-        Reply { status: 200, body }
-    }
-}
-
 pub use owned_core::error::ApiError;
 
-pub type ApiResult = Result<Reply, ApiError>;
-type Handler = fn(&App, &Req) -> ApiResult;
 /// 裏の処理の後始末（処理の種類ごと。終わったあとにサーバーの中で 1 回だけ呼ぶ。結果を受けて新しい結果を返す）。
 /// 2 つ目は処理が JobCtx::keep で渡した中身（なければ None）
 pub type Finisher = fn(&App, Value, Option<Payload>) -> Result<Value, ApiError>;
-
-enum Seg {
-    Lit(&'static str),
-    Param(&'static str),
-}
-
-struct Route {
-    method: &'static str,
-    segs: Vec<Seg>,
-    handler: Handler,
-}
-
-impl Route {
-    fn matches(&self, method: &str, path: &str) -> Option<HashMap<String, String>> {
-        if self.method != method {
-            return None;
-        }
-        let parts: Vec<&str> = path.split('/').collect();
-        if parts.len() != self.segs.len() {
-            return None;
-        }
-        let mut params = HashMap::new();
-        for (seg, part) in self.segs.iter().zip(parts) {
-            match seg {
-                Seg::Lit(l) if *l == part => {}
-                Seg::Param(name) if !part.is_empty() => {
-                    params.insert(name.to_string(), web::percent_decode(part));
-                }
-                _ => return None,
-            }
-        }
-        Some(params)
-    }
-}
 
 pub struct App {
     pub args: Args,
@@ -169,7 +115,7 @@ pub struct App {
     pub started_at: NaiveDateTime,
     pub jobs: JobHost,
     pub life: Mutex<Life>,
-    /// 道順を 1 つずつ動かす（PowerShell 版と同じく、設定や記録を同時に書かない）
+    /// 操作を 1 つずつ動かす（PowerShell 版と同じく、設定や記録を同時に書かない）
     pub serial: Mutex<()>,
     /// 後始末を 2 回しない
     finish_lock: Mutex<()>,
@@ -187,7 +133,6 @@ pub struct App {
     pub plans: Mutex<crate::bookmark_tools::Plans>,
     /// Edge のブックマークを戻すときの待ち方（テストでは待つプロセスの名前・時間・答えを変える）
     pub edge_wait: Mutex<crate::edge_restore::EdgeWait>,
-    routes: Vec<Route>,
     finishers: HashMap<&'static str, Finisher>,
 }
 
@@ -225,19 +170,14 @@ impl App {
             dedupe: Mutex::default(),
             plans: Mutex::default(),
             edge_wait,
-            routes: Vec::new(),
             finishers: HashMap::new(),
         };
-        register_core(&mut app);
-        crate::settings::register(&mut app);
-        crate::check::register(&mut app);
-        crate::updates::register(&mut app);
-        crate::import::register(&mut app);
-        crate::library::register(&mut app);
-        crate::tools::register(&mut app);
-        crate::bookmark_tools::register(&mut app);
-        crate::shell::register(&mut app);
-        crate::version_check::register(&mut app);
+        crate::check::register_finishers(&mut app);
+        crate::updates::register_finishers(&mut app);
+        crate::import::register_finishers(&mut app);
+        crate::library::register_finishers(&mut app);
+        crate::tools::register_finishers(&mut app);
+        crate::bookmark_tools::register_finishers(&mut app);
         app
     }
 
@@ -251,7 +191,7 @@ impl App {
     }
 
     /// 遊んでいるゲームを確かめ、終わったものを外す（owned-web.ps1 の Invoke-PlayTick から、時間の記録を外したもの）。
-    /// 道順と同じく serial を持ってから呼ぶ
+    /// 操作と同じく serial を持ってから呼ぶ
     pub fn play_tick(&self) {
         let mut ps = self.play();
         ps.checked_at = Instant::now();
@@ -289,18 +229,7 @@ impl App {
         guard(&self.updates)
     }
 
-    /// 道順を足す。パスの {name} は Req.params で受け取れる。先に足したものが先に合う
-    pub fn route(&mut self, method: &'static str, path: &'static str, handler: Handler) {
-        let segs = path
-            .split('/')
-            .map(|s| match s.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
-                Some(name) => Seg::Param(name),
-                None => Seg::Lit(s),
-            })
-            .collect();
-        self.routes.push(Route { method, segs, handler });
-    }
-
+    /// 裏の処理の種類（kind）に後始末を足す（各ファイルの register_finishers から）
     pub fn finisher(&mut self, kind: &'static str, f: Finisher) {
         self.finishers.insert(kind, f);
     }
@@ -361,9 +290,8 @@ impl App {
 /// 入ってきた要求（HTTP の部品から取り出したもの）
 pub struct Incoming {
     pub method: String,
-    /// URL のパス（%XX はそのまま）
+    /// URL のパス（%XX はそのまま。クエリは使わない）
     pub path: String,
-    pub query: HashMap<String, String>,
     pub host: String,
     pub origin: String,
     pub token: String,
@@ -390,22 +318,10 @@ impl Outgoing {
     }
 }
 
-/// クエリ文字列（a=1&b=%E6）を読む。+ は空白
-pub fn parse_query(q: &str) -> HashMap<String, String> {
-    q.split('&')
-        .filter(|p| !p.is_empty())
-        .filter_map(|p| {
-            let (k, v) = p.split_once('=').unwrap_or((p, ""));
-            let k = web::percent_decode(&k.replace('+', " "));
-            (!k.is_empty()).then(|| (k, web::percent_decode(&v.replace('+', " "))))
-        })
-        .collect()
-}
-
 /// 終わる途中に、変える操作を断る文言（409）
 const STOPPING: &str = "Ludifolio を終了しています。起動し直してください。";
 
-/// 道順と画面の操作に共通の入口：1 つずつ順に動かし、先に終わった処理の後始末を済ませる（後始末の前の古い一覧で答えないように）。
+/// HTTP の 3 本と画面の操作に共通の入口：1 つずつ順に動かし、先に終わった処理の後始末を済ませる（後始末の前の古い一覧で答えないように）。
 /// 終わる途中（動いている処理を待っている間）は、変える操作（refuse_when_stopping）を断る
 fn enter(app: &App, refuse_when_stopping: bool) -> Result<MutexGuard<'_, ()>, &'static str> {
     let serial = guard(&app.serial);
@@ -437,58 +353,73 @@ pub fn run<T>(app: &App, label: &str, changes: bool, f: impl FnOnce(&App) -> Res
     call_logged(app, label, || f(app)).map_err(|(_, m)| m)
 }
 
+/// HTTP で受ける 3 本（ほかは 404）
+#[derive(Clone, Copy, PartialEq)]
+enum OverHttp {
+    /// GET /api/ping：動いているか確かめ、合図にする（-NoBrowser のときと exe のテスト）
+    Ping,
+    /// POST /api/show：2 つ目の起動が「窓を前に出して」と頼む
+    Show,
+    /// POST /api/as-results：拡張機能（AS Patch Finder）が結果を送る
+    AsResults,
+}
+
+impl OverHttp {
+    fn of(method: &str, path: &str) -> Option<OverHttp> {
+        match (method, path) {
+            ("GET", "/api/ping") => Some(OverHttp::Ping),
+            ("POST", "/api/show") => Some(OverHttp::Show),
+            ("POST", "/api/as-results") => Some(OverHttp::AsResults),
+            _ => None,
+        }
+    }
+}
+
+/// HTTP で来た要求に答える。受けるのは 3 本だけ（OverHttp。ほかは 404）
 pub fn dispatch(app: &App, r: Incoming) -> Outgoing {
     if let Err(no) = web::check_request(&r.host, &r.origin, &r.token, &r.path, app.port, &app.token) {
         return Outgoing::error(no.status, no.reason);
     }
-    // 終わる途中は、様子を聞く・やめる・合図のほかは受けない
-    let _serial = match enter(app, r.method != "GET" && !is_quit_or_cancel(&r.path)) {
+    let Some(op) = OverHttp::of(&r.method, &r.path) else {
+        return Outgoing::error(404, "その操作はありません");
+    };
+    // 終わる途中は、合図のほかは受けない（show・as-results は変える操作）
+    let _serial = match enter(app, op != OverHttp::Ping) {
         Ok(s) => s,
         Err(m) => return Outgoing::error(409, m),
     };
-    for route in &app.routes {
-        let Some(params) = route.matches(&r.method, &r.path) else {
-            continue;
-        };
-        let mut body = None;
-        let text = String::from_utf8_lossy(&r.body);
-        if !text.trim().is_empty() {
-            match serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) {
-                Ok(v) => body = Some(v),
-                Err(_) => return Outgoing::error(400, "送られた中身を読めません"),
+    match op {
+        OverHttp::Ping => match ping(app) {
+            Some(p) => Outgoing::json(200, &json!({ "ok": true, "broken": p.broken, "shown": p.shown })),
+            // 終わる途中なら 503。2 つ目の起動は、終わりかけのこちらを開かずに、新しく起動する
+            None => Outgoing::error(503, "Ludifolio を終了しています。"),
+        },
+        // 窓は GPUI が見張って、増えたら前に出す（-NoBrowser で窓がなければ数えるだけ）
+        OverHttp::Show => {
+            app.life().show_requests += 1;
+            Outgoing::json(200, &json!({ "ok": true }))
+        }
+        OverHttp::AsResults => {
+            let text = String::from_utf8_lossy(&r.body);
+            let body = if text.trim().is_empty() {
+                None
+            } else {
+                match serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) {
+                    Ok(v) => Some(v),
+                    Err(_) => return Outgoing::error(400, "送られた中身を読めません"),
+                }
+            };
+            match call_logged(app, "POST /api/as-results", || {
+                crate::updates::receive_as_results(app, body.as_ref())
+            }) {
+                Ok(count) => Outgoing::json(200, &json!({ "ok": true, "count": count })),
+                Err((status, m)) => Outgoing::error(status, &m),
             }
         }
-        let req = Req {
-            params,
-            query: r.query,
-            body,
-        };
-        let label = format!("{} {}", r.method, r.path);
-        return match call_logged(app, &label, || (route.handler)(app, &req)) {
-            Ok(reply) => Outgoing::json(reply.status, &reply.body),
-            Err((status, m)) => Outgoing::error(status, &m),
-        };
     }
-    Outgoing::error(404, "その操作はありません")
 }
 
-fn is_quit_or_cancel(path: &str) -> bool {
-    if path == "/api/quit" {
-        return true;
-    }
-    path.strip_prefix("/api/jobs/")
-        .and_then(|rest| rest.strip_suffix("/cancel"))
-        .is_some_and(|id| !id.is_empty() && !id.contains('/'))
-}
-
-// ---------- 土台の道順 ----------
-
-fn not_found_job() -> ApiResult {
-    Ok(Reply {
-        status: 404,
-        body: json!({ "error": "その処理はありません" }),
-    })
-}
+// ---------- 合図と裏の処理 ----------
 
 /// 合図の答え
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -513,46 +444,6 @@ pub fn ping(app: &App) -> Option<Pong> {
         broken: fsx::broken_copies(&app.paths.data_dir, app.started_at),
         shown,
     })
-}
-
-fn register_core(app: &mut App) {
-    app.route("GET", "/api/ping", |app, _| match ping(app) {
-        Some(p) => Ok(json!({ "ok": true, "broken": p.broken, "shown": p.shown }).into()),
-        // 終わる途中なら 503。2 つ目の起動は、終わりかけのこちらを開かずに、新しく起動する
-        None => Ok(Reply {
-            status: 503,
-            body: json!({ "error": "Ludifolio を終了しています。" }),
-        }),
-    });
-    // 2 つ目の起動が、開いている窓を前に出すよう頼む（窓は GPUI。-NoBrowser で窓がなければ数えるだけ）
-    app.route("POST", "/api/show", |app, _| {
-        app.life().show_requests += 1;
-        Ok(json!({ "ok": true }).into())
-    });
-    // 動いている処理があれば、区切りまで進むのを待ってから終わる（waiting が真）
-    app.route("POST", "/api/quit", |app, _| {
-        app.life().running = false;
-        Ok(json!({ "ok": true, "waiting": app.jobs.is_busy() }).into())
-    });
-    // 今動いている処理（なければ job が null）。/api/jobs/{id} より先に足す（current を id として読まないように）
-    app.route("GET", "/api/jobs/current", |app, _| {
-        let job = app.jobs.current().map(|j| {
-            let mut d = j.dto();
-            d["result"] = Value::Null;
-            d
-        });
-        Ok(json!({ "job": job }).into())
-    });
-    app.route("GET", "/api/jobs/{id}", |app, req| match job_status(app, &req.params["id"])? {
-        Some(v) => Ok(json!(v).into()),
-        None => not_found_job(),
-    });
-    app.route("POST", "/api/jobs/{id}/cancel", |app, req| {
-        if !job_cancel(app, &req.params["id"])? {
-            return not_found_job();
-        }
-        Ok(json!({ "ok": true }).into())
-    });
 }
 
 /// 裏の処理の様子（その処理がなければ None）。終わっていれば、後始末を済ませてから結果ごと返す
@@ -603,7 +494,6 @@ mod tests {
             Incoming {
                 method: method.into(),
                 path: path.into(),
-                query: HashMap::new(),
                 host: "127.0.0.1:18731".into(),
                 origin: String::new(),
                 token: app.token.clone(),
@@ -642,16 +532,28 @@ mod tests {
     }
 
     #[test]
-    fn routes_and_errors() {
+    fn only_three_paths() {
         let a = app();
         let o = req(&a, "GET", "/api/ping", "");
         assert_eq!(o.status, 200);
         assert_eq!(body(&o)["ok"], true);
         assert_eq!(req(&a, "GET", "/api/nope", "").status, 404);
-        assert_eq!(body(&req(&a, "GET", "/api/jobs/zzz", ""))["error"], "その処理はありません");
-        assert_eq!(body(&req(&a, "GET", "/api/jobs/current", "")), json!({ "job": null }));
-        assert_eq!(req(&a, "POST", "/api/jobs/zzz/cancel", "").status, 404);
-        assert_eq!(body(&req(&a, "POST", "/api/quit", "{ 壊れた"))["error"], "送られた中身を読めません");
+        // 前にあった道順も、ほかの形も 404
+        for (m, p) in [
+            ("GET", "/api/settings"),
+            ("GET", "/api/jobs/current"),
+            ("GET", "/api/jobs/zzz"),
+            ("POST", "/api/quit"),
+            ("GET", "/api/as-results"),
+            ("POST", "/api/ping"),
+            ("GET", "/api/ping/"),
+        ] {
+            assert_eq!(body(&req(&a, m, p, ""))["error"], "その操作はありません", "{m} {p}");
+        }
+        assert_eq!(
+            body(&req(&a, "POST", "/api/as-results", "{ 壊れた"))["error"],
+            "送られた中身を読めません"
+        );
         // 窓を前に出す頼みは数える（GPUI の窓が見張る）
         assert_eq!(body(&req(&a, "POST", "/api/show", "")), json!({ "ok": true }));
         req(&a, "POST", "/api/show", "");
@@ -662,13 +564,14 @@ mod tests {
     }
 
     #[test]
-    fn after_quit_only_reads_and_cancel() {
+    fn stopping_refuses_changes() {
         let a = app();
-        assert_eq!(body(&req(&a, "POST", "/api/quit", "")), json!({ "ok": true, "waiting": false }));
+        a.life().running = false;
         assert_eq!(req(&a, "GET", "/api/ping", "").status, 503);
-        assert_eq!(req(&a, "POST", "/api/other", "").status, 409);
-        assert_eq!(req(&a, "POST", "/api/jobs/abc/cancel", "").status, 404);
-        assert_eq!(req(&a, "GET", "/api/jobs/current", "").status, 200);
+        assert_eq!(req(&a, "POST", "/api/show", "").status, 409);
+        assert_eq!(req(&a, "POST", "/api/as-results", "{}").status, 409);
+        // 知らない道順は、終わる途中でも 404
+        assert_eq!(req(&a, "POST", "/api/other", "").status, 404);
     }
 
     #[test]
@@ -679,20 +582,10 @@ mod tests {
         while a.jobs.is_busy() {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        let o = body(&req(&a, "GET", &format!("/api/jobs/{id}"), ""));
-        assert_eq!(o["state"], "done");
-        assert_eq!(o["result"], json!({ "finished": 1 }));
-    }
-
-    #[test]
-    fn query_and_quit_paths() {
-        let q = parse_query("v=123&a=%E6%9E%B6+x&&b");
-        assert_eq!(q["v"], "123");
-        assert_eq!(q["a"], "架 x");
-        assert_eq!(q["b"], "");
-        assert!(is_quit_or_cancel("/api/quit"));
-        assert!(is_quit_or_cancel("/api/jobs/abc/cancel"));
-        assert!(!is_quit_or_cancel("/api/jobs//cancel"));
-        assert!(!is_quit_or_cancel("/api/jobs/a/b/cancel"));
+        let v = job_status(&a, &id).unwrap().unwrap();
+        assert_eq!(v.state, JobState::Done);
+        assert_eq!(v.result, json!({ "finished": 1 }));
+        assert!(job_status(&a, "zzz").unwrap().is_none());
+        assert!(!job_cancel(&a, "zzz").unwrap());
     }
 }

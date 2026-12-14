@@ -1,6 +1,6 @@
 // 画面から App の操作を呼ぶ。どれも型のある操作で、server::run を通して dispatch と同じく 1 つずつ順に動かす
 // （docs/dev/gpui-migration-design.md：最初は JSON の道順（/api/…）で呼び、画面ごとに型のある操作に置き換えた。
-// 道順は拡張機能など HTTP で来るもののために残っている）。
+// HTTP で受けるのは拡張機能と 2 つ目の起動が使う 3 本だけになった。docs/dev/http-three-paths-design.md）。
 // 待つことがある（フォルダを選ぶ窓など）ので、画面のスレッドでは呼ばず、裏のスレッドから呼ぶ
 
 use owned_app::bookmark_tools::{BackupsView, BulkAdd, BulkPreview, MovePreview, Restored};
