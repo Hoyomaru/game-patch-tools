@@ -1,5 +1,5 @@
 # push と pull request のたびに、次をチェックする。必須のチェックは js・build・rust・linux（ルールセット protect-main）。
-# - AS Patch Finder・拡張機能と手元の片付け（tools/clean.js）のテスト（node --test）・lint（Biome）・構文：Ubuntu（js）
+# - AS Patch Finder・拡張機能と手元の片付け（tools/clean.js）のテスト（node --test）・lint（Biome）・拡張機能の型（tsc）・構文：Ubuntu（js）
 # - Ludifolio のサーバー（Rust。server\。GPUI の画面を含む）の組み立てと、ターミナルの窓を持たない exe か（build）：Windows
 # - サーバーの書き方と Rust のテスト（rust）：Windows。サーバーのテストは全部ここ（HTTP の振る舞い・exe そのものの動き・GPUI の画面の計算も）
 #   GPUI はまっさらからの組み立てに約 10 分かかるので、rust-cache を必ず使う
@@ -56,6 +56,8 @@ jobs:
         run: node --test "tests/*.test.js"
       - name: JavaScript の lint（Biome。設定は biome.json。package.json は作らず、版を固定して npx で動かす）
         run: npx --yes @biomejs/biome@2.6.10 lint
+      - name: 拡張機能の JavaScript の型（tsc。設定は tsconfig.json。.js のまま JSDoc で確かめ、組み立てはしない）
+        run: npx --yes -p typescript@7.0.2 tsc -p tsconfig.json
       - name: JavaScript の構文
         run: for f in edge-extension/*.js tools/*.js; do node --check "$f"; done
 
