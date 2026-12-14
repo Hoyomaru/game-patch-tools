@@ -13,7 +13,9 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `CHANGELOG.md` | 版ごとの変わったこと。Release の説明はここから作る（下の「版を出す」） |
 | `.github/workflows/release.yml` | タグ `vX.Y.Z` の push で、Release を出して ZIP を付ける（下の「版を出す」） |
 | `docs/` | 使い方のページ（作業ごと。目次は `docs/README.md`） |
-| `docs/images/` | README と docs の画像。作品名・表紙・番号はすべて作り物で撮る。名前に版を入れる（`main-3.1.png` なら 3.1 の画面） |
+| `docs/images/` | README と docs の画像。画面の画像は、作品名・表紙・番号をすべて作り物で撮り、名前に版を入れる（`main-3.1.png` なら 3.1 の画面）。`banner.png` は README の頭のバナー、`logo.svg` はロゴ（白い線の L）の元 |
+| `server/crates/bin/build.rs`・`server/crates/bin/assets/ludifolio.ico` | exe に入れるアイコンと名前（Windows で組み立てるときだけ。GPUI は窓のアイコンも exe の番号 1 のアイコンから読む） |
+| `tools/make-icon.py` | `ludifolio.ico` と拡張機能のアイコン（`edge-extension/icons/icon*.png`）を作り直す（Python と Pillow が要る）。ロゴの形を変えたら、`logo.svg` とこのファイルの点を両方直す |
 | `docs/dev/` | 開発の設計の記録（今は `gpui-migration-design.md`） |
 | `Ludifolio.exe` | Ludifolio の本体（`server/` を組み立てた物。GPUI の窓を開き、ターミナルの窓は出さない）。Release の ZIP に入っている。git には入らない |
 | `Ludifolio.bat` | git で入れたときの起動用（`owned-start.ps1` を呼ぶ。日本語の名前は .bat に書かない） |

@@ -1,3 +1,5 @@
+![Ludifolio — 持っているゲームと、その更新を、ひと目で。](docs/images/banner.png)
+
 # Ludifolio
 
 A Windows app and Edge extension that checks which games you already own and finds new versions and patches for them.
