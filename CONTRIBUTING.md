@@ -11,6 +11,8 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `README.md` | 入口（何のツールか・ダウンロード・はじめての 5 分・リンク） |
 | `CONTRIBUTING.md` | この手引き（ファイルの役割・文字コード・テスト・版を出す・片付け） |
 | `CHANGELOG.md` | 版ごとの変わったこと。Release の説明はここから作る（下の「版を出す」） |
+| `.github/dependabot.yml`・`.github/workflows/dependabot-auto-merge.yml` | GitHub Actions の版を毎月まとめて上げる PR（Dependabot）と、その PR に auto-merge を付ける仕組み。メジャーの更新は付けずに残すので、中身を見てから手でマージする |
+| `tests/` | JavaScript のテスト（`node --test`。下の「テスト」）。`as-patch-finder.test.js` は AS Patch Finder の「解析」、`apf-extension.test.js` は `apf-shim.js` と `background.js` の通信の受け口と版の受け渡し、`bookmark-ops.test.js` はブックマーク係の `ops.js`、`clean.test.js` は `tools/clean.js` |
 | `.github/workflows/release.yml` | タグ `vX.Y.Z` の push で、Release を出して ZIP を付ける（下の「版を出す」） |
 | `docs/` | 使い方のページ（作業ごと。目次は `docs/README.md`。困ったときに見る所と不具合の知らせ方は `docs/troubleshooting.md`） |
 | `server/about.toml`・`server/about.hbs` | Release の ZIP に入れるライセンスの一覧（`THIRD-PARTY-LICENSES.html`）を `cargo about` で作るときの設定（使ってよいライセンス）とひな形。新しい依存のライセンスが `accepted` になければ、CI の `build` が落ちる。足してよいかを確かめてから足す |
@@ -130,6 +132,6 @@ git config --global alias.gone "!git fetch --prune --quiet && git for-each-ref -
 
 ## 拡張機能（AS Patch Finder・ブックマーク係）の更新の出し方
 
-- `edge-extension/manifest.json` の `version` を上げます。Ludifolio はこの版を AS・DLsite を開く URL に付けるので、↻ を押し忘れた拡張機能は「古いままです」と知らせます。`server/Cargo.toml` の `[workspace.package]` の `version` も同じ版にします（exe の版。新しい版の知らせは、これと GitHub のタグを比べます）
+- `edge-extension/manifest.json` の `version` を上げます。Ludifolio はこの版を AS・DLsite を開く URL に付けるので、「再読み込み」を押し忘れた拡張機能は「古いままです」と知らせます。`server/Cargo.toml` の `[workspace.package]` の `version` も同じ版にします（exe の版。新しい版の知らせは、これと GitHub のタグを比べます）
 - `manifest.json` の `key`（3.1.0 で入れた公開鍵）は消さない・作り直さないでください。拡張機能の ID（`kdgnakgbjhejkflgkjcnodfoloahhdjn`）はこれで決まり、変わると使っている人の保存が読めなくなります（`server/crates/core/tests/repo_files.rs` が確かめます）。秘密鍵は `.crx` に固めるときしか要らないので、持っていません
 - AS Patch Finder の本体は `edge-extension/apf.js` です（Tampermonkey 版の `as-patch-finder.user.js` は消しました）
