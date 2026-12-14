@@ -1,12 +1,8 @@
 // 「照らし合わせ」の画面の中身（描かない計算）。テストはこのファイルの下
 
-#[cfg(test)]
-use crate::library_model::{date, text};
 use crate::library_model::{date_of, fold};
 use chrono::NaiveDateTime;
 use owned_app::check::{CheckRowView, CheckView};
-#[cfg(test)]
-use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 /// 行の AS の欄（AS の結果があるとき）
@@ -64,31 +60,6 @@ impl Row {
         }
     }
 
-    #[cfg(test)]
-    pub fn from_value(v: &Value) -> Row {
-        let a = &v["as"];
-        Row {
-            code: text(&v["code"]),
-            title: text(&v["title"]),
-            url: text(&v["url"]),
-            status: text(&v["status"]),
-            score: v["score"].as_f64().unwrap_or(0.),
-            how: text(&v["how"]),
-            confirmed: v["confirmed"].as_bool().unwrap_or(false),
-            match_name: text(&v["match"]),
-            match_path: text(&v["matchPath"]),
-            near: text(&v["near"]),
-            near_path: text(&v["nearPath"]),
-            as_cell: a.is_object().then(|| AsCell {
-                found: a["found"].as_bool().unwrap_or(false),
-                kind: text(&a["kind"]),
-                version: text(&a["version"]),
-                url: text(&a["url"]),
-            }),
-            default_delete: v["defaultDelete"].as_bool().unwrap_or(false),
-        }
-    }
-
     /// 手元の候補の場所（合っている候補か、いちばん近い候補）。なければ空
     pub fn path(&self) -> &str {
         if self.match_path.is_empty() {
@@ -134,26 +105,6 @@ impl Data {
             can_delete: v.can_delete,
             delete_note: v.delete_note.clone(),
             extension_version: v.extension_version.clone().unwrap_or_default(),
-        }
-    }
-
-    #[cfg(test)]
-    pub fn from_value(v: &Value) -> Data {
-        Data {
-            ran: v["ran"].as_bool().unwrap_or(false),
-            ran_at: date(&v["ranAt"]),
-            wish_count: v["wishCount"].as_i64().unwrap_or(0),
-            cand_count: v["candCount"].as_i64().unwrap_or(0),
-            rows: v["rows"]
-                .as_array()
-                .map(|a| a.iter().map(Row::from_value).collect())
-                .unwrap_or_default(),
-            bookmark_folder: text(&v["bookmarkFolder"]),
-            game_dir_count: v["gameDirCount"].as_i64().unwrap_or(0),
-            threshold: v["threshold"].as_f64().unwrap_or(0.),
-            can_delete: v["canDelete"].as_bool().unwrap_or(false),
-            delete_note: text(&v["deleteNote"]),
-            extension_version: text(&v["extensionVersion"]),
         }
     }
 
@@ -303,7 +254,6 @@ pub fn delete_lines(folder: &str, maybe: usize, hidden: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn row(code: &str, status: &str, score: f64) -> Row {
         Row {
@@ -316,28 +266,9 @@ mod tests {
         }
     }
 
+    /// GET /api/check の中身（型）から、画面で使う形にする
     #[test]
-    fn reads_rows() {
-        let d = Data::from_value(&json!({
-            "ran": true, "ranAt": "2026-12-01T10:20:30", "wishCount": 3, "candCount": 9, "threshold": 0.6,
-            "rows": [
-                { "code": "RJ01000001", "title": "架空の作品", "status": "maybe", "score": 0.7, "how": "名前",
-                  "match": "", "matchPath": "", "near": "架空", "nearPath": "X:\\g\\架空", "as": null, "defaultDelete": false },
-                { "code": "RJ01000002", "title": "", "status": "notowned", "score": 0,
-                  "as": { "found": true, "kind": "", "version": "v1.1", "url": "https://example.invalid/t" } },
-            ],
-        }));
-        assert!(d.ran && d.ran_at.is_some());
-        assert_eq!(d.rows[0].path(), "X:\\g\\架空");
-        assert!(d.rows[0].has_cand() && d.rows[0].as_cell.is_none());
-        assert!(!d.rows[1].has_cand());
-        assert!(d.has_as());
-        assert_eq!(as_text(d.rows[1].as_cell.as_ref().unwrap()), "見つかった v1.1");
-    }
-
-    /// 型から読んだものと、同じ中身を JSON（GET /api/check の形）にして読んだものが同じ
-    #[test]
-    fn from_view_same_as_json() {
+    fn reads_view() {
         let row = CheckRowView {
             code: "RJ01000001".into(),
             title: "架空の作品".into(),
@@ -350,12 +281,7 @@ mod tests {
             match_path: String::new(),
             near: "架空".into(),
             near_path: "X:\\g\\架空".into(),
-            as_cell: Some(owned_app::updates::AsCellView {
-                found: true,
-                kind: String::new(),
-                version: "v1.1".into(),
-                url: String::new(),
-            }),
+            as_cell: None,
             default_delete: false,
         };
         let v = CheckView {
@@ -368,10 +294,17 @@ mod tests {
             rows: vec![
                 row.clone(),
                 CheckRowView {
-                    status: "owned".into(),
-                    score: 1.0,
-                    as_cell: None,
-                    default_delete: true,
+                    code: "RJ01000002".into(),
+                    status: "notowned".into(),
+                    score: 0.,
+                    near: String::new(),
+                    near_path: String::new(),
+                    as_cell: Some(owned_app::updates::AsCellView {
+                        found: true,
+                        kind: String::new(),
+                        version: "v1.1".into(),
+                        url: "https://example.invalid/t".into(),
+                    }),
                     ..row
                 },
             ],
@@ -382,9 +315,20 @@ mod tests {
             delete_note: String::new(),
             extension_version: Some("3.1.0".into()),
         };
-        let (a, b) = (Data::from_view(&v), Data::from_value(&serde_json::to_value(&v).unwrap()));
-        assert_eq!(a, b);
-        assert_eq!(a.rows[1].score, 1.0);
+        let d = Data::from_view(&v);
+        assert!(d.ran && d.ran_at.is_some());
+        assert_eq!((d.wish_count, d.cand_count, d.game_dir_count), (3, 9, 2));
+        assert_eq!(d.extension_version, "3.1.0");
+        assert_eq!(d.rows[0].path(), "X:\\g\\架空");
+        assert!(d.rows[0].has_cand() && d.rows[0].as_cell.is_none());
+        assert!(!d.rows[1].has_cand());
+        assert!(d.has_as());
+        assert_eq!(as_text(d.rows[1].as_cell.as_ref().unwrap()), "見つかった v1.1");
+        let none = CheckView {
+            extension_version: None,
+            ..v
+        };
+        assert_eq!(Data::from_view(&none).extension_version, "");
     }
 
     #[test]

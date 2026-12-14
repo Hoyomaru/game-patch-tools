@@ -1,12 +1,9 @@
 // 「ブックマーク」の画面の、読み取りと表示の形を作る関数（画面に頼らない。テストする）。
 
 use crate::bookmark_ops::file_label;
-#[cfg(test)]
-use crate::library_model::text;
 use crate::library_model::{date, when_text};
 use chrono::NaiveDateTime;
 use owned_app::bookmark_tools::{BackupsView, BulkPreview, Restored};
-use serde_json::Value;
 
 /// バックアップ 1 つ
 #[derive(Clone, Debug, PartialEq)]
@@ -31,31 +28,10 @@ impl Backups {
                 .iter()
                 .map(|b| Backup {
                     name: b.name.clone(),
-                    at: date(&Value::String(b.at.clone())),
+                    at: date(&b.at),
                 })
                 .collect(),
             targets: v.targets.clone(),
-        }
-    }
-
-    #[cfg(test)]
-    pub fn from_value(v: &Value) -> Backups {
-        Backups {
-            items: v["items"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .map(|b| Backup {
-                            name: text(&b["name"]),
-                            at: date(&b["at"]),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-            targets: v["targets"]
-                .as_array()
-                .map(|a| a.iter().filter_map(|t| t.as_str().map(str::to_string)).collect())
-                .unwrap_or_default(),
         }
     }
 }
@@ -145,25 +121,42 @@ pub fn append_text(cur: &str, add: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Backups, append_text, is_edge, nothing_text, preview_lines, restore_lines, restore_result};
+    use super::{Backup, Backups, append_text, is_edge, nothing_text, preview_lines, restore_lines, restore_result};
     use chrono::NaiveDateTime;
     use owned_app::bookmark_tools::{BackupView, BackupsView, BulkPreview, Restored};
-    use serde_json::json;
+
+    fn at(s: &str) -> NaiveDateTime {
+        NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S").unwrap()
+    }
 
     fn now() -> NaiveDateTime {
-        NaiveDateTime::parse_from_str("2026-12-01T10:00:00", "%Y-%m-%dT%H:%M:%S").unwrap()
+        at("2026-12-01T10:00:00")
     }
 
     const EDGE: &str = "C:\\Users\\u\\AppData\\Local\\Microsoft\\Edge\\User Data\\Default\\Bookmarks";
 
+    /// GET /api/backups の中身（型）から、画面で使う形にする
     #[test]
     fn reads_backups() {
-        let b = Backups::from_value(&json!({
-            "items": [{ "name": "Bookmarks-Edge-20261201-090000.json", "at": "2026-12-01T09:00:00" }],
-            "targets": [EDGE, "D:\\b.json"]
-        }));
-        assert_eq!(b.items.len(), 1);
-        assert_eq!(b.targets.len(), 2);
+        let v = BackupsView {
+            items: vec![BackupView {
+                name: "Bookmarks-Edge-20261201-090000.json".into(),
+                at: "2026-12-01T09:00:00".into(),
+                browser: "Edge".into(),
+                size: 120,
+            }],
+            targets: vec![EDGE.into(), "D:\\b.json".into()],
+            dir: "X:\\data\\bookmark-backups".into(),
+        };
+        let b = Backups::from_view(&v);
+        assert_eq!(
+            b.items,
+            vec![Backup {
+                name: "Bookmarks-Edge-20261201-090000.json".into(),
+                at: Some(at("2026-12-01T09:00:00")),
+            }]
+        );
+        assert_eq!(b.targets, vec![EDGE.to_string(), "D:\\b.json".into()]);
     }
 
     #[test]
@@ -198,8 +191,11 @@ mod tests {
     fn restore_texts() {
         assert!(is_edge(EDGE));
         assert!(!is_edge("D:\\b.json"));
-        let b = Backups::from_value(&json!({ "items": [{ "name": "Bookmarks-1.json", "at": "2026-11-30T08:00:00" }] }));
-        let lines = restore_lines(&b.items[0], EDGE, now());
+        let b = Backup {
+            name: "Bookmarks-1.json".into(),
+            at: Some(at("2026-11-30T08:00:00")),
+        };
+        let lines = restore_lines(&b, EDGE, now());
         assert_eq!(lines[0], "バックアップ：Bookmarks-1.json（昨日 8:00）");
         assert_eq!(lines[1], "戻し先：Edge（Default）");
         assert!(lines[2].starts_with("Edge のブックマークは"));
@@ -219,24 +215,6 @@ mod tests {
             before: "Bookmarks-2.json".into(),
         });
         assert!(t.starts_with("戻しました（戻す前の分は Bookmarks-2.json"));
-    }
-
-    /// 型から読んだものと、同じ中身を JSON（GET /api/backups の形）にして読んだものが同じ
-    #[test]
-    fn from_view_same_as_json() {
-        let v = BackupsView {
-            items: vec![BackupView {
-                name: "Bookmarks-Edge-20261201-090000.json".into(),
-                at: "2026-12-01T09:00:00".into(),
-                browser: "Edge".into(),
-                size: 120,
-            }],
-            targets: vec![EDGE.into()],
-            dir: "X:\\data\\bookmark-backups".into(),
-        };
-        let (a, b) = (Backups::from_view(&v), Backups::from_value(&serde_json::to_value(&v).unwrap()));
-        assert_eq!(a, b);
-        assert!(a.items[0].at.is_some());
     }
 
     #[test]
