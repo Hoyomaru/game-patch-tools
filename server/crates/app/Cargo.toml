@@ -13,6 +13,7 @@ name = "owned_app"
 chrono.workspace = true
 fancy-regex.workspace = true
 regex.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 zip.workspace = true
 # 中身（判定など）と OS の部品（Windows の API と、ほかの OS でテストするための代わり）

@@ -20,8 +20,9 @@ use gpui_kit::component::radio::Radio;
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use owned_app::import::{ImportChoice, NewVersion, NewVersionPreview};
 use owned_app::shell::FileKind;
-use serde_json::{Value, json};
+use owned_app::updates::NamePreview;
 use std::time::Duration;
 
 /// AS で調べている途中に、結果が届いたかを見に行く間（web と同じ）
@@ -67,7 +68,13 @@ enum Shown {
     Hint(String),
     Error(String),
     /// サーバーの下見の答え
-    Ok(Value),
+    Ok(Answer),
+}
+
+/// 下見の答え（版を書き換える・新しい版を取り込む）
+enum Answer {
+    Rename(NamePreview),
+    Import(NewVersionPreview),
 }
 
 /// 下見の結果。key（下見した版・選んだもの）が今と違えば、決めるボタンは押せない
@@ -127,8 +134,8 @@ impl JobPage for UpdatesPage {
 }
 
 /// 下見の答えから：古い版をごみ箱へ送れないのに、送る（消す）を選んでいる
-fn need_hard(p: &Value, old: Old) -> bool {
-    old == Old::Recycle && !p["oldCanRecycle"].as_bool().unwrap_or(false)
+fn need_hard(p: &Answer, old: Old) -> bool {
+    matches!(p, Answer::Import(p) if old == Old::Recycle && !p.old_can_recycle)
 }
 
 impl UpdatesPage {
@@ -180,11 +187,11 @@ impl UpdatesPage {
         self.load_error = None;
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx.background_executor().spawn(async move { api.get("/api/updates") }).await;
+            let r = cx.background_executor().spawn(async move { api.updates() }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match r {
                     Ok(v) => {
-                        this.set_data(Data::from_value(&v), cx);
+                        this.set_data(Data::from_view(&v), cx);
                         // AS で調べている途中なら（別の画面から戻ってきたときも）、届くのを待ち続ける
                         this.poll(window, cx);
                     }
@@ -237,10 +244,10 @@ impl UpdatesPage {
                     continue;
                 }
                 let a = api.clone();
-                let Ok(v) = cx.background_executor().spawn(async move { a.get("/api/updates") }).await else {
+                let Ok(v) = cx.background_executor().spawn(async move { a.updates() }).await else {
                     continue;
                 };
-                let d = Data::from_value(&v);
+                let d = Data::from_view(&v);
                 let changed = d.received_at.is_some() && d.received_at != last;
                 if changed {
                     last = d.received_at;
@@ -280,10 +287,9 @@ impl UpdatesPage {
 
     fn check(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.status = None;
-        job::start(
+        job::start_with(
             self,
-            "/api/updates/check",
-            json!({}),
+            |api: &Api| api.start_check(),
             "ゲームフォルダを調べています…",
             window,
             cx,
@@ -326,12 +332,12 @@ impl UpdatesPage {
                     let bytes = std::fs::read(path).map_err(|e| format!("読めません: {e}"))?;
                     let text = String::from_utf8_lossy(&bytes);
                     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-                    let res = api.call("POST", "/api/updates/import", Some(&json!({ "text": text })))?;
+                    let count = api.import_tsv(text)?;
                     let name = std::path::Path::new(path)
                         .file_name()
                         .map(|n| n.to_string_lossy().to_string())
                         .unwrap_or_default();
-                    Ok::<_, String>(Some((name, res["count"].as_i64().unwrap_or(0))))
+                    Ok::<_, String>(Some((name, count)))
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -402,14 +408,15 @@ impl UpdatesPage {
         let Some(code) = self.open.clone() else { return };
         let version = self.version.read(cx).value().to_string();
         let key = self.preview_key(cx);
-        let (path, body) = match self.mode {
+        let import = match self.mode {
             Mode::Detail => return,
-            Mode::Edit => ("/api/updates/preview", json!({ "code": code, "version": version })),
+            Mode::Edit => None,
             Mode::Import if self.imp.source.is_empty() => return,
-            Mode::Import => (
-                "/api/updates/new-version/preview",
-                json!({ "code": code, "source": self.imp.source, "version": version }),
-            ),
+            Mode::Import => Some(NewVersion {
+                code: code.clone(),
+                source: self.imp.source.clone(),
+                version: version.clone(),
+            }),
         };
         if version.trim().is_empty() {
             self.preview = Some(Preview {
@@ -428,7 +435,12 @@ impl UpdatesPage {
             }
             let r = cx
                 .background_executor()
-                .spawn(async move { api.call("POST", path, Some(&body)) })
+                .spawn(async move {
+                    match import {
+                        Some(nv) => api.preview_new_version(&nv).map(Answer::Import),
+                        None => api.preview_rename(&code, &version).map(Answer::Rename),
+                    }
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.seq != seq {
@@ -453,7 +465,7 @@ impl UpdatesPage {
     }
 
     /// 下見が今の選び方で済んでいて、決めてよいか
-    fn ready(&self, cx: &App) -> Option<&Value> {
+    fn ready(&self, cx: &App) -> Option<&Answer> {
         let p = self.preview.as_ref().filter(|p| p.key == self.preview_key(cx))?;
         let Shown::Ok(v) = &p.shown else { return None };
         (self.mode != Mode::Import || !need_hard(v, self.imp.old) || self.imp.hard).then_some(v)
@@ -475,10 +487,9 @@ impl UpdatesPage {
         self.renaming = true;
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let body = json!({ "code": code, "version": version });
             let r = cx
                 .background_executor()
-                .spawn(async move { api.call("POST", "/api/updates/rename", Some(&body)) })
+                .spawn(async move { api.rename_version(&code, &version) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.renaming = false;
@@ -486,7 +497,7 @@ impl UpdatesPage {
                     Ok(v) => {
                         this.mode = Mode::Detail;
                         this.preview = None;
-                        this.status = Some((format!("名前を変えました：{}", text(&v["newName"])), true));
+                        this.status = Some((format!("名前を変えました：{}", v.new_name), true));
                         this.load(window, cx);
                     }
                     Err(e) => this.row_error = Some(e),
@@ -500,18 +511,12 @@ impl UpdatesPage {
     fn undo(&mut self, log: String, window: &mut Window, cx: &mut Context<Self>) {
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx
-                .background_executor()
-                .spawn(async move { api.call("POST", "/api/updates/undo", Some(&json!({ "log": log }))) })
-                .await;
+            let r = cx.background_executor().spawn(async move { api.undo_rename(&log) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.status = Some(match r {
-                    Ok(v) if v["done"].as_bool() == Some(true) => ("名前を元に戻しました。".into(), true),
+                    Ok(v) if v.done > 0 => ("名前を元に戻しました。".into(), true),
                     Ok(v) => {
-                        let why: Vec<String> = v["skipped"]
-                            .as_array()
-                            .map(|a| a.iter().map(|x| text(&x["reason"])).collect())
-                            .unwrap_or_default();
+                        let why: Vec<String> = v.skipped.into_iter().map(|s| s.reason).collect();
                         let why = if why.is_empty() {
                             "理由が分かりません".into()
                         } else {
@@ -575,17 +580,21 @@ impl UpdatesPage {
             return;
         }
         let Some(code) = self.open.clone() else { return };
-        let body = json!({
-            "code": code, "source": self.imp.source, "version": self.version.read(cx).value().to_string(),
-            "old": self.imp.old.value(), "archive": if self.imp.archive_recycle { "recycle" } else { "keep" },
-            "hard": if self.imp.hard { "yes" } else { "no" },
-        });
+        let nv = NewVersion {
+            code,
+            source: self.imp.source.clone(),
+            version: self.version.read(cx).value().to_string(),
+        };
+        let choice = ImportChoice {
+            recycle_old: self.imp.old == Old::Recycle,
+            recycle_archive: self.imp.archive_recycle,
+            hard: self.imp.hard,
+        };
         self.row_error = None;
         self.status = None;
-        job::start(
+        job::start_with(
             self,
-            "/api/updates/new-version",
-            body,
+            move |api: &Api| api.start_new_version(&nv, choice),
             "新しい版を取り込んでいます…",
             window,
             cx,
@@ -610,13 +619,11 @@ impl UpdatesPage {
 
     // ---------- フォルダを開く ----------
 
-    fn post_quiet(&mut self, path: &'static str, body: Value, window: &mut Window, cx: &mut Context<Self>) {
+    /// 開くだけの操作（失敗したときだけ知らせる）
+    fn open_quiet(&mut self, open: impl FnOnce(&Api) -> Result<(), String> + Send + 'static, window: &mut Window, cx: &mut Context<Self>) {
         let api = self.api.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx
-                .background_executor()
-                .spawn(async move { api.call("POST", path, Some(&body)) })
-                .await;
+            let r = cx.background_executor().spawn(async move { open(&api) }).await;
             if let Err(e) = r {
                 let _ = this.update(cx, |this, cx| {
                     this.status = Some((e, false));
@@ -628,7 +635,7 @@ impl UpdatesPage {
     }
 
     fn open_folder(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.post_quiet("/api/open-folder", json!({ "path": path }), window, cx);
+        self.open_quiet(move |api| api.open_folder(&path), window, cx);
     }
 
     // ---------- 描く ----------
@@ -712,7 +719,8 @@ impl UpdatesPage {
                         .when(!dir.is_empty(), |b| {
                             b.child(Button::new("open-backup").label("退避先を開く").xsmall().on_click(cx.listener(
                                 move |this, _, window, cx| {
-                                    this.post_quiet("/api/save-backups/open-folder", json!({ "dir": dir }), window, cx)
+                                    let dir = dir.clone();
+                                    this.open_quiet(move |api| api.open_save_backups(&dir), window, cx)
                                 },
                             )))
                         })
@@ -991,7 +999,7 @@ impl UpdatesPage {
     }
 
     /// 下見の答え（または理由）を出す
-    fn preview_lines(&self, ok: impl Fn(&Value) -> Vec<Div>) -> Vec<Div> {
+    fn preview_lines(&self, ok: impl Fn(&Answer) -> Vec<Div>) -> Vec<Div> {
         match self.preview.as_ref().map(|p| &p.shown) {
             None => Vec::new(),
             Some(Shown::Hint(t)) => vec![ui::faint(t.clone())],
@@ -1015,11 +1023,12 @@ impl UpdatesPage {
         Self::panel()
             .child(ui::label("フォルダ名の版を書き換える"))
             .child(div().w(px(220.)).child(Input::new(&self.version)))
-            .children(self.preview_lines(|p| {
-                vec![
-                    ui::faint(text(&p["oldName"])),
-                    div().child(format!("↓ {}", text(&p["newName"]))).font_weight(FontWeight::SEMIBOLD),
-                ]
+            .children(self.preview_lines(|p| match p {
+                Answer::Rename(p) => vec![
+                    ui::faint(p.old_name.clone()),
+                    div().child(format!("↓ {}", p.new_name)).font_weight(FontWeight::SEMIBOLD),
+                ],
+                Answer::Import(_) => Vec::new(),
             }))
             .child(
                 ui::buttons()
@@ -1046,7 +1055,7 @@ impl UpdatesPage {
             Some(Preview { shown: Shown::Ok(p), key }) if *key == self.preview_key(cx) => Some(p),
             _ => None,
         };
-        let is_archive = shown.is_some_and(|p| p["sourceIsArchive"].as_bool().unwrap_or(false));
+        let is_archive = shown.is_some_and(|p| matches!(p, Answer::Import(p) if p.source_is_archive));
         let hard_needed = shown.is_some_and(|p| need_hard(p, imp.old));
         let (old, archive) = (imp.old, imp.archive_recycle);
         Self::panel()
@@ -1111,8 +1120,9 @@ impl UpdatesPage {
                 )
             })
             .when(!imp.source.is_empty(), |d| {
-                d.children(self.preview_lines(|p| {
-                    m::import_plan_lines(p, old, archive).into_iter().map(|t| div().child(t)).collect()
+                d.children(self.preview_lines(|p| match p {
+                    Answer::Import(p) => m::import_plan_lines(p, old, archive).into_iter().map(|t| div().child(t)).collect(),
+                    Answer::Rename(_) => Vec::new(),
                 }))
             })
             .child(

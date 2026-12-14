@@ -3,11 +3,13 @@
 // （docs/dev/gpui-migration-design.md：最初は JSON のまま。画面ごとに型のある操作に置き換える）。
 // どちらも待つことがある（フォルダを選ぶ窓など）ので、画面のスレッドでは呼ばず、裏のスレッドから呼ぶ
 
+use owned_app::import::{ImportChoice, NewVersion, NewVersionPreview};
 use owned_app::jobs::JobView;
 use owned_app::library::{Launch, LibraryView};
 use owned_app::server::{self, ApiError, App, Incoming};
 use owned_app::settings::{BrowserBookmarks, Settings, SettingsPatch};
 use owned_app::shell::FileKind;
+use owned_app::updates::{NamePreview, Renamed, Undone, UpdatesView};
 use owned_app::version_check::{Action, View};
 use serde_json::Value;
 use std::sync::Arc;
@@ -127,6 +129,60 @@ impl Api {
     /// 表紙を取る裏の処理を始める。答えは処理の id
     pub fn start_covers(&self) -> Result<String, String> {
         self.run("表紙を取る", true, owned_app::library::start_covers)
+    }
+
+    // ---------- 更新 ----------
+
+    pub fn updates(&self) -> Result<UpdatesView, String> {
+        self.run("更新を読む", false, owned_app::updates::view)
+    }
+
+    /// 持っている作品を集める裏の処理を始める（終わったら AS Patch Finder に渡す URL ができる）。答えは処理の id
+    pub fn start_check(&self) -> Result<String, String> {
+        self.run("AS で更新を調べる", true, owned_app::updates::start_check)
+    }
+
+    /// AS Patch Finder で保存した結果（TSV の中身）を読み込む。答えは作品の数
+    pub fn import_tsv(&self, text: &str) -> Result<usize, String> {
+        self.run("AS の結果を読み込む", true, |app| owned_app::updates::import_tsv(app, text))
+    }
+
+    /// フォルダ名の版を直したときの名前（変えない）
+    pub fn preview_rename(&self, code: &str, version: &str) -> Result<NamePreview, String> {
+        self.run("フォルダ名の版を下見する", true, |app| {
+            owned_app::updates::preview_rename(app, code, version)
+        })
+    }
+
+    /// フォルダ名の版を直す
+    pub fn rename_version(&self, code: &str, version: &str) -> Result<Renamed, String> {
+        self.run("フォルダ名の版を直す", true, |app| {
+            owned_app::updates::rename_version(app, code, version)
+        })
+    }
+
+    /// フォルダ名を変えた記録で元に戻す
+    pub fn undo_rename(&self, log: &str) -> Result<Undone, String> {
+        self.run("フォルダ名を戻す", true, |app| owned_app::updates::undo_rename(app, log))
+    }
+
+    /// 新しい版を取り込んだら何が起きるか（変えない）
+    pub fn preview_new_version(&self, nv: &NewVersion) -> Result<NewVersionPreview, String> {
+        self.run("新しい版の取り込みを下見する", true, |app| {
+            owned_app::import::preview_new_version(app, nv)
+        })
+    }
+
+    /// 新しい版を取り込む裏の処理を始める。答えは処理の id
+    pub fn start_new_version(&self, nv: &NewVersion, choice: ImportChoice) -> Result<String, String> {
+        self.run("新しい版を取り込む", true, |app| {
+            owned_app::import::start_new_version(app, nv, choice)
+        })
+    }
+
+    /// セーブの退避先をエクスプローラーで開く
+    pub fn open_save_backups(&self, dir: &str) -> Result<(), String> {
+        self.run("退避先を開く", true, |app| owned_app::tools::open_save_backups(app, dir))
     }
 
     // ---------- 裏の処理 ----------

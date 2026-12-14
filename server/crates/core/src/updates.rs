@@ -502,17 +502,51 @@ fn is_https(url: &str) -> bool {
 
 /// 画面に渡す形。suggested は「版を ○○ に」に入れる版。undo_log はこの作品の版を直したときの記録（「戻す」に使う）。
 /// スレッドの URL は https のものだけ渡す（javascript: などを画面のリンクにしない）
-fn update_dto(r: &UpdateRow, undo_log: &str) -> Value {
-    json!({
-        "code": r.code, "title": r.title, "name": r.name, "path": r.path, "isArchive": r.is_archive,
-        "localVer": r.local_ver, "folderVer": r.folder_ver, "latest": r.latest,
-        "url": if is_https(&r.url) { r.url.as_str() } else { "" }, "fixed": r.fixed, "undoLog": undo_log,
-        "suggested": if r.latest.is_empty() { String::new() } else { folder_version_text(&r.latest) },
-    })
+/// 更新の画面の 1 行（持っている作品のうち、AS に手元より新しい版があるもの）
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateRowView {
+    pub code: String,
+    pub title: String,
+    pub name: String,
+    pub path: String,
+    pub is_archive: bool,
+    pub local_ver: String,
+    pub folder_ver: String,
+    pub latest: String,
+    /// AS のページ（https でなければ空）
+    pub url: String,
+    /// フォルダ名の版を AS の最新にした（直した）
+    pub fixed: bool,
+    /// 名前を戻すための記録（なければ空）
+    pub undo_log: String,
+    /// フォルダ名に入れる版の案（AS の最新から）
+    pub suggested: String,
+}
+
+fn update_dto(r: &UpdateRow, undo_log: &str) -> UpdateRowView {
+    UpdateRowView {
+        code: r.code.clone(),
+        title: r.title.clone(),
+        name: r.name.clone(),
+        path: r.path.clone(),
+        is_archive: r.is_archive,
+        local_ver: r.local_ver.clone(),
+        folder_ver: r.folder_ver.clone(),
+        latest: r.latest.clone(),
+        url: if is_https(&r.url) { r.url.clone() } else { String::new() },
+        fixed: r.fixed,
+        undo_log: undo_log.to_string(),
+        suggested: if r.latest.is_empty() {
+            String::new()
+        } else {
+            folder_version_text(&r.latest)
+        },
+    }
 }
 
 /// 更新の行（AS の結果がまだない・持っている作品がないときは空）。AS の結果の形が違えば Err
-pub fn update_dtos(st: &WebState) -> Result<Vec<Value>, String> {
+pub fn update_dtos(st: &WebState) -> Result<Vec<UpdateRowView>, String> {
     if st.received_at.is_none() || st.owned.is_empty() {
         return Ok(Vec::new());
     }
