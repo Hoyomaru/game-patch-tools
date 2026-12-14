@@ -1,21 +1,15 @@
 // 重なった作品を片付ける処理のうち、名前から番号と比べる名前を読む・組を作る・残すものを決める。
 // owned-dedupe.ps1 から。セーブ探しは saves.rs、消すは mod.rs にある。
 
-use crate::fsx;
-use crate::owned::{self, Links, leaf};
+use super::{DedupeGroup, DedupeItem, FILE_ATTRIBUTE_REPARSE_POINT, save_info, scan_of};
 use crate::pathsep::SEP;
-use crate::rename::{join, safe_file_name, strip_prefix_ci};
+use crate::rename::strip_prefix_ci;
 use crate::title::{ci_eq, ci_is_match};
-use chrono::{DateTime, Local};
 use fancy_regex::Regex;
 use platform::sys;
 use platform::sys::MetadataAttrs;
-use serde_json::{Value, json};
 use std::fs;
-use std::path::Path;
 use std::sync::LazyLock;
-use std::time::SystemTime;
-use super::{DedupeGroup, DedupeItem, FILE_ATTRIBUTE_REPARSE_POINT};
 
 // ---------- 名前から番号と比べる名前を読む ----------
 

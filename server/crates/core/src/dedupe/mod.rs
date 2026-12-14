@@ -13,9 +13,8 @@ use crate::fsx;
 use crate::owned::{self, Links, leaf};
 use crate::pathsep::SEP;
 use crate::rename::{join, safe_file_name, strip_prefix_ci};
-use crate::title::{ci_eq, ci_is_match};
-use chrono::{DateTime, Local};
-use fancy_regex::Regex;
+use crate::title::ci_eq;
+use chrono::Local;
 use platform::sys;
 use platform::sys::MetadataAttrs;
 use serde_json::{Value, json};
@@ -26,7 +25,6 @@ use std::time::SystemTime;
 
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-
 
 // ---------- ごみ箱・消す ----------
 
@@ -160,7 +158,6 @@ pub struct DedupeGroup {
     pub how: String,
     pub items: Vec<DedupeItem>,
 }
-
 
 #[derive(Debug, Default)]
 pub struct DeleteResult {

@@ -1,21 +1,19 @@
 // 重なった作品を片付ける処理のうち、ゲームの印・ゲームの本体の場所・セーブ探し（OwnedScan）・セーブを写す。
 // owned-dedupe.ps1 と、owned-identify.ps1 の Test-GameFolder から。組を作る・消すは mod.rs と group.rs にある。
 
+use super::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT};
 use crate::fsx;
-use crate::owned::{self, Links, leaf};
 use crate::pathsep::SEP;
-use crate::rename::{join, safe_file_name, strip_prefix_ci};
-use crate::title::{ci_eq, ci_is_match};
+use crate::rename::{join, strip_prefix_ci};
+use crate::title::ci_is_match;
 use chrono::{DateTime, Local};
 use fancy_regex::Regex;
 use platform::sys;
 use platform::sys::MetadataAttrs;
-use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
 use std::sync::LazyLock;
 use std::time::SystemTime;
-use super::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT};
 
 // ---------- ゲームの印・本体の場所 ----------
 
