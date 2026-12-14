@@ -5217,6 +5217,7 @@ dependencies = [
  "owned-core",
  "owned-gui",
  "owned-http",
+ "platform",
  "regex",
  "serde_json",
  "winresource",

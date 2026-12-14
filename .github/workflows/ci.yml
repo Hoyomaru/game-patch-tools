@@ -1,5 +1,5 @@
 # push と pull request のたびに、次をチェックする。必須のチェックは js・build・rust・linux（ルールセット protect-main）。
-# - AS Patch Finder・拡張機能のテスト（node --test）・lint（Biome）・構文：Ubuntu（js）
+# - AS Patch Finder・拡張機能と手元の片付け（tools/clean.js）のテスト（node --test）・lint（Biome）・構文：Ubuntu（js）
 # - Ludifolio のサーバー（Rust。server\。GPUI の画面を含む）の組み立てと、ターミナルの窓を持たない exe か（build）：Windows
 # - サーバーの書き方と Rust のテスト（rust）：Windows。サーバーのテストは全部ここ（HTTP の振る舞い・exe そのものの動き・GPUI の画面の計算も）
 #   GPUI はまっさらからの組み立てに約 10 分かかるので、rust-cache を必ず使う
@@ -57,7 +57,7 @@ jobs:
       - name: JavaScript の lint（Biome。設定は biome.json。package.json は作らず、版を固定して npx で動かす）
         run: npx --yes @biomejs/biome@2.6.10 lint
       - name: JavaScript の構文
-        run: for f in edge-extension/*.js; do node --check "$f"; done
+        run: for f in edge-extension/*.js tools/*.js; do node --check "$f"; done
 
   # サーバーの exe（server\target\release\owned-web.exe。Ludifolio.exe の名前で置くもの）を、ふだんと同じ release で組み立てる
   build:
@@ -111,20 +111,6 @@ jobs:
         with:
           workspaces: server
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # 手元の片付け（tools/clean.ps1）の構文。動かすのは Windows PowerShell 5.1 なので、5.1 で調べる（BOM は repo_files.rs が見る）。
-      # この段は Windows PowerShell 5.1 で動くので、中身は ASCII だけにする
-      - name: PowerShell の構文
-        if: env.CODE == 'true'
-        working-directory: .
-        shell: powershell
-        run: |
-          $n = 0
-          foreach ($f in Get-ChildItem -Recurse -Filter *.ps1 -File) {
-            $e = $null
-            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$e)
-            foreach ($x in $e) { Write-Host ('::error file={0},line={1}::{2}' -f $f.Name, $x.Extent.StartLineNumber, $x.Message); $n++ }
-          }
-          if ($n) { exit 1 }
       - name: 書き方（rustfmt）
         if: env.CODE == 'true'
         run: cargo fmt --check

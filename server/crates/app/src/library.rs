@@ -331,18 +331,12 @@ pub struct CollectOutput {
     unreadable: Vec<String>,
 }
 
-/// テスト用：ランチャー型のゲームの代わり。powershell（ランチャー）が ping（秒数ほど動く）を起動してすぐ終わる
+/// テスト用：ランチャー型のゲームの代わり。cmd（ランチャー）が ping（秒数ほど動く）を start で起動してすぐ終わる
 fn start_fake_launcher(seconds: u64) -> std::io::Result<(u32, Option<DateTime<Local>>)> {
     use platform::sys::HideWindow;
-    let child = std::process::Command::new("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-Command",
-            &format!(
-                "Start-Process ping.exe -ArgumentList '-n','{}','127.0.0.1' -WindowStyle Hidden",
-                seconds + 1
-            ),
-        ])
+    let n = (seconds + 1).to_string();
+    let child = std::process::Command::new("cmd.exe")
+        .args(["/d", "/c", "start", "/b", "ping.exe", "-n", &n, "127.0.0.1"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
