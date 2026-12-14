@@ -32,12 +32,13 @@ fn files_under(dir: &Path, skip: &dyn Fn(&str) -> bool, out: &mut Vec<PathBuf>) 
     }
 }
 
-/// git check-ignore に当たるもの（パスは根からの相対）
+/// git check-ignore に当たるもの（パスは根からの相対）。
+/// --no-index：もう git に入れた（add した）物も、.gitignore だけで見る（入れる前の手元と同じ答えにする）
 fn ignored(paths: &[String]) -> Vec<String> {
     let mut c = Command::new("git")
         .arg("-C")
         .arg(root())
-        .args(["check-ignore", "--stdin"])
+        .args(["check-ignore", "--no-index", "--stdin"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -189,4 +190,34 @@ fn extension_key_is_kept() {
         key.ends_with("yK4z2D34ss7qli6bl80PoqMJq8DTfuf1wwIDAQAB"),
         "edge-extension/manifest.json の key が 3.1.0 のものと違う"
     );
+}
+
+#[test]
+fn doc_links_point_to_committed_files() {
+    // It: README・CONTRIBUTING・docs の中の相対リンクの先があり、.gitignore に当たらない（リポジトリに入る）。
+    // docs/bookmarks.md が「Bookmarks*」に当たって入っておらず、GitHub と Pages でリンクが切れていたことがある
+    let mut pages = vec![root().join("README.md"), root().join("CONTRIBUTING.md")];
+    files_under(&root().join("docs"), &|n| n == "dev", &mut pages);
+    pages.retain(|p| p.extension().is_some_and(|e| e == "md"));
+    let link = regex::Regex::new(r"\]\(([^)#\s]+)(?:#[^)]*)?\)").unwrap();
+    let mut missing = Vec::new();
+    let mut targets = Vec::new();
+    for page in &pages {
+        let text = std::fs::read_to_string(page).unwrap();
+        for c in link.captures_iter(&text) {
+            let to = &c[1];
+            if to.contains(':') {
+                continue; // https: など
+            }
+            let path = page.parent().unwrap().join(to);
+            match path.canonicalize() {
+                Ok(p) => targets.push(rel(&p)),
+                Err(_) => missing.push(format!("{} → {to}", rel(page))),
+            }
+        }
+    }
+    assert_eq!(missing, Vec::<String>::new(), "リンクの先がない");
+    targets.sort();
+    targets.dedup();
+    assert_eq!(ignored(&targets), Vec::<String>::new(), "リンクの先が .gitignore に当たる");
 }

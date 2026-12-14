@@ -17,6 +17,8 @@ owned-library-notes.json
 covers/
 # ブックマークの写し（Windows の git は大文字・小文字を区別しないので、bookmarks.js のような名前も当たる。ソースに付けない）
 Bookmarks*
+# 使い方のページ（docs/bookmarks.md）は上に当たるので、docs の .md は外さない
+!/docs/*.md
 *.log
 dlsite-search-cache.json
 
