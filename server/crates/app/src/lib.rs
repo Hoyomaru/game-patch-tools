@@ -4,6 +4,7 @@
 pub mod args;
 pub mod bookmark_tools;
 pub mod check;
+pub mod edge_restore;
 pub mod import;
 pub mod library;
 pub mod relocate;

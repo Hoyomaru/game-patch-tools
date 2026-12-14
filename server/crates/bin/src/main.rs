@@ -6,20 +6,16 @@
 // 起動の引数は前の版（owned-web.ps1）と同じ（args.rs）。
 // 窓を持たない exe（ターミナルの窓を出さない）。この exe を「Ludifolio.exe」の名前で置いて使う。
 // 初めてのときは、デスクトップに「Ludifolio」のショートカットを置いて知らせる（shell::first_run_notice）。
-// 引数が「-Restore」で始まるときは、Edge のブックマークを戻す別プロセスとして動く（restore.rs）
 // 個人のデータは exe の横の data\ に置く（-DataDir で変えられる）。前は exe の横に直接置いていたので、
 // -DataDir がないときは、起動のたびに前の置き場に残っている物を data\ へ移す（owned_app::relocate）
 
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
 // 分け方（docs/dev/gpui-migration-design.md）：App の状態と道順・後始末・終わり方は crates/app、HTTP の受け口は crates/http、
-// 中身は crates/core。ここは起動（引数・置き場・二重起動の防止・待ち受ける port）と -Restore だけ
-mod restore;
-
-// restore.rs が今までどおり crate::fsx のように呼べるようにする
+// 中身は crates/core。ここは起動（引数・置き場・二重起動の防止・待ち受ける port）だけ
 use owned_app::{args, relocate, shell, web, winsys};
 use owned_core::pathsep::SEP;
-use owned_core::{bookmark_file, fsx, jobs, title, values};
+use owned_core::{fsx, jobs};
 
 use chrono::Local;
 use md5::{Digest, Md5};
@@ -38,10 +34,6 @@ fn main() {
     let started_at = Local::now().naive_local();
     let app_root = find_app_root();
     let raw: Vec<String> = std::env::args().skip(1).collect();
-    // 「-Restore」で始まれば、Edge のブックマークを戻す別プロセスとして動く（サーバーが自分の exe を起動する）
-    if restore::is_restore(&raw) {
-        std::process::exit(restore::main(&raw));
-    }
     let parsed = args::parse(raw);
     // 引数を読めないときも、記録はいつもの置き場に書く
     let (data_dir, no_browser) = match &parsed {

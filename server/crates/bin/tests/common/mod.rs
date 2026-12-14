@@ -1,5 +1,5 @@
 // exe そのもの（owned-web）を起動して確かめるテストの部品（前は tests/server-exe.helpers.ps1・owned-web-server.helpers.ps1・
-// fake-process.helpers.ps1）。起動・二重起動・-Restore の別プロセス・終わり方など、プロセスとしての動きを見るときに使う。
+// fake-process.helpers.ps1）。起動・二重起動・終わり方など、プロセスとしての動きを見るときに使う。
 // HTTP の振る舞いだけなら、exe を起動しない crates/app/tests のほうで確かめる。
 // 作品名・パスはすべて架空のもの。tests/*.rs は、このファイルを mod common; で読み込む
 #![allow(dead_code)]
@@ -336,47 +336,6 @@ pub fn new_check_data(dir: &Path, bookmarks: &Path, game_dirs: &[&Path]) {
                  "BookmarkFolder": "ブックマーク バー / 架空の棚", "ExtensionReady": false })
         .to_string(),
     );
-}
-
-/// Edge の代わりに「名前で待つ・終わらせる」プロセス（New-FakeWaitExe）。PING.EXE を毎回ちがう名前で写して使う。
-/// ping そのものを名前で待つ・終わらせると、同時に動くほかのテストの ping まで待ったり終わらせたりしてしまう
-#[cfg(windows)]
-pub struct FakeWait {
-    /// -WaitProcess に渡す名前（.exe なし）
-    pub name: String,
-    pub path: PathBuf,
-}
-
-#[cfg(windows)]
-impl FakeWait {
-    pub fn new(dir: &Path) -> FakeWait {
-        let n: u32 = rand_u32();
-        let name = format!("fakeedge{n:08x}");
-        let path = dir.join(format!("{name}.exe"));
-        let ping = PathBuf::from(std::env::var("SystemRoot").unwrap())
-            .join("System32")
-            .join("PING.EXE");
-        std::fs::copy(ping, &path).unwrap();
-        FakeWait { name, path }
-    }
-
-    /// 写した ping を起動する（seconds 秒ほど動く。Start-FakeWait）
-    pub fn start(&self, seconds: u32) -> Child {
-        let mut c = Command::new(&self.path);
-        c.args(["-n", &seconds.to_string(), "127.0.0.1"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        hide(&mut c);
-        c.spawn().unwrap()
-    }
-}
-
-fn rand_u32() -> u32 {
-    use std::hash::{BuildHasher, Hasher};
-    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    h.write_u128(Instant::now().elapsed().as_nanos());
-    h.finish() as u32
 }
 
 /// 終わらせる（もう終わっていてもよい）

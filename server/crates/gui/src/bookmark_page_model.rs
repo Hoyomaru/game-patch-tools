@@ -2,7 +2,9 @@
 // web/pages/bookmarks.js と同じ中身
 
 use crate::bookmark_ops::file_label;
-use crate::library_model::{date, text, when_text};
+#[cfg(test)]
+use crate::library_model::text;
+use crate::library_model::{date, when_text};
 use chrono::NaiveDateTime;
 use owned_app::bookmark_tools::{BackupsView, BulkPreview, Restored};
 use serde_json::Value;
@@ -14,38 +16,12 @@ pub struct Backup {
     pub at: Option<NaiveDateTime>,
 }
 
-/// Edge のブックマークを戻す別プロセスの状態
-#[derive(Clone, Debug, PartialEq)]
-pub struct Restore {
-    pub state: String,
-    pub at: Option<NaiveDateTime>,
-    pub source: String,
-    pub before: String,
-    pub message: String,
-}
-
 /// GET /api/backups の中身
 #[derive(Debug, PartialEq)]
 pub struct Backups {
     pub items: Vec<Backup>,
     /// 書き込み先・戻し先にできるブックマークのファイル
     pub targets: Vec<String>,
-    pub restore: Option<Restore>,
-    /// 戻す処理の状態をそのまま（待っている間、変わったかを比べる）
-    pub restore_raw: Value,
-}
-
-impl Restore {
-    /// 戻す処理の状態（restore-status.json の中身。別プロセスが書くので JSON のまま受ける）
-    fn from_value(r: &Value) -> Option<Restore> {
-        r.is_object().then(|| Restore {
-            state: text(&r["state"]),
-            at: date(&r["at"]),
-            source: text(&r["source"]),
-            before: text(&r["before"]),
-            message: text(&r["message"]),
-        })
-    }
 }
 
 impl Backups {
@@ -60,14 +36,11 @@ impl Backups {
                 })
                 .collect(),
             targets: v.targets.clone(),
-            restore: Restore::from_value(&v.restore),
-            restore_raw: v.restore.clone(),
         }
     }
 
     #[cfg(test)]
     pub fn from_value(v: &Value) -> Backups {
-        let r = &v["restore"];
         Backups {
             items: v["items"]
                 .as_array()
@@ -84,40 +57,8 @@ impl Backups {
                 .as_array()
                 .map(|a| a.iter().filter_map(|t| t.as_str().map(str::to_string)).collect())
                 .unwrap_or_default(),
-            restore: Restore::from_value(r),
-            restore_raw: r.clone(),
         }
     }
-}
-
-impl Restore {
-    /// 別プロセスが Edge の終わるのを待っているか
-    pub fn waiting(&self) -> bool {
-        self.state == "waiting" || self.state == "starting"
-    }
-}
-
-/// 前回の Edge のブックマークの戻しの一言（文, 気をつけることか）。待っている間と、知らない状態は None
-pub fn restore_state_text(r: &Restore, now: NaiveDateTime) -> Option<(String, bool)> {
-    let word = match r.state.as_str() {
-        "done" => "戻しました",
-        "timeout" => "Edge が終わらなかったので、戻していません",
-        "failed" => "戻せませんでした",
-        "cancelled" => "やめたので、戻していません",
-        _ => return None,
-    };
-    let mut s = format!(
-        "前回の Edge のブックマークの戻し（{}、{}）：{word}。",
-        when_text(r.at, now),
-        r.source
-    );
-    if !r.before.is_empty() {
-        s.push_str(&format!("戻す前の分は {} に残してあります。", r.before));
-    }
-    if r.state == "failed" {
-        s.push_str(&r.message);
-    }
-    Some((s, r.state != "done"))
 }
 
 /// まとめて追加の下見（裏の処理の結果）から、確かめる欄の行。最後の行は「バックアップを取ります」
@@ -166,7 +107,7 @@ pub fn restore_lines(b: &Backup, file: &str, now: NaiveDateTime) -> Vec<String> 
         format!("バックアップ：{}（{}）", b.name, when_text(b.at, now)),
         format!("戻し先：{}", file_label(file)),
         if is_edge(file) {
-            "Edge のブックマークは、Edge を全部閉じたときに戻します。窓を全部閉じても Edge が裏で動き続けるときは、終わらせてよいか聞きます。今のブックマークも念のためバックアップしてから戻します。".into()
+            "Edge のブックマークは、Edge を全部閉じたときに戻します。窓を全部閉じても Edge が裏で動き続けるときは、終わらせてよいか聞きます。待っている間はほかの処理を始められず、Ludifolio を閉じると戻しません。今のブックマークも念のためバックアップしてから戻します。".into()
         } else {
             "今のブックマークも念のためバックアップしてから戻します。ブラウザは終了しておいてください。".into()
         },
@@ -183,16 +124,11 @@ pub fn restore_result(r: &Restored) -> (String, bool) {
             ),
             true,
         ),
-        Restored::EdgeWaiting { timeout_minutes, .. } => (
-            [
-                "Edge を全部閉じると、ブックマークを戻します。".to_string(),
-                "窓を全部閉じても Edge が裏で動き続けるとき（スタートアップ ブーストなど）は、少しして「裏の Edge を終わらせて戻しますか？」と聞きます。".into(),
-                format!(
-                    "{timeout_minutes} 分たっても Edge が終わらなければ、戻さずにやめます。戻し終わると知らせが出ます。"
-                ),
-            ]
-            .join("\n"),
-            false,
+        Restored::TimedOut { minutes, .. } => (
+            format!(
+                "{minutes} 分たっても Edge が終わらなかったので、戻していません。裏で動き続けている Edge（スタートアップ ブーストなど）も終わらせてから、もう一度押してください。"
+            ),
+            true,
         ),
         Restored::Done { before, .. } => (
             format!("戻しました（戻す前の分は {before} に残してあります）。ブラウザを起動して確かめてください。"),
@@ -210,7 +146,7 @@ pub fn append_text(cur: &str, add: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Backups, append_text, is_edge, nothing_text, preview_lines, restore_lines, restore_result, restore_state_text};
+    use super::{Backups, append_text, is_edge, nothing_text, preview_lines, restore_lines, restore_result};
     use chrono::NaiveDateTime;
     use owned_app::bookmark_tools::{BackupView, BackupsView, BulkPreview, Restored};
     use serde_json::json;
@@ -225,27 +161,10 @@ mod tests {
     fn reads_backups() {
         let b = Backups::from_value(&json!({
             "items": [{ "name": "Bookmarks-Edge-20261201-090000.json", "at": "2026-12-01T09:00:00" }],
-            "targets": [EDGE, "D:\\b.json"],
-            "restore": { "state": "waiting", "at": "2026-12-01T09:30:00", "source": "Bookmarks-x", "before": "", "message": "" }
+            "targets": [EDGE, "D:\\b.json"]
         }));
         assert_eq!(b.items.len(), 1);
         assert_eq!(b.targets.len(), 2);
-        assert!(b.restore.as_ref().unwrap().waiting());
-        assert!(restore_state_text(b.restore.as_ref().unwrap(), now()).is_none());
-        let none = Backups::from_value(&json!({ "items": [], "targets": [], "restore": null }));
-        assert!(none.restore.is_none());
-    }
-
-    #[test]
-    fn restore_states() {
-        let b = Backups::from_value(&json!({ "restore": {
-            "state": "failed", "at": "2026-12-01T09:30:00", "source": "Bookmarks-x", "before": "Bookmarks-y", "message": "止まりました。" } }));
-        let (t, warn) = restore_state_text(b.restore.as_ref().unwrap(), now()).unwrap();
-        assert!(warn);
-        assert_eq!(
-            t,
-            "前回の Edge のブックマークの戻し（今日 9:30、Bookmarks-x）：戻せませんでした。戻す前の分は Bookmarks-y に残してあります。止まりました。"
-        );
     }
 
     #[test]
@@ -291,11 +210,11 @@ mod tests {
             browsers: vec!["chrome".into()],
         });
         assert!(warn && t.contains("（chrome）"));
-        let (t, warn) = restore_result(&Restored::EdgeWaiting {
+        let (t, warn) = restore_result(&Restored::TimedOut {
             file: file.clone(),
-            timeout_minutes: 30,
+            minutes: 30,
         });
-        assert!(!warn && t.contains("30 分たっても"));
+        assert!(warn && t.starts_with("30 分たっても"));
         let (t, _) = restore_result(&Restored::Done {
             file,
             before: "Bookmarks-2.json".into(),
@@ -315,11 +234,10 @@ mod tests {
             }],
             targets: vec![EDGE.into()],
             dir: "X:\\data\\bookmark-backups".into(),
-            restore: json!({ "state": "waiting", "at": "2026-12-01T09:30:00", "source": "Bookmarks-x", "before": "", "message": "" }),
         };
         let (a, b) = (Backups::from_view(&v), Backups::from_value(&serde_json::to_value(&v).unwrap()));
         assert_eq!(a, b);
-        assert!(a.items[0].at.is_some() && a.restore.unwrap().waiting());
+        assert!(a.items[0].at.is_some());
     }
 
     #[test]
