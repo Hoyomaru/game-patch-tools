@@ -1,5 +1,5 @@
 // HTTP の受け口（axum）。入ってきた要求を app の dispatch（Incoming → Outgoing）に渡し、答えを HTTP の形にする。
-// 受けるのは拡張機能と 2 つ目の起動が使う道順だけ（owned_app::web::open_over_http。テストの -TestApi のときは全部）。
+// 受けるのは拡張機能と 2 つ目の起動が使う 3 本だけ（どれを受けるかは owned_app::server::dispatch が決める。ほかは 404）。
 // 待ち受けている間は、app の Watch で終わり方を見張る
 
 mod headers;
@@ -11,7 +11,6 @@ use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::Response;
 use owned_app::server::{self, App, Incoming, Outgoing};
 use owned_app::watch::{self, Watch};
-use owned_app::web;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -70,17 +69,12 @@ fn header_text(h: &HeaderMap, name: &str) -> String {
 
 async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
     let (parts, body) = req.into_parts();
-    // HTTP で受けるのは、拡張機能と 2 つ目の起動が使う道順だけ（テストの -TestApi のときは全部）
-    if !app.args.test_api && !web::open_over_http(parts.method.as_str(), parts.uri.path()) {
-        return to_response(Outgoing::error(404, "その操作はありません"));
-    }
     let out = match to_bytes(body, BODY_LIMIT).await {
         Err(_) => Outgoing::error(400, "送られた中身を読めません"),
         Ok(bytes) => {
             let incoming = Incoming {
                 method: parts.method.as_str().to_string(),
                 path: parts.uri.path().to_string(),
-                query: parts.uri.query().map(server::parse_query).unwrap_or_default(),
                 host: header_text(&parts.headers, "host"),
                 origin: header_text(&parts.headers, "origin"),
                 token: header_text(&parts.headers, "x-owned-token"),
@@ -96,8 +90,9 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
             }
         }
     };
-    // 要求を受けたら、画面が開いているとみなす（フォルダを選ぶ窓の間は合図を処理できず、待たせていた合図がまとめて届くため）
-    {
+    // 要求を受けたら、画面が開いているとみなす（フォルダを選ぶ窓の間は合図を処理できず、待たせていた合図がまとめて届くため）。
+    // 受けない道順（404）は数えない
+    if out.status != 404 {
         let mut life = app.life();
         if life.ping_seen {
             life.last_ping = Instant::now();

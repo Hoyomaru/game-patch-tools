@@ -1,6 +1,7 @@
 // exe そのもの（owned-web）を起動して確かめるテストの部品（前は tests/server-exe.helpers.ps1・owned-web-server.helpers.ps1・
 // fake-process.helpers.ps1）。起動・二重起動・終わり方など、プロセスとしての動きを見るときに使う。
-// HTTP の振る舞いだけなら、exe を起動しない crates/app/tests のほうで確かめる。
+// exe はふだんと同じ形で起動する（HTTP で受けるのは ping・show・as-results の 3 本だけ）。
+// 型のある操作や HTTP の答えの中身は、exe を起動しない crates/app/tests のほうで確かめる。
 // 作品名・パスはすべて架空のもの。tests/*.rs は、このファイルを mod common; で読み込む
 #![allow(dead_code)]
 
@@ -96,20 +97,15 @@ pub struct Server {
     pub port: u16,
     pub token: String,
     pub data: PathBuf,
+    /// -IdleSeconds（合図が途絶えてから終わるまでの秒数。stop で待つ）
+    pub idle_seconds: u64,
 }
 
 impl Server {
-    /// exe を起動し、lock ができるまで待つ（Start-TestServer）。-TestApi を付けて、HTTP で全部の道順を受けさせる
-    pub fn start(data: &Path, port: u16, idle_seconds: u64, extra: &[&str]) -> Server {
-        let mut e = vec!["-TestApi"];
-        e.extend_from_slice(extra);
-        Server::start_plain(data, port, idle_seconds, &e)
-    }
-
-    /// -TestApi なしで起動する（ふだんと同じく、HTTP は拡張機能と 2 つ目の起動の道順だけ）
+    /// exe を起動し、lock ができるまで待つ（Start-TestServer）。窓は開かない（-NoBrowser）
     // 起動したプロセスは Server に渡し、Drop（stop）で終わらせて待つ
     #[allow(clippy::zombie_processes)]
-    pub fn start_plain(data: &Path, port: u16, idle_seconds: u64, extra: &[&str]) -> Server {
+    pub fn start(data: &Path, port: u16, idle_seconds: u64, extra: &[&str]) -> Server {
         std::fs::create_dir_all(data).unwrap();
         let mut a = args(&[
             "-DataDir",
@@ -133,6 +129,7 @@ impl Server {
                     port: l["port"].as_u64().unwrap() as u16,
                     token: l["token"].as_str().unwrap().to_string(),
                     data: data.to_path_buf(),
+                    idle_seconds,
                 };
             }
             if let Some(st) = p.try_wait().unwrap() {
@@ -180,12 +177,13 @@ impl Server {
         r.body
     }
 
-    /// 「終了」を送って終わるのを待ち、終わらなければ止める（Stop-TestServer）
+    /// 合図を止めて、-IdleSeconds で終わるのを待ち、終わらなければ止める（Stop-TestServer）。
+    /// 窓のない exe のふだんの終わり方。最初の合図の前は長めに待つ作りなので、先に 1 回だけ合図を送る
     pub fn stop(&mut self) {
         if !has_exited(&mut self.process) {
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.send("POST", "/api/quit", None)));
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.send("GET", "/api/ping", None)));
         }
-        if !wait_exit(&mut self.process, 15) {
+        if !wait_exit(&mut self.process, self.idle_seconds + 15) {
             let _ = self.process.kill();
         }
     }

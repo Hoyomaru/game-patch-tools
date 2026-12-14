@@ -1,19 +1,18 @@
-// 照らし合わせ（気になるリストとゲームフォルダ）の道順（owned-web-routes.ps1 の /api/check/*・/api/bookmark-ops/*）。
+// 照らし合わせ（気になるリストとゲームフォルダ）の操作（owned-web-routes.ps1 の /api/check/*・/api/bookmark-ops/* から）。
 // 結果と手元の候補はサーバーのメモリに持つ（起動し直したら照らし合わせ直す）。
 // 候補は「ゲームフォルダ|深さ」が同じあいだだけ使い回す。更新の画面で名前を変えたら捨てる（clear_candidates）
 
 use crate::bookmark_file;
 use crate::jobs::{JobError, JobId, JobResult, Payload};
 use crate::owned::{self, Candidates, CheckRow, NO_TITLE};
-use crate::server::{ApiError, ApiResult, App, Req};
+use crate::server::{ApiError, App};
 use crate::settings::{self, Settings, is_bookmarks_file};
 use crate::title::ci_eq;
-use crate::values::{items, ps_string, strict_bool, strict_int};
 use crate::winsys;
 use crate::wishlist::{Wish, read_wishlist};
 use chrono::Local;
 use serde::{Deserialize, Serialize, Serializer};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -130,16 +129,6 @@ fn run_check(
         unreadable,
         wish_count: wish.len(),
     })
-}
-
-fn post_run(app: &App, req: &Req) -> ApiResult {
-    let want_reuse = strict_bool(
-        req.body.as_ref().and_then(|b| crate::values::get_ci(b.as_object()?, "reuse")),
-        "reuse",
-        Some(false),
-    )?;
-    let (id, key) = start_run_keyed(app, want_reuse)?;
-    Ok(json!({ "id": id, "key": key }).into())
 }
 
 /// 照らし合わせた数（裏の処理 check の結果。一覧は CheckView で読む）
@@ -328,10 +317,6 @@ pub fn view(app: &App) -> Result<CheckView, ApiError> {
     })
 }
 
-fn check_dto(app: &App) -> ApiResult {
-    Ok(json!(view(app)?).into())
-}
-
 /// 対応を覚えたあと、その作品の行だけ比べ直す。作品ごとの比べ方はほかの作品に左右されないので、
 /// 全部を比べ直す（気になるリストを読み直し、全作品を比べる）のと同じ結果になる
 fn update_row(app: &App, row: &CheckRow) -> Result<(), ApiError> {
@@ -356,16 +341,6 @@ fn update_row(app: &App, row: &CheckRow) -> Result<(), ApiError> {
         }
     }
     Ok(())
-}
-
-fn post_link(app: &App, req: &Req) -> ApiResult {
-    let body = req.body.as_ref().and_then(Value::as_object);
-    let get = |name: &str| body.and_then(|b| crate::values::get_ci(b, name));
-    let code = get("code").map(ps_string).unwrap_or_default();
-    // 作品があるかを、same を読む前に確かめる（前と同じ順に断る）
-    find_row(app, &code)?;
-    let same = strict_bool(get("same"), "same", None)?;
-    Ok(json!(link(app, &code, same)?).into())
 }
 
 fn find_row(app: &App, code: &str) -> Result<CheckRow, ApiError> {
@@ -432,20 +407,6 @@ impl WriteResult {
     pub fn handed_over(&self) -> bool {
         matches!(self, WriteResult::Done { .. } | WriteResult::Edge { .. })
     }
-}
-
-/// 書き換えの結果の並び（道順の答え { results: [...] }）
-pub(crate) fn results_reply(r: Vec<WriteResult>) -> ApiResult {
-    Ok(json!({ "results": r }).into())
-}
-
-fn post_delete(app: &App, req: &Req) -> ApiResult {
-    let body = req.body.as_ref().and_then(Value::as_object);
-    let codes: Vec<String> = body
-        .and_then(|b| crate::values::get_ci(b, "codes"))
-        .map(|v| items(v).into_iter().map(ps_string).collect())
-        .unwrap_or_default();
-    results_reply(delete(app, &codes)?)
 }
 
 /// 選んだ作品（RJ 番号）のブックマークを消す
@@ -558,18 +519,6 @@ pub(crate) fn new_op(app: &App, file: &Path, profile: String, urls: Vec<String>,
     })
 }
 
-/// 道順の id と step（回の番号）を読む。操作がなければ step を読む前に断る（前と同じ順）
-fn op_args(app: &App, req: &Req) -> Result<(String, i64), ApiError> {
-    let id = req.params["id"].clone();
-    no_op(app, &id)?;
-    let step = req
-        .body
-        .as_ref()
-        .and_then(Value::as_object)
-        .and_then(|b| crate::values::get_ci(b, "step"));
-    Ok((id, strict_int(step, "step")? as i64))
-}
-
 fn no_op(app: &App, id: &str) -> Result<(), ApiError> {
     if app.check().ops.contains_key(id) {
         Ok(())
@@ -590,11 +539,6 @@ fn op_step(app: &App, id: &str, step: i64) -> Result<usize, ApiError> {
     Ok(step as usize)
 }
 
-fn post_op_open(app: &App, req: &Req) -> ApiResult {
-    let (id, step) = op_args(app, req)?;
-    Ok(json!({ "url": op_open(app, &id, step)? }).into())
-}
-
 /// 拡張機能で書き換える操作（id）の step 回目を Edge で開く。答えは開いた URL
 pub fn op_open(app: &App, id: &str, step: i64) -> Result<String, ApiError> {
     let i = op_step(app, id, step)?;
@@ -608,11 +552,6 @@ pub fn op_open(app: &App, id: &str, step: i64) -> Result<String, ApiError> {
         winsys::shell_open("msedge.exe", Some(&format!("--profile-directory=\"{}\" {url}", op.profile)));
     }
     Ok(url)
-}
-
-fn post_op_done(app: &App, req: &Req) -> ApiResult {
-    let (id, step) = op_args(app, req)?;
-    Ok(json!({ "changed": op_done(app, &id, step)? }).into())
 }
 
 /// 「済んだ」：Edge がブックマークを書き出すのを待つ（最大 10 秒）。答えはファイルが書き換わったか
@@ -629,12 +568,6 @@ pub fn op_done(app: &App, id: &str, step: i64) -> Result<bool, ApiError> {
     Ok(bookmark_file::wait_file_changed(&file, before, Duration::from_secs(10)))
 }
 
-pub fn register(app: &mut App) {
-    app.route("POST", "/api/check/run", post_run);
+pub fn register_finishers(app: &mut App) {
     app.finisher("check", finish_check);
-    app.route("GET", "/api/check", |app, _| check_dto(app));
-    app.route("POST", "/api/check/link", post_link);
-    app.route("POST", "/api/check/delete", post_delete);
-    app.route("POST", "/api/bookmark-ops/{id}/open", post_op_open);
-    app.route("POST", "/api/bookmark-ops/{id}/done", post_op_done);
 }

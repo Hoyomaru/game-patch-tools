@@ -52,7 +52,7 @@ pub fn dispatch(app: &App, r: Incoming) -> Outgoing {
 }
 ```
 
-- `updates.rs`：`post_as_results` の中身を `pub fn receive_as_results(app, &AsResults) -> Result<…, ApiError>` にして、`dispatch` から呼ぶ。送られる形（`head`・`rows`・`done`）は変えない（拡張機能は変えない）
+- `updates.rs`：`post_as_results` の中身を `pub fn receive_as_results(app, Option<&Value>) -> Result<usize, ApiError>` にして、`dispatch` から呼ぶ。送られる形（`head`・`rows`・`done`）と読み方（名前の大文字小文字を区別しない・`done` は文字の `"true"` も受ける）は変えない（拡張機能は変えない）。実装では型にせず JSON のまま読む（読み方を前と同じにするため）
 - ほかのファイル（`settings`・`check`・`updates`・`import`・`library`・`tools`・`bookmark_tools`・`shell`・`version_check`）：`post_…`・`get_…`・`put_…` を消し、`register` を `register_finishers` にする（後始末のないファイルは `register` ごと消す）
 - `server.rs` の `job_status`・`job_cancel`・`ping` は、画面が使うので残す
 

@@ -1,9 +1,9 @@
-// 更新（持っている作品の新しい版）の道順（owned-web-routes.ps1 の /api/updates*・/api/as-results・/api/check/as-import・
-// /api/open-folder、owned-web-library.ps1 の /api/nav）と、その部品：
+// 更新（持っている作品の新しい版）の中身（owned-web-routes.ps1 の /api/updates*・/api/as-results・/api/check/as-import・
+// /api/open-folder から）と、その部品：
 //   状態ファイル as-results.json（owned-web-core.ps1 の Read-WebState・Save-WebState）と、AS の途中結果のまとめ書き（Save-ASPending）
 //   AS Patch Finder の結果を読む（owned-core.ps1 の ConvertFrom-ASRows）・持っている作品を集める（Get-OwnedWorks）
 //   版の読み書き（owned-core.ps1 の Get-FolderVersion と owned-updates.ps1）
-// 新しい版を取り込む（/api/updates/new-version）は import.rs。
+// 新しい版を取り込むのは import.rs。
 // 名前を変えた・戻したあとはライブラリの目録も直し、遊んでいる途中の作品の名前は変えない（library.rs・playtime.rs）
 
 use crate::bookmark_file::ps_compact_json;

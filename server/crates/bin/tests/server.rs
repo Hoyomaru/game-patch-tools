@@ -1,7 +1,7 @@
 // exe としてのサーバーの動き（前は tests/owned-web-server.Tests.ps1 の、プロセスを見る Describe）。
-// 起動・二重起動・終了・合図が途絶えたら終わる・port がふさがっている・本物の HTTP の頭（CSP・Host）を見る。
+// 起動・二重起動・合図が途絶えたら終わる・port がふさがっている・本物の HTTP の頭（CSP・Host）・HTTP で受けるのは 3 本だけ、を見る。
+// exe はふだんと同じ形で起動する（-NoBrowser だけ付ける）。終わらせるのは、合図を止めて -IdleSeconds を待つ（Server::stop）。
 // exe を動かさなくても確かめられるもの（設定・更新・照らし合わせ・起動し直し）は crates/app/tests/server_api.rs にある。
-// ふだんの exe は HTTP で 3 本の道順しか受けないので、Server::start は -TestApi を付けて全部受けさせる（start_plain は付けない）。
 // Pester の Describe 1 つを #[test] 1 つにし、It は順に「// It: …」の区切りで書く（前の It の結果を次が使う）。
 // テストは同じプロセスの中で同時に動くので、port はテストごとに別にする（18820〜18829）。
 // 作品名・パスはすべて架空のもの
@@ -13,8 +13,9 @@ use serde_json::json;
 #[test]
 fn server_basics() {
     // Describe: サーバー
+    // 合図が途絶えたら終わるのを最後に見るので、IdleSeconds は短くし、途中で合図を送りながら進める
     let data = temp_dir("srv").join("data");
-    let mut srv = Server::start(&data, 18820, 30, &[]);
+    let mut srv = Server::start(&data, 18820, 5, &[]);
     let me = "127.0.0.1:18820";
 
     // It: 合言葉つきの ping は 200
@@ -60,38 +61,30 @@ fn server_basics() {
     // It: 知らない API は 404
     assert_eq!(srv.send("GET", "/api/nope", None).status, 404);
 
-    // It: 知らない job は 404
-    assert_eq!(srv.send("GET", "/api/jobs/zzz", None).status, 404);
-
-    // It: 動いている処理がなければ /api/jobs/current は job が null（/api/jobs/{id} に取られない）
-    let r = srv.send("GET", "/api/jobs/current", None);
-    assert_eq!(r.status, 200);
-    assert!(r.body.as_object().unwrap().contains_key("job"));
-    assert!(r.body["job"].is_null());
-
-    // It: 2 つ目を起動しても待ち受けず、すぐ終わる
+    // It: 2 つ目を起動しても待ち受けず、すぐ終わる（2 つ目は動いているほうに ping を送るので、それも合図になる）
+    srv.api("GET", "/api/ping", None);
     let mut p2 = spawn(&args(&["-DataDir", &s(&data), "-Port", "18821", "-NoBrowser"]));
     assert!(wait_exit(&mut p2, 20));
     assert_eq!(read_json(&data.join("owned-web.lock"))["pid"], srv.process.id());
     assert_eq!(srv.api("GET", "/api/ping", None)["shown"], 0);
 
     // It: 窓を開く 2 つ目（-NoBrowser なし）は、動いているほうに窓を前に出すよう頼んで（POST /api/show）、すぐ終わる
+    srv.api("GET", "/api/ping", None);
     let mut p3 = spawn(&args(&["-DataDir", &s(&data), "-Port", "18821"]));
     assert!(wait_exit(&mut p3, 20));
     assert_eq!(p3.wait().unwrap().code(), Some(0));
     assert_eq!(srv.api("GET", "/api/ping", None)["shown"], 1);
 
-    // It: quit で終わり、lock が消える
-    assert_eq!(srv.api("POST", "/api/quit", None)["ok"], true);
-    assert!(wait_exit(&mut srv.process, 15));
+    // It: IdleSeconds のあいだ合図がなければ終わり（最初の合図のあと）、lock が消える
+    assert!(wait_exit(&mut srv.process, 20));
     assert!(!data.join("owned-web.lock").exists());
 }
 
 #[test]
 fn http_only_three_paths() {
-    // Describe: サーバー：ふだん（-TestApi なし）の HTTP で受けるのは、拡張機能と 2 つ目の起動が使う道順だけ
+    // Describe: サーバー：HTTP で受けるのは、拡張機能と 2 つ目の起動が使う 3 本だけ
     let data = temp_dir("plain");
-    let mut srv = Server::start_plain(&data, 18829, 30, &[]);
+    let mut srv = Server::start(&data, 18829, 30, &[]);
 
     // It: ping・show は受ける
     assert_eq!(srv.api("GET", "/api/ping", None)["ok"], true);
@@ -149,15 +142,6 @@ fn twin_start_only_one_runs() {
     kill(&mut b);
     assert_eq!(usize::from(a_alive) + usize::from(b_alive), 1);
     assert_eq!(lock["pid"], alive_pid);
-}
-
-#[test]
-fn idle_ends_server() {
-    // Describe: サーバー：合図が途絶えたら終わる
-    // It: IdleSeconds のあいだ合図がなければ終わる（最初の合図のあと）
-    let mut srv = Server::start(&temp_dir("idle"), 18825, 3, &[]);
-    srv.api("GET", "/api/ping", None);
-    assert!(wait_exit(&mut srv.process, 15));
 }
 
 #[test]

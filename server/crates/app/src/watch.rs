@@ -36,7 +36,7 @@ impl Watch {
             }
         }
         self.last_loop = now;
-        // 道順が動いている間は待たずに次の回にする（後始末は道順の中でも行う）
+        // 操作が動いている間は待たずに次の回にする（後始末は操作の入口でも行う）
         if let Ok(_g) = app.serial.try_lock() {
             app.complete_finished_jobs();
             // AS の途中の結果は、送られてこなくなっても 30 秒たてば書く

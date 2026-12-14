@@ -1,12 +1,12 @@
-// 設定（owned-gui-settings.json。前の画面のときからの名前のまま）と、ブラウザのブックマーク（owned-web-routes.ps1 の設定の道順、
+// 設定（owned-gui-settings.json。前の画面のときからの名前のまま）と、ブラウザのブックマーク（owned-web-routes.ps1 の設定の道順から、
 // owned-core.ps1 の Find-BrowserBookmarks・Get-BookmarkFolderPaths・Test-BookmarksFile）
-// 中身（App を使わない所）は crates/core の settings.rs にある。ここは道順など App を使う所だけ
+// 中身（App を使わない所）は crates/core の settings.rs にある。ここは App を使う所だけ
 
 pub use owned_core::settings::*;
 
 use crate::fsx;
 use crate::server::{ApiError, App};
-use crate::values::{get_ci, ps_string, set_ci, strict_bool, truthy};
+use crate::values::set_ci;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
@@ -26,7 +26,7 @@ fn read_raw(app: &App) -> Value {
     json!({ "Sources": first, "GameDirs": [], "Depth": 2, "Threshold": 0.6, "BookmarkFolder": "", "ExtensionReady": false })
 }
 
-/// 今の設定（道順と裏の処理の両方から使う）
+/// 今の設定（画面の操作と裏の処理の両方から使う）
 pub fn current(app: &App) -> Result<Settings, ApiError> {
     to_dto(&read_raw(app))
 }
@@ -91,30 +91,6 @@ pub fn update(app: &App, p: &SettingsPatch) -> Result<Settings, ApiError> {
     to_dto(&raw)
 }
 
-/// PUT /api/settings の中身を読む（項目の名前は大文字小文字を区別しない。数は文字でもよい）
-fn patch_of(b: &Value) -> Result<SettingsPatch, ApiError> {
-    if !truthy(b) {
-        return Err(ApiError::User("変える設定がありません".into()));
-    }
-    let empty = Map::new();
-    let b = b.as_object().unwrap_or(&empty);
-    let list = |key: &str| get_ci(b, key).map(clean_list);
-    Ok(SettingsPatch {
-        sources: list("sources"),
-        game_dirs: list("gameDirs"),
-        depth: get_ci(b, "depth")
-            .map(|v| parse_dotnet_int(&ps_string(v)).ok_or_else(depth_error))
-            .transpose()?,
-        threshold: get_ci(b, "threshold")
-            .map(|v| ps_string(v).trim().parse::<f64>().map_err(|_| threshold_error()))
-            .transpose()?,
-        bookmark_folder: get_ci(b, "bookmarkFolder").map(ps_string),
-        extension_ready: get_ci(b, "extensionReady")
-            .map(|v| strict_bool(Some(v), "extensionReady", None))
-            .transpose()?,
-    })
-}
-
 /// ブラウザのブックマークのファイルの中のフォルダ（「バー/フォルダ」の形）。ブラウザのブックマークでなければ空
 pub fn bookmark_folders(source: &str) -> Result<Vec<String>, ApiError> {
     let p = Path::new(source);
@@ -125,19 +101,4 @@ pub fn bookmark_folders(source: &str) -> Result<Vec<String>, ApiError> {
         return Ok(Vec::new());
     }
     bookmark_folder_paths(p).map_err(ApiError::Bug)
-}
-
-pub fn register(app: &mut App) {
-    app.route("GET", "/api/settings", |app, _| Ok(json!(current(app)?).into()));
-    app.route("PUT", "/api/settings", |app, req| {
-        let p = patch_of(req.body.as_ref().unwrap_or(&Value::Null))?;
-        Ok(json!(update(app, &p)?).into())
-    });
-    app.route("GET", "/api/browser-bookmarks", |_, _| {
-        Ok(json!({ "items": find_browser_bookmarks() }).into())
-    });
-    app.route("GET", "/api/bookmark-folders", |_, req| {
-        let src = req.query.get("source").cloned().unwrap_or_default();
-        Ok(json!({ "folders": bookmark_folders(&src)? }).into())
-    });
 }

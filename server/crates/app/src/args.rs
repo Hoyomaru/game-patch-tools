@@ -27,9 +27,6 @@ pub struct Args {
     pub play_poll_seconds: u64,
     /// 終わるとき、動いている処理が区切りまで進むのをこの秒数まで待つ
     pub quit_wait_seconds: u64,
-    /// HTTP で全部の道順を受ける（テスト用。exe を起動するテストが HTTP で操作する）。
-    /// ふだんは拡張機能と 2 つ目の起動が使う道順だけ（web::open_over_http）
-    pub test_api: bool,
 }
 
 impl Default for Args {
@@ -46,7 +43,6 @@ impl Default for Args {
             fake_play_seconds: 0,
             play_poll_seconds: 5,
             quit_wait_seconds: 1800,
-            test_api: false,
         }
     }
 }
@@ -79,7 +75,6 @@ pub fn parse<I: IntoIterator<Item = String>>(items: I) -> Result<Args, String> {
             "fakeplayseconds" => a.fake_play_seconds = number("FakePlaySeconds", it.next())?,
             "playpollseconds" => a.play_poll_seconds = number("PlayPollSeconds", it.next())?,
             "quitwaitseconds" => a.quit_wait_seconds = number("QuitWaitSeconds", it.next())?,
-            "testapi" => a.test_api = true,
             _ => return Err(format!("知らない引数です: {raw}")),
         }
     }
@@ -101,7 +96,7 @@ mod tests {
         assert_eq!(a.idle_seconds, 90);
         assert_eq!(a.play_poll_seconds, 5);
         assert_eq!(a.quit_wait_seconds, 1800);
-        assert!(!a.no_browser && !a.test_api);
+        assert!(!a.no_browser);
         assert!(a.data_dir.is_none());
     }
 
@@ -125,14 +120,14 @@ mod tests {
             "-QuitWaitSeconds",
             "60",
             "-SkipBrowserCheck",
-            "-testapi",
         ])
         .unwrap();
         assert_eq!(a.data_dir.unwrap(), PathBuf::from(r"C:\架空\データ"));
         assert_eq!(a.port, 18731);
-        assert!(a.no_browser && a.fake_dlsite && a.no_recycle && a.fake_launch && a.skip_browser_check && a.test_api);
-        // 段 7 の -Gui は、GPUI がふつうになったのでなくした
+        assert!(a.no_browser && a.fake_dlsite && a.no_recycle && a.fake_launch && a.skip_browser_check);
+        // 段 7 の -Gui は、GPUI がふつうになったのでなくした。-TestApi も、HTTP で受けるのを 3 本だけにしたのでなくした
         assert!(p(&["-Gui"]).is_err());
+        assert!(p(&["-TestApi"]).is_err());
         assert_eq!(
             (a.idle_seconds, a.fake_play_seconds, a.play_poll_seconds, a.quit_wait_seconds),
             (3, 2, 1, 60)

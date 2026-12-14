@@ -1,4 +1,4 @@
-// 道順や中身の処理が返す失敗（HTTP の答えにするのは crates/bin の server.rs）
+// 操作や中身の処理が返す失敗（画面に出す文言・HTTP の答えにするのは crates/app の server.rs）
 
 #[derive(Debug)]
 pub enum ApiError {

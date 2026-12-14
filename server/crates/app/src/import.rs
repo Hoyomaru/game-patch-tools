@@ -1,4 +1,4 @@
-// 新しい版を取り込む（owned-import.ps1 と、owned-web-routes.ps1 の /api/updates/new-version*・後始末 'new-version'）。
+// 新しい版を取り込む（owned-import.ps1 と、owned-web-routes.ps1 の /api/updates/new-version* から。後始末は 'new-version'）。
 // 落としたアーカイブを古い版の横に展開し、セーブを引き継いで古い版を片付け、フォルダ名の版を新しくします。ネットには何も送りません。
 // 展開のしかた：
 //   ・zip はこの exe で読む（名前は UTF-8 の印があれば UTF-8、なければ日本語の Windows の CP932。.NET の ZipFile と同じく、
@@ -12,10 +12,10 @@ use crate::fsx;
 use crate::jobs::{JobCtx, JobError, JobId, JobResult, Payload};
 use crate::owned::leaf;
 use crate::rename::{join, parent};
-use crate::server::{ApiError, ApiResult, App, Req};
+use crate::server::{ApiError, App};
 use crate::settings;
 use crate::title::{ci_eq, ci_is_match};
-use crate::updates::{self, BUSY, OwnedWork, body_text, folder_version_text, version_reads_back, versioned_name};
+use crate::updates::{self, BUSY, OwnedWork, folder_version_text, version_reads_back, versioned_name};
 use crate::values::fold_ordinal;
 use crate::winsys;
 use chrono::{Local, TimeZone};
@@ -23,7 +23,7 @@ use fancy_regex::Regex;
 use owned_core::pathsep::{SEP, SEP_STR};
 use platform::sys::HideWindow;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::fs;
 use std::io::{BufReader, Read, Write};
 use std::path::{Component, Path};
@@ -803,7 +803,7 @@ pub fn invoke_import(plan: &ImportPlan, o: &ImportOptions, ctx: Option<&JobCtx>)
     Ok(out)
 }
 
-// ---------- 道順 ----------
+// ---------- 操作 ----------
 
 /// 取り込むもの：作品（code）と、新しい版（source：アーカイブか展開したフォルダ）と、フォルダ名に入れる版
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -811,16 +811,6 @@ pub struct NewVersion {
     pub code: String,
     pub source: String,
     pub version: String,
-}
-
-impl NewVersion {
-    fn of(req: &Req) -> NewVersion {
-        NewVersion {
-            code: body_text(req, "code"),
-            source: body_text(req, "source"),
-            version: body_text(req, "version"),
-        }
-    }
 }
 
 /// 取り込みの計画（持っている作品を状態ファイルから探してから）
@@ -861,10 +851,6 @@ pub struct OldSaves {
     pub too_big: bool,
 }
 
-fn post_preview(app: &App, req: &Req) -> ApiResult {
-    Ok(json!(preview_new_version(app, &NewVersion::of(req))?).into())
-}
-
 /// 新しい版を取り込んだら何が起きるか（何も変えない）
 pub fn preview_new_version(app: &App, nv: &NewVersion) -> Result<NewVersionPreview, ApiError> {
     let p = new_version_plan(app, nv)?;
@@ -902,26 +888,6 @@ struct ImportOutput {
     new_name: String,
     source: String,
     old_mode: String,
-}
-
-fn post_new_version(app: &App, req: &Req) -> ApiResult {
-    if app.jobs.is_busy() {
-        return Err(ApiError::User(BUSY.into()));
-    }
-    let old_mode = body_text(req, "old");
-    if !["recycle", "keep"].iter().any(|m| ci_eq(m, &old_mode)) {
-        return Err(ApiError::User("old は recycle か keep です。".into()));
-    }
-    let archive_mode = body_text(req, "archive");
-    if !["keep", "recycle"].iter().any(|m| ci_eq(m, &archive_mode)) {
-        return Err(ApiError::User("archive は keep か recycle です。".into()));
-    }
-    let choice = ImportChoice {
-        recycle_old: ci_eq(&old_mode, "recycle"),
-        recycle_archive: ci_eq(&archive_mode, "recycle"),
-        hard: ci_eq(&body_text(req, "hard"), "yes"),
-    };
-    Ok(json!({ "id": start_new_version(app, &NewVersion::of(req), choice)? }).into())
 }
 
 /// 新しい版を取り込んだ結果（裏の処理 new-version の結果）
@@ -1030,9 +996,7 @@ fn finish_new_version(app: &App, _: Value, payload: Option<Payload>) -> Result<V
     .into_value())
 }
 
-pub fn register(app: &mut App) {
-    app.route("POST", "/api/updates/new-version/preview", post_preview);
-    app.route("POST", "/api/updates/new-version", post_new_version);
+pub fn register_finishers(app: &mut App) {
     app.finisher("new-version", finish_new_version);
 }
 

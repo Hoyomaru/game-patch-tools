@@ -16,7 +16,7 @@ npx --yes @biomejs/biome@2.6.10 lint   # JS の lint
 npx --yes -p typescript@7.0.2 tsc -p tsconfig.json   # 拡張機能の JS の型（JSDoc。組み立てはしない）
 ```
 
-Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「テスト」にある Rust のコマンド（fmt・clippy・test）も通す。サーバーのテストは全部 Rust で、`cargo test` で回る。HTTP の振る舞いは `server/crates/app/tests/`（exe を起動せず dispatch を直接呼ぶ）、exe そのものの動き（起動・二重起動・終了）は `server/crates/bin/tests/`（cargo が組み立てた exe を起動する）。
+Rust 版のサーバー（`server/`）を変えたら、CONTRIBUTING.md の「テスト」にある Rust のコマンド（fmt・clippy・test）も通す。サーバーのテストは全部 Rust で、`cargo test` で回る。型のある操作と HTTP の 3 本（as-results・show・ping）は `server/crates/app/tests/`（exe を起動せず、画面と同じ操作や dispatch を直接呼ぶ）、exe そのものの動き（起動・二重起動・終わり方）は `server/crates/bin/tests/`（cargo が組み立てた exe をふだんと同じ形で起動する）。
 
 ## 進め方
 

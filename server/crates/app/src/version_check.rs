@@ -1,13 +1,12 @@
-// Ludifolio 自身の新しい版を知らせる道順（data\update-check.json）。中身は crates/core の version_check.rs。
-// 道順は 1 つずつ順に動く（serial）ので、GitHub に尋ねる所（fetch_latest）は道順の中では呼ばない。
-// 画面が裏のスレッドで尋ね、結果を POST /api/version-check の record で書く
+// Ludifolio 自身の新しい版を知らせる操作（data\update-check.json）。中身は crates/core の version_check.rs。
+// 操作は 1 つずつ順に動く（server::run）ので、GitHub に尋ねる所（fetch_latest）は操作の中では呼ばない。
+// 画面が裏のスレッドで尋ね、結果を act(Action::Record) で書く
 
 pub use owned_core::version_check::*;
 
 use crate::fsx;
 use crate::server::{ApiError, App};
 use crate::settings::read_json;
-use serde_json::{Value, json};
 
 /// 今の Ludifolio の版（server/Cargo.toml の workspace の版。edge-extension/manifest.json の版とそろえる）
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
@@ -110,29 +109,4 @@ pub fn act(app: &App, a: &Action) -> Result<View, ApiError> {
     }
     save_state(app, &s)?;
     Ok(view(&s, CURRENT, now()))
-}
-
-/// POST /api/version-check の中身を読む
-fn action_of(b: &Value) -> Result<Action, ApiError> {
-    let text = |key: &str| b[key].as_str().map(str::to_string);
-    Ok(match b["action"].as_str().unwrap_or("") {
-        "allow" => Action::Allow,
-        "deny" => Action::Deny,
-        "dismiss" => Action::Dismiss,
-        "seen" => Action::Seen,
-        "record" => Action::Record {
-            version: text("version"),
-            url: text("url"),
-            error: text("error"),
-        },
-        other => return Err(ApiError::User(format!("知らない操作です（{other}）"))),
-    })
-}
-
-pub fn register(app: &mut App) {
-    app.route("GET", "/api/version-check", |app, _| Ok(json!(status(app)?).into()));
-    app.route("POST", "/api/version-check", |app, req| {
-        let a = action_of(req.body.as_ref().unwrap_or(&Value::Null))?;
-        Ok(json!(act(app, &a)?).into())
-    });
 }

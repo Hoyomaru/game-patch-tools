@@ -1,4 +1,4 @@
-// 道具の道順のうち、フォルダ名をそろえる（/api/rename/*）・重なった作品（/api/dedupe/*）・セーブの退避先を開く
+// 道具の操作のうち、フォルダ名をそろえる（/api/rename/*）・重なった作品（/api/dedupe/*）・セーブの退避先を開く
 // （owned-web-tools.ps1 の前半）。一覧はサーバーのメモリに持つ（起動し直したら集め直す）。
 // 一覧の世代（gen）は、集め直す・名前を変える・消すたびに変わる。古い一覧のまま（行の番号がずれたまま）操作されないよう、画面はこれを送り返す
 
@@ -8,12 +8,11 @@ use crate::identify::{self, SearchCache, SearchEntry, SearchFetch};
 use crate::jobs::{JobError, JobId, JobResult, Payload};
 use crate::owned::{self, Candidates};
 use crate::rename::{self, RenameRow, TitleMap, title_of};
-use crate::server::{ApiError, ApiResult, App, Req};
+use crate::server::{ApiError, App};
 use crate::settings::{self, read_json};
 use crate::stores;
 use crate::title::{ci_eq, ci_key, upper_invariant};
-use crate::updates::{body_get, body_text};
-use crate::values::{get_ci, items, ps_string, strict_int, truthy};
+use crate::values::{get_ci, items, ps_string, truthy};
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -354,10 +353,6 @@ fn rename_need_titles(st: &RenameState) -> Vec<String> {
     out
 }
 
-fn post_rename_collect(app: &App, _: &Req) -> ApiResult {
-    Ok(json!({ "id": start_rename_collect(app)? }).into())
-}
-
 /// 名前を変えるフォルダを集めた結果（裏の処理 rename-collect の結果。一覧は RenameView で読む）
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -465,13 +460,8 @@ fn not_collected() -> ApiError {
     ApiError::User("先に「対象を集める」を押してください。".into())
 }
 
-// 言葉を 1 件ずつ検索する。1 件ごとに 800 ミリ秒あけ、つながらないことが 3 回続いたら止める
-fn post_rename_search(app: &App, _: &Req) -> ApiResult {
-    let (id, terms) = start_rename_search(app)?;
-    Ok(json!({ "id": id, "terms": terms }).into())
-}
-
-/// 番号のないフォルダの言葉を DLsite で検索する裏の処理を始める。答えは処理の id（結果は RenameSearched）と、検索する言葉の数
+/// 番号のないフォルダの言葉を DLsite で検索する裏の処理を始める。答えは処理の id（結果は RenameSearched）と、検索する言葉の数。
+/// 言葉を 1 件ずつ検索する。1 件ごとに 800 ミリ秒あけ、つながらないことが 3 回続いたら止める
 pub fn start_rename_search(app: &App) -> Result<(JobId<RenameSearched>, usize), ApiError> {
     if !app.rename().collected {
         return Err(not_collected());
@@ -572,18 +562,8 @@ struct TitlesOutput {
     codes: Vec<String>,
 }
 
-// 正式な作品名を取る（送るのは番号だけ）。code を送ると、その番号だけ取る（一覧で番号を入れたとき）。
-// ほかの番号は、送ってよいと言われていないので送らない
-fn post_rename_titles(app: &App, req: &Req) -> ApiResult {
-    let one = if req.body.is_some() {
-        body_text(req, "code")
-    } else {
-        String::new()
-    };
-    Ok(json!({ "id": start_rename_titles(app, &one)? }).into())
-}
-
-/// 正式な作品名を取る裏の処理を始める。code が空なら、作品名を取っていない番号を全部。答えは処理の id（結果は TitlesFetched）
+/// 正式な作品名を取る裏の処理を始める（送るのは番号だけ）。code が空なら、作品名を取っていない番号を全部。
+/// code を渡すと、その番号だけ取る（一覧で番号を入れたとき）。答えは処理の id（結果は TitlesFetched）
 pub fn start_rename_titles(app: &App, code: &str) -> Result<JobId<TitlesFetched>, ApiError> {
     let codes = {
         let st = app.rename();
@@ -644,15 +624,6 @@ fn finish_rename_titles(app: &App, _: Value, payload: Option<Payload>) -> Result
     Ok(TitlesFetched { fetched, failed }.into_value())
 }
 
-fn get_rename(app: &App, _: &Req) -> ApiResult {
-    Ok(json!(rename_view(app)).into())
-}
-
-/// 道順の {id}（行の番号）。読めなければ、ない行の番号にする
-fn row_id(req: &Req) -> usize {
-    param(req, "id").trim().parse::<usize>().unwrap_or(usize::MAX)
-}
-
 /// 番号を変えられる行（Get-RenameTarget）
 fn rename_target_index(st: &RenameState, i: usize) -> Result<usize, ApiError> {
     if i >= st.targets.len() {
@@ -667,10 +638,6 @@ fn rename_target_index(st: &RenameState, i: usize) -> Result<usize, ApiError> {
     Ok(i)
 }
 
-fn param(req: &Req, name: &str) -> String {
-    req.params.get(name).cloned().unwrap_or_default()
-}
-
 /// 行に番号を入れた答え
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -683,10 +650,6 @@ pub struct CodeSet {
     /// お店の番号（お店の作品のときだけ。ほかは空）
     pub store: String,
     pub list: RenameView,
-}
-
-fn post_rename_code(app: &App, req: &Req) -> ApiResult {
-    Ok(json!(set_rename_code(app, row_id(req), &body_text(req, "gen"), &body_text(req, "text"))?).into())
 }
 
 /// 行（id）に番号（RJ 番号・お店の URL など）を入れる。gen は一覧の世代
@@ -727,17 +690,6 @@ pub fn set_rename_code(app: &App, id: usize, generation: &str, text: &str) -> Re
     })
 }
 
-fn post_rename_manual(app: &App, req: &Req) -> ApiResult {
-    let list = set_rename_manual(
-        app,
-        row_id(req),
-        &body_text(req, "gen"),
-        &body_text(req, "store"),
-        &body_text(req, "title"),
-    )?;
-    Ok(json!({ "list": list }).into())
-}
-
 /// 行（id）に、自分で調べた作品名（と、お店）を入れる。答えは入れたあとの一覧
 pub fn set_rename_manual(app: &App, id: usize, generation: &str, store: &str, title: &str) -> Result<RenameView, ApiError> {
     let mut st = app.rename();
@@ -754,14 +706,6 @@ pub fn set_rename_manual(app: &App, id: usize, generation: &str, store: &str, ti
     Ok(rename_dto(app, &st))
 }
 
-/// 整数の並び（ConvertTo-StrictIntList）。ないときは空
-fn strict_int_list(v: Option<&Value>, name: &str) -> Result<Vec<i32>, ApiError> {
-    match v {
-        None | Some(Value::Null) => Ok(Vec::new()),
-        Some(v) => items(v).into_iter().map(|x| strict_int(Some(x), name)).collect(),
-    }
-}
-
 /// フォルダ名を変えた答え
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Applied {
@@ -776,15 +720,6 @@ pub struct Applied {
 pub struct FailedRename {
     pub old_name: String,
     pub reason: String,
-}
-
-fn post_rename_apply(app: &App, req: &Req) -> ApiResult {
-    let generation = body_text(req, "gen");
-    // 世代と、ほかの処理を、ids を読む前に確かめる（前と同じ順）
-    assert_gen(&generation, &app.rename().generation)?;
-    assert_not_busy(app)?;
-    let ids = strict_int_list(body_get(req, "ids"), "ids")?;
-    Ok(json!(apply_rename(app, &generation, &ids)?).into())
 }
 
 /// チェックした行（ids）のフォルダ名を変える
@@ -859,10 +794,6 @@ pub fn apply_rename(app: &App, generation: &str, ids: &[i32]) -> Result<Applied,
     })
 }
 
-fn post_rename_undo(app: &App, req: &Req) -> ApiResult {
-    Ok(json!(undo_rename(app, &body_text(req, "log"))?).into())
-}
-
 /// フォルダ名を変えた記録（log）で元に戻す（フォルダ名をそろえる画面から）
 pub fn undo_rename(app: &App, log: &str) -> Result<crate::updates::Undone, ApiError> {
     assert_not_busy(app)?;
@@ -872,10 +803,6 @@ pub fn undo_rename(app: &App, log: &str) -> Result<crate::updates::Undone, ApiEr
 }
 
 // ---------- 重なった作品 ----------
-
-fn post_dedupe_collect(app: &App, _: &Req) -> ApiResult {
-    Ok(json!({ "id": start_dedupe_collect(app)? }).into())
-}
 
 /// 重なった作品を探した結果（裏の処理 dedupe-collect の結果。一覧は DedupeView で読む）
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -982,10 +909,6 @@ pub struct DedupeSavesView {
     pub too_big: bool,
 }
 
-fn get_dedupe(app: &App, req: &Req) -> ApiResult {
-    Ok(json!(dedupe_view(app, req.query.get("code").map(String::as_str).unwrap_or(""))).into())
-}
-
 /// 重なった作品の一覧。code（RJ 番号）を渡すと、その作品を含む組だけ
 pub fn dedupe_view(app: &App, code: &str) -> DedupeView {
     let code = upper_invariant(code.trim());
@@ -1048,25 +971,6 @@ pub struct DedupeDelete {
     pub hard: bool,
     /// セーブは退避だけにする（偽なら、退避して残すほうへ写す）
     pub saves_backup_only: bool,
-}
-
-fn post_dedupe_delete(app: &App, req: &Req) -> ApiResult {
-    let generation = body_text(req, "gen");
-    // 世代と、ほかの処理を、deletes を読む前に確かめる（前と同じ順）
-    assert_gen(&generation, &app.dedupe().generation)?;
-    assert_not_busy(app)?;
-    let deletes: Vec<String> = match body_get(req, "deletes") {
-        None | Some(Value::Null) => Vec::new(),
-        Some(v) => items(v).into_iter().map(ps_string).collect(),
-    };
-    let d = DedupeDelete {
-        generation,
-        deletes,
-        hard: ci_eq(&body_text(req, "hard"), "yes"),
-        // セーブ：'copy'（退避して、残すほうへ写す。省略したとき）か 'backup'（退避だけ）。どちらでも退避はする
-        saves_backup_only: ci_eq(&body_text(req, "saves"), "backup"),
-    };
-    Ok(json!({ "id": start_dedupe_delete(app, &d)? }).into())
 }
 
 /// 重なった作品を消した結果（裏の処理 dedupe-delete の結果）
@@ -1229,12 +1133,6 @@ fn finish_dedupe_delete(app: &App, _: Value, payload: Option<Payload>) -> Result
     .into_value())
 }
 
-// 退避したセーブのフォルダを開く。dir（今回の退避先）を渡すとそこを、なければ save-backups を開く
-fn post_save_backups_open(app: &App, req: &Req) -> ApiResult {
-    open_save_backups(app, &body_text(req, "dir"))?;
-    Ok(json!({ "ok": true }).into())
-}
-
 /// セーブの退避先（dir。空なら退避先の置き場）をエクスプローラーで開く。退避先の外は断る
 pub fn open_save_backups(app: &App, dir: &str) -> Result<(), ApiError> {
     let mut dir = dir.to_string();
@@ -1254,25 +1152,12 @@ pub fn open_save_backups(app: &App, dir: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-pub fn register(app: &mut App) {
-    app.route("POST", "/api/rename/collect", post_rename_collect);
+pub fn register_finishers(app: &mut App) {
     app.finisher("rename-collect", finish_rename_collect);
-    app.route("POST", "/api/rename/search", post_rename_search);
     app.finisher("rename-search", finish_rename_search);
-    app.route("POST", "/api/rename/titles", post_rename_titles);
     app.finisher("rename-titles", finish_rename_titles);
-    app.route("GET", "/api/rename", get_rename);
-    // apply・undo は {id} より先に足す（先に足したものが先に合う）
-    app.route("POST", "/api/rename/apply", post_rename_apply);
-    app.route("POST", "/api/rename/undo", post_rename_undo);
-    app.route("POST", "/api/rename/{id}/code", post_rename_code);
-    app.route("POST", "/api/rename/{id}/manual", post_rename_manual);
-    app.route("POST", "/api/dedupe/collect", post_dedupe_collect);
     app.finisher("dedupe-collect", finish_dedupe_collect);
-    app.route("GET", "/api/dedupe", get_dedupe);
-    app.route("POST", "/api/dedupe/delete", post_dedupe_delete);
     app.finisher("dedupe-delete", finish_dedupe_delete);
-    app.route("POST", "/api/save-backups/open-folder", post_save_backups_open);
 }
 
 #[cfg(test)]
