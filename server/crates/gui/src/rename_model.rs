@@ -1,4 +1,4 @@
-// 「フォルダ名」の画面の中身（描かない計算。web/pages/rename.js と web/lib/format.js の同じ所）。テストはこのファイルの下
+// 「フォルダ名」の画面の中身（描かない計算）。テストはこのファイルの下
 
 use crate::api::encode;
 #[cfg(test)]

@@ -1,5 +1,4 @@
 // 「ブックマーク」の画面の、読み取りと表示の形を作る関数（画面に頼らない。テストする）。
-// web/pages/bookmarks.js と同じ中身
 
 use crate::bookmark_ops::file_label;
 #[cfg(test)]

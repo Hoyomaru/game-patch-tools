@@ -1,4 +1,4 @@
-// 裏の処理（App の jobs。様子は Api::job_status）を始めて、終わるまで見守る。進み具合の帯と「やめる」（web/lib/job.js に当たるもの）。
+// 裏の処理（App の jobs。様子は Api::job_status）を始めて、終わるまで見守る。進み具合の帯と「やめる」。
 // ライブラリ（集める・表紙を取る）と更新（AS で調べる・新しい版を取り込む）で使う
 
 use crate::api::Api;
@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-/// 裏の処理の様子を見に行く間（web/lib/job.js と同じ）
+/// 裏の処理の様子を見に行く間
 const POLL: Duration = Duration::from_millis(500);
 
 /// やめたときの Err の文言（やめたことで振る舞いを変える画面が見分けに使う）

@@ -1,4 +1,4 @@
-// 画面の共通の部品（web/app.css の card・help・faint・error-text・tag などに当たるもの）
+// 画面の共通の部品（card・help・faint・error-text・tag など）
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -27,7 +27,7 @@ pub fn ok_color() -> Rgba {
     rgb(0x1a7f37)
 }
 
-// web/app.css の色（ライブラリの印・AS の札）
+// 色（ライブラリの印・AS の札）
 pub fn accent() -> Rgba {
     rgb(0x2563eb)
 }
