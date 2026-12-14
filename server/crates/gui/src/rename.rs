@@ -32,7 +32,7 @@ struct Notice {
 /// 確かめる欄で決めること
 enum Ask {
     /// RJ番号がわからない作品を DLsite で検索する（そのあとで作品名を取るか確かめる数）
-    Search(i64),
+    Search(usize),
     /// 正式な作品名を取る
     Titles,
     /// チェックした行の名前を変える
@@ -213,7 +213,6 @@ impl RenamePage {
         self.status = None;
         self.asking = None;
         self.edit = None;
-        // 裏の処理の結果（後始末の答え）は JSON のまま
         job::start_with(
             self,
             |api: &Api| api.start_rename_collect(),
@@ -223,15 +222,15 @@ impl RenamePage {
             |this, r, window, cx| {
                 match r {
                     Ok(c) => {
-                        if c["count"].as_i64().unwrap_or(0) == 0 {
+                        if c.count == 0 {
                             this.set_notice(
                                 "rename",
                                 "名前を変えられるフォルダはありません（名前に RJ番号が入っていない作品が見つかりませんでした。「たぶん持っている」は、照らし合わせで確かめると対象になります）。".into(),
                                 false,
                             );
                         } else {
-                            let need = c["needTitles"].as_i64().unwrap_or(0);
-                            match c["searchTerms"].as_i64().unwrap_or(0) {
+                            let need = c.need_titles;
+                            match c.search_terms {
                                 0 => this.ask_titles(need),
                                 n => this.ask_search(n, need),
                             }
@@ -244,7 +243,7 @@ impl RenamePage {
         );
     }
 
-    fn ask_search(&mut self, terms: i64, need_titles: i64) {
+    fn ask_search(&mut self, terms: usize, need_titles: usize) {
         self.asking = Some(Asking {
             ask: Ask::Search(need_titles),
             title: format!("RJ番号がわからない {terms} 件を DLsite で検索しますか"),
@@ -260,8 +259,8 @@ impl RenamePage {
     }
 
     /// 作品名を取るか確かめる（取る番号がなければ何もしない）
-    fn ask_titles(&mut self, need: i64) {
-        if need <= 0 {
+    fn ask_titles(&mut self, need: usize) {
+        if need == 0 {
             return;
         }
         self.asking = Some(Asking {
@@ -283,17 +282,17 @@ impl RenamePage {
             |this, r, window, cx| {
                 match r {
                     Ok(r) => {
-                        if r["gaveUp"].as_bool() == Some(true) {
+                        if r.gave_up {
                             this.set_notice(
                                 "rename",
                                 format!(
                                     "DLsite につながらないことが続いたので、検索を止めました（{} 件まで調べました）。ネットにつながっているか確かめてから、もう一度「対象を集める」を押すと、残りを検索します。",
-                                    r["searched"].as_i64().unwrap_or(0)
+                                    r.searched
                                 ),
                                 true,
                             );
                         }
-                        this.ask_titles(r["needTitles"].as_i64().unwrap_or(0));
+                        this.ask_titles(r.need_titles);
                     }
                     Err(e) => this.status = Some((e, false)),
                 }
@@ -312,7 +311,7 @@ impl RenamePage {
             |this, r, window, cx| {
                 match r {
                     Ok(t) => {
-                        let failed = t["failed"].as_i64().unwrap_or(0);
+                        let failed = t.failed;
                         if failed > 0 {
                             this.set_notice(
                                 "rename-titles",
@@ -410,7 +409,7 @@ impl RenamePage {
             cx,
             move |this, r, window, cx| {
                 let ok = match r {
-                    Ok(t) => t["failed"].as_i64().unwrap_or(0) == 0,
+                    Ok(t) => t.failed == 0,
                     Err(e) => {
                         let msg = if e == CANCELLED {
                             "作品名を取るのをやめました。".to_string()

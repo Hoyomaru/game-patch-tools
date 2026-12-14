@@ -5,9 +5,10 @@
 
 pub use owned_core::library::*;
 
+pub use crate::covers::CoverResult;
 use crate::covers::{self, CoverFetch};
 use crate::fsx;
-use crate::jobs::{JobError, Payload};
+use crate::jobs::{JobError, JobId, JobResult, Payload};
 use crate::playtime;
 use crate::server::{ApiError, ApiResult, App, Req};
 use crate::settings::{self, read_json};
@@ -16,6 +17,7 @@ use crate::updates::{self, body_text};
 use crate::values::{get_ci, truthy};
 use chrono::{DateTime, Local};
 use owned_core::pathsep::SEP;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -60,8 +62,19 @@ fn post_collect(app: &App, _: &Req) -> ApiResult {
     Ok(json!({ "id": start_collect(app)? }).into())
 }
 
-/// ゲームフォルダから作品を集め直す裏の処理を始める。答えは処理の id（結果は {count, missingDirs, unreadableDirs}）
-pub fn start_collect(app: &App) -> Result<String, ApiError> {
+/// 作品を集め直した結果（裏の処理 library-collect の結果）
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Collected {
+    pub count: usize,
+    pub missing_dirs: Vec<String>,
+    pub unreadable_dirs: Vec<String>,
+}
+
+impl JobResult for Collected {}
+
+/// ゲームフォルダから作品を集め直す裏の処理を始める。答えは処理の id（結果は Collected）
+pub fn start_collect(app: &App) -> Result<JobId<Collected>, ApiError> {
     let s = settings::current(app)?;
     if s.game_dirs.is_empty() {
         return Err(ApiError::User("設定で「ゲームフォルダ」を足してください。".into()));
@@ -70,7 +83,7 @@ pub fn start_collect(app: &App) -> Result<String, ApiError> {
     let links_path = app.paths.links.clone();
     let backup_dir = app.paths.backups.clone();
     app.jobs
-        .start(
+        .start_for(
             "library-collect",
             Box::new(move |ctx| {
                 ctx.message("ゲームフォルダを調べています…");
@@ -124,7 +137,12 @@ fn finish_collect(app: &App, _: Value, payload: Option<Payload>) -> Result<Value
     };
     save_catalog(&app.paths.library, &cat)
         .map_err(|e| ApiError::Bug(format!("owned-library.json を書けません: {}", fsx::error_text(&e))))?;
-    Ok(json!({ "count": cat.items.len(), "missingDirs": out.missing, "unreadableDirs": out.unreadable }))
+    Ok(Collected {
+        count: cat.items.len(),
+        missing_dirs: out.missing,
+        unreadable_dirs: out.unreadable,
+    }
+    .into_value())
 }
 
 fn get_library(app: &App, _: &Req) -> ApiResult {
@@ -271,8 +289,8 @@ fn post_covers(app: &App, _: &Req) -> ApiResult {
     Ok(json!({ "id": start_covers(app)? }).into())
 }
 
-/// お店から表紙を取る裏の処理を始める。答えは処理の id（結果は {got, missing, failed, error}）
-pub fn start_covers(app: &App) -> Result<String, ApiError> {
+/// お店から表紙を取る裏の処理を始める。答えは処理の id（結果は取った数 CoverResult）
+pub fn start_covers(app: &App) -> Result<JobId<CoverResult>, ApiError> {
     let cat = read_catalog(&app.paths.library);
     // Select-Object -Unique（大文字小文字を区別する）
     let mut codes: Vec<String> = Vec::new();
@@ -296,7 +314,7 @@ pub fn start_covers(app: &App) -> Result<String, ApiError> {
     };
     let dir = app.paths.covers.clone();
     app.jobs
-        .start(
+        .start_for(
             "library-covers",
             Box::new(move |ctx| {
                 ctx.message("お店から表紙を取っています…");
@@ -307,7 +325,7 @@ pub fn start_covers(app: &App) -> Result<String, ApiError> {
                 let r = covers::update_covers(&codes, &dir, fetch.as_ref(), gap, Some(ctx))
                     .map_err(|e| JobError::Bug(format!("covers\\index.json を書けません: {}", fsx::error_text(&e))))?;
                 ctx.check_cancel()?;
-                Ok(json!({ "got": r.got, "missing": r.missing, "failed": r.failed, "error": r.error }))
+                Ok(r.into_value())
             }),
         )
         .map_err(ApiError::User)

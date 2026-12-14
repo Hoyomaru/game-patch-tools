@@ -205,8 +205,8 @@ impl CoverFetch for FakeFetch {
     }
 }
 
-/// 表紙を取った数
-#[derive(Debug, Default, Clone, PartialEq)]
+/// 表紙を取った数（裏の処理 library-covers の結果）
+#[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CoverResult {
     pub got: usize,
     pub missing: usize,
@@ -214,6 +214,8 @@ pub struct CoverResult {
     /// 最後の理由
     pub error: String,
 }
+
+impl crate::jobs::JobResult for CoverResult {}
 
 static IMAGE_TYPE_RES: LazyLock<[(Regex, &str); 3]> = LazyLock::new(|| {
     [

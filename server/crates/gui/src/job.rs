@@ -7,8 +7,7 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use owned_app::jobs::JobState;
-use serde_json::Value;
+use owned_app::jobs::{JobId, JobResult, JobState};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -34,19 +33,20 @@ pub trait JobPage: Sized + 'static {
     fn job(&mut self) -> &mut Option<Job>;
 }
 
-/// 裏の処理を始める操作（答えは処理の id）。裏のスレッドで呼ぶ
-pub trait Begin: FnOnce(&Api) -> Result<String, String> + Send + 'static {}
-impl<F: FnOnce(&Api) -> Result<String, String> + Send + 'static> Begin for F {}
+/// 裏の処理を始める操作（答えは処理の id。R は終わったときの結果の型）。裏のスレッドで呼ぶ
+pub trait Begin<R>: FnOnce(&Api) -> Result<JobId<R>, String> + Send + 'static {}
+impl<R, F: FnOnce(&Api) -> Result<JobId<R>, String> + Send + 'static> Begin<R> for F {}
 
-/// 裏の処理を begin で始め、終わるまで進み具合を出す。終わったら done に結果を渡す。
+/// 裏の処理を begin で始め、終わるまで進み具合を出す。終わったら done に結果（R）を渡す。
+/// 結果が R として読めなければ Err にする（名前がちがっても黙って 0 にしない）。
 /// 同じ画面でほかの処理が動いていれば、始めずに done に Err（BUSY）を渡す
-pub fn start_with<T: JobPage>(
+pub fn start_with<T: JobPage, R: JobResult>(
     page: &mut T,
-    begin: impl Begin,
+    begin: impl Begin<R>,
     title: &str,
     window: &mut Window,
     cx: &mut Context<T>,
-    done: impl FnOnce(&mut T, Result<Value, String>, &mut Window, &mut Context<T>) + 'static,
+    done: impl FnOnce(&mut T, Result<R, String>, &mut Window, &mut Context<T>) + 'static,
 ) {
     if page.job().is_some() {
         done(page, Err(BUSY.into()), window, cx);
@@ -73,13 +73,13 @@ pub fn start_with<T: JobPage>(
     .detach();
 }
 
-async fn follow<T: JobPage>(
+async fn follow<T: JobPage, R: JobResult>(
     api: Api,
-    begin: impl Begin,
+    begin: impl Begin<R>,
     cancel: Arc<AtomicBool>,
     this: &WeakEntity<T>,
     cx: &mut AsyncWindowContext,
-) -> Result<Value, String> {
+) -> Result<R, String> {
     let a = api.clone();
     let id = cx.background_executor().spawn(async move { begin(&a) }).await?;
     let mut cancel_sent = false;
@@ -104,7 +104,7 @@ async fn follow<T: JobPage>(
             cx.notify();
         });
         match j.state {
-            JobState::Done => return Ok(j.result),
+            JobState::Done => return id.result(&j),
             JobState::Cancelled => return Err(CANCELLED.into()),
             JobState::Failed => {
                 return Err(if j.error.is_empty() {

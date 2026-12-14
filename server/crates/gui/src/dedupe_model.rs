@@ -1,9 +1,11 @@
 // 「重なった作品」の画面の、読み取り・選び方・表示の形を作る関数（画面に頼らない。テストする）。
 // web/pages/dedupe.js と web/lib/format.js の、この画面で使うものと同じ中身
 
-use crate::library_model::{date, size_text, text};
+#[cfg(test)]
+use crate::library_model::text;
+use crate::library_model::{date, size_text};
 use chrono::{Datelike, NaiveDateTime};
-use owned_app::tools::{DedupeItemView, DedupeView};
+use owned_app::tools::{DedupeDeleted, DedupeItemView, DedupeView};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -219,38 +221,31 @@ pub fn hard_lines(sel: &[&Item]) -> Vec<String> {
 }
 
 /// 消したあとの知らせ（文, 気をつけることがあるか）
-pub fn result_text(r: &Value) -> (String, bool) {
-    let log = text(&r["log"]);
-    let mut first = format!(
-        "{} 件を消しました（空いた容量 {}）。",
-        r["done"].as_i64().unwrap_or(0),
-        size_text(r["freed"].as_i64().unwrap_or(0))
-    );
+pub fn result_text(r: &DedupeDeleted) -> (String, bool) {
+    let log = &r.log;
+    let mut first = format!("{} 件を消しました（空いた容量 {}）。", r.done, size_text(r.freed));
     if !log.is_empty() {
-        first.push_str(&format!("記録：{}", log.rsplit(['\\', '/']).next().unwrap_or(&log)));
+        first.push_str(&format!("記録：{}", log.rsplit(['\\', '/']).next().unwrap_or(log)));
     }
     let mut lines = vec![first];
-    let failed = r["failed"].as_array().cloned().unwrap_or_default();
-    for f in failed.iter().take(10) {
-        lines.push(format!("・{} → {}", text(&f["name"]), text(&f["reason"])));
+    for f in r.failed.iter().take(10) {
+        lines.push(format!("・{} → {}", f.name, f.reason));
     }
-    let backed = r["savesBackedUp"].as_i64().unwrap_or(0);
+    let backed = r.saves_backed_up;
     if backed > 0 {
-        let dir = text(&r["saveBackupDir"]);
-        let parts: Vec<&str> = dir.split(['\\', '/']).collect();
+        let parts: Vec<&str> = r.save_backup_dir.split(['\\', '/']).collect();
         let tail = parts[parts.len().saturating_sub(2)..].join("\\");
         let mut line = format!("セーブ：{backed} 件のフォルダから退避しました（{tail}）。");
-        let copied = r["savesCopied"].as_i64().unwrap_or(0);
+        let copied = r.saves_copied;
         if copied > 0 {
             line.push_str(&format!("{copied} 個のファイルを残すほうへ写しました。"));
         }
         lines.push(line);
     }
-    let notes = r["saveNotes"].as_array().cloned().unwrap_or_default();
-    for n in &notes {
-        lines.push(format!("・{}", text(n)));
+    for n in &r.save_notes {
+        lines.push(format!("・{n}"));
     }
-    (lines.join("\n"), !failed.is_empty() || !notes.is_empty())
+    (lines.join("\n"), !r.failed.is_empty() || !r.save_notes.is_empty())
 }
 
 /// パスを（上のフォルダ, 名前）に分ける
@@ -296,6 +291,7 @@ fn percent_decode(s: &str) -> Option<String> {
 mod tests {
     use super::{Data, can_mark, delete_ask, freed, hard_lines, result_text, route_code, save_cell, split_path};
     use chrono::NaiveDateTime;
+    use owned_app::tools::{DedupeDeleted, DeleteFailure};
     use serde_json::json;
     use std::collections::BTreeSet;
 
@@ -430,16 +426,27 @@ mod tests {
 
     #[test]
     fn result_lines() {
-        let (t, warn) = result_text(&json!({
-            "done": 1, "freed": 1048576, "log": "D:\\data\\rename-logs\\dedupe_1.json", "failed": [],
-            "savesBackedUp": 1, "savesCopied": 2, "saveBackupDir": "D:\\data\\save-backups\\作品_1", "saveNotes": []
-        }));
+        let (t, warn) = result_text(&DedupeDeleted {
+            done: 1,
+            freed: 1048576,
+            log: "D:\\data\\rename-logs\\dedupe_1.json".into(),
+            saves_backed_up: 1,
+            saves_copied: 2,
+            save_backup_dir: "D:\\data\\save-backups\\作品_1".into(),
+            ..Default::default()
+        });
         assert!(!warn);
         assert_eq!(
             t,
             "1 件を消しました（空いた容量 1 MB）。記録：dedupe_1.json\nセーブ：1 件のフォルダから退避しました（save-backups\\作品_1）。2 個のファイルを残すほうへ写しました。"
         );
-        let (t, warn) = result_text(&json!({ "done": 0, "freed": 0, "log": "", "failed": [{ "name": "a", "reason": "使用中" }] }));
+        let (t, warn) = result_text(&DedupeDeleted {
+            failed: vec![DeleteFailure {
+                name: "a".into(),
+                reason: "使用中".into(),
+            }],
+            ..Default::default()
+        });
         assert!(warn);
         assert_eq!(t, "0 件を消しました（空いた容量 0 KB）。\n・a → 使用中");
     }

@@ -7,7 +7,7 @@
 use crate::bookmark_file::{self, escape_data_string, folder_nodes, ps_compact_json};
 use crate::check::{self, WriteResult, results_reply};
 use crate::fsx;
-use crate::jobs::{JobError, Payload};
+use crate::jobs::{JobError, JobId, JobResult, Payload};
 use crate::owned;
 use crate::server::{ApiError, ApiResult, App, Req};
 use crate::settings::{self, is_bookmarks_file, read_json};
@@ -16,7 +16,7 @@ use crate::updates::{body_get, body_text};
 use crate::values::{get_ci, get_ci_mut, items, ps_sort, ps_string, strict_bool, truthy};
 use crate::wishlist::{Wish, read_wishlist};
 use chrono::{Local, NaiveDateTime};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -594,8 +594,29 @@ fn no_folder_to_add() -> ApiError {
     ApiError::User("先に設定で「ブックマークのフォルダ」（追加先）を選んでください。".into())
 }
 
-/// まとめて追加の下見をする裏の処理を始める。答えは処理の id（終わると、結果に下見の planId などが入る）
-pub fn start_bulk_preview(app: &App, b: &BulkAdd) -> Result<String, ApiError> {
+/// まとめて追加の下見（裏の処理 bulk-preview の結果）。plan_id を bulk_apply に渡すと足す
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkPreview {
+    pub plan_id: String,
+    /// 追加先のフォルダ
+    pub folder: String,
+    pub added: usize,
+    /// フォルダにすでにあるので足さない数
+    pub skipped_in_folder: usize,
+    /// 持っているので足さない数
+    pub owned: usize,
+    /// 作品名がわからず、番号を名前にする数
+    pub no_title: usize,
+    pub title_failed: usize,
+    pub title_error: String,
+    pub missing_dirs: Vec<String>,
+}
+
+impl JobResult for BulkPreview {}
+
+/// まとめて追加の下見をする裏の処理を始める。答えは処理の id（結果は BulkPreview）
+pub fn start_bulk_preview(app: &App, b: &BulkAdd) -> Result<JobId<BulkPreview>, ApiError> {
     let s = settings::current(app)?;
     if s.bookmark_folder.is_empty() {
         return Err(no_folder_to_add());
@@ -610,7 +631,7 @@ pub fn start_bulk_preview(app: &App, b: &BulkAdd) -> Result<String, ApiError> {
     let folder = s.bookmark_folder.clone();
     let id = app
         .jobs
-        .start(
+        .start_for(
             "bulk-preview",
             Box::new(move |ctx| {
                 let mut items = read_wishlist_from_text(&text)?;
@@ -692,10 +713,18 @@ fn finish_bulk_preview(app: &App, _: Value, payload: Option<Payload>) -> Result<
             what: PlanWhat::Add(out.items),
         },
     );
-    Ok(json!({
-        "planId": plan_id, "folder": s.bookmark_folder, "added": out.added, "skippedInFolder": out.skipped, "owned": out.owned,
-        "noTitle": out.no_title, "titleFailed": out.title_failed, "titleError": out.title_error, "missingDirs": out.missing,
-    }))
+    Ok(BulkPreview {
+        plan_id,
+        folder: s.bookmark_folder,
+        added: out.added,
+        skipped_in_folder: out.skipped,
+        owned: out.owned,
+        no_title: out.no_title,
+        title_failed: out.title_failed,
+        title_error: out.title_error,
+        missing_dirs: out.missing,
+    }
+    .into_value())
 }
 
 fn post_bulk_apply(app: &App, req: &Req) -> ApiResult {

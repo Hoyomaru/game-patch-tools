@@ -3,16 +3,18 @@
 // 道順は拡張機能など HTTP で来るもののために残っている）。
 // 待つことがある（フォルダを選ぶ窓など）ので、画面のスレッドでは呼ばず、裏のスレッドから呼ぶ
 
-use owned_app::bookmark_tools::{BackupsView, BulkAdd, MovePreview, Restored};
-use owned_app::check::{CheckView, WriteResult};
-use owned_app::import::{ImportChoice, NewVersion, NewVersionPreview};
-use owned_app::jobs::JobView;
-use owned_app::library::{Launch, LibraryView};
+use owned_app::bookmark_tools::{BackupsView, BulkAdd, BulkPreview, MovePreview, Restored};
+use owned_app::check::{CheckView, Checked, WriteResult};
+use owned_app::import::{ImportChoice, Imported, NewVersion, NewVersionPreview};
+use owned_app::jobs::{JobId, JobView};
+use owned_app::library::{Collected, CoverResult, Launch, LibraryView};
 use owned_app::server::{self, ApiError, App};
 use owned_app::settings::{BrowserBookmarks, Settings, SettingsPatch};
 use owned_app::shell::FileKind;
-use owned_app::tools::{Applied, CodeSet, DedupeDelete, DedupeView, RenameView};
-use owned_app::updates::{NamePreview, Renamed, Undone, UpdatesView};
+use owned_app::tools::{
+    Applied, CodeSet, DedupeCollected, DedupeDelete, DedupeDeleted, DedupeView, RenameCollected, RenameSearched, RenameView, TitlesFetched,
+};
+use owned_app::updates::{AsHandoff, NamePreview, Renamed, Undone, UpdatesView};
 use owned_app::version_check::{Action, View};
 use std::sync::Arc;
 
@@ -96,12 +98,12 @@ impl Api {
     }
 
     /// 作品を集め直す裏の処理を始める。答えは処理の id
-    pub fn start_collect(&self) -> Result<String, String> {
+    pub fn start_collect(&self) -> Result<JobId<Collected>, String> {
         self.run("作品を集める", true, owned_app::library::start_collect)
     }
 
     /// 表紙を取る裏の処理を始める。答えは処理の id
-    pub fn start_covers(&self) -> Result<String, String> {
+    pub fn start_covers(&self) -> Result<JobId<CoverResult>, String> {
         self.run("表紙を取る", true, owned_app::library::start_covers)
     }
 
@@ -112,7 +114,7 @@ impl Api {
     }
 
     /// 持っている作品を集める裏の処理を始める（終わったら AS Patch Finder に渡す URL ができる）。答えは処理の id
-    pub fn start_check(&self) -> Result<String, String> {
+    pub fn start_check(&self) -> Result<JobId<AsHandoff>, String> {
         self.run("AS で更新を調べる", true, owned_app::updates::start_check)
     }
 
@@ -148,7 +150,7 @@ impl Api {
     }
 
     /// 新しい版を取り込む裏の処理を始める。答えは処理の id
-    pub fn start_new_version(&self, nv: &NewVersion, choice: ImportChoice) -> Result<String, String> {
+    pub fn start_new_version(&self, nv: &NewVersion, choice: ImportChoice) -> Result<JobId<Imported>, String> {
         self.run("新しい版を取り込む", true, |app| {
             owned_app::import::start_new_version(app, nv, choice)
         })
@@ -166,7 +168,7 @@ impl Api {
     }
 
     /// 照らし合わせる裏の処理を始める（reuse：前回の手元の候補を使う）。答えは処理の id
-    pub fn start_check_run(&self, reuse: bool) -> Result<String, String> {
+    pub fn start_check_run(&self, reuse: bool) -> Result<JobId<Checked>, String> {
         self.run("照らし合わせる", true, |app| owned_app::check::start_run(app, reuse))
     }
 
@@ -221,7 +223,7 @@ impl Api {
     }
 
     /// まとめて追加の下見をする裏の処理を始める。答えは処理の id
-    pub fn start_bulk_preview(&self, b: &BulkAdd) -> Result<String, String> {
+    pub fn start_bulk_preview(&self, b: &BulkAdd) -> Result<JobId<BulkPreview>, String> {
         self.run("まとめて追加の下見をする", true, |app| {
             owned_app::bookmark_tools::start_bulk_preview(app, b)
         })
@@ -258,19 +260,19 @@ impl Api {
     }
 
     /// 名前を変えるフォルダを集める裏の処理を始める。答えは処理の id
-    pub fn start_rename_collect(&self) -> Result<String, String> {
+    pub fn start_rename_collect(&self) -> Result<JobId<RenameCollected>, String> {
         self.run("フォルダを集める", true, owned_app::tools::start_rename_collect)
     }
 
     /// DLsite で検索する裏の処理を始める。答えは処理の id
-    pub fn start_rename_search(&self) -> Result<String, String> {
+    pub fn start_rename_search(&self) -> Result<JobId<RenameSearched>, String> {
         self.run("DLsite で検索する", true, |app| {
             owned_app::tools::start_rename_search(app).map(|(id, _)| id)
         })
     }
 
     /// 作品名を取る裏の処理を始める（code が空なら、まだの番号を全部）。答えは処理の id
-    pub fn start_rename_titles(&self, code: &str) -> Result<String, String> {
+    pub fn start_rename_titles(&self, code: &str) -> Result<JobId<TitlesFetched>, String> {
         self.run("作品名を取る", true, |app| owned_app::tools::start_rename_titles(app, code))
     }
 
@@ -306,11 +308,11 @@ impl Api {
         })
     }
 
-    pub fn start_dedupe_collect(&self) -> Result<String, String> {
+    pub fn start_dedupe_collect(&self) -> Result<JobId<DedupeCollected>, String> {
         self.run("重なった作品を探す", true, owned_app::tools::start_dedupe_collect)
     }
 
-    pub fn start_dedupe_delete(&self, d: &DedupeDelete) -> Result<String, String> {
+    pub fn start_dedupe_delete(&self, d: &DedupeDelete) -> Result<JobId<DedupeDeleted>, String> {
         self.run("重なった作品を消す", true, |app| {
             owned_app::tools::start_dedupe_delete(app, d)
         })

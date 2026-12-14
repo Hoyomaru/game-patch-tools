@@ -11,7 +11,7 @@ use crate::bookmark_ops::{self, Write, WritePage};
 use crate::check_model::{self as m, Data, Row, STATUSES};
 use crate::job::{self, Job, JobPage};
 use crate::library::Navigate;
-use crate::library_model::{dlsite_url, safe_url, text, when_text};
+use crate::library_model::{dlsite_url, safe_url, when_text};
 use crate::ui;
 use crate::updates_model::skipped_dirs_text;
 use chrono::Local;
@@ -231,11 +231,9 @@ impl CheckPage {
             cx,
             move |this, r, window, cx| match r {
                 Ok(v) => {
-                    // 裏の処理の結果（後始末の答え）は JSON のまま
-                    let list = |k: &str| -> Vec<String> { v[k].as_array().map(|a| a.iter().map(text).collect()).unwrap_or_default() };
                     let skipped = skipped_dirs_text(
-                        &list("missingDirs"),
-                        &list("unreadableDirs"),
+                        &v.missing_dirs,
+                        &v.unreadable_dirs,
                         "（この中の作品は「持っていない」になっています）",
                     );
                     this.set_notice("check-missing", skipped, true);

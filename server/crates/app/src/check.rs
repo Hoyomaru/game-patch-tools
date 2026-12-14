@@ -3,7 +3,7 @@
 // 候補は「ゲームフォルダ|深さ」が同じあいだだけ使い回す。更新の画面で名前を変えたら捨てる（clear_candidates）
 
 use crate::bookmark_file;
-use crate::jobs::{JobError, Payload};
+use crate::jobs::{JobError, JobId, JobResult, Payload};
 use crate::owned::{self, Candidates, CheckRow, NO_TITLE};
 use crate::server::{ApiError, ApiResult, App, Req};
 use crate::settings::{self, Settings, is_bookmarks_file};
@@ -12,7 +12,7 @@ use crate::values::{items, ps_string, strict_bool, strict_int};
 use crate::winsys;
 use crate::wishlist::{Wish, read_wishlist};
 use chrono::Local;
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -142,12 +142,24 @@ fn post_run(app: &App, req: &Req) -> ApiResult {
     Ok(json!({ "id": id, "key": key }).into())
 }
 
-/// 照らし合わせる裏の処理を始める（reuse：前回の手元の候補を使う）。答えは処理の id
-pub fn start_run(app: &App, reuse: bool) -> Result<String, ApiError> {
+/// 照らし合わせた数（裏の処理 check の結果。一覧は CheckView で読む）
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Checked {
+    pub wish_count: usize,
+    pub cand_count: usize,
+    pub missing_dirs: Vec<String>,
+    pub unreadable_dirs: Vec<String>,
+}
+
+impl JobResult for Checked {}
+
+/// 照らし合わせる裏の処理を始める（reuse：前回の手元の候補を使う）。答えは処理の id（結果は Checked）
+pub fn start_run(app: &App, reuse: bool) -> Result<JobId<Checked>, ApiError> {
     start_run_keyed(app, reuse).map(|(id, _)| id)
 }
 
-fn start_run_keyed(app: &App, want_reuse: bool) -> Result<(String, String), ApiError> {
+fn start_run_keyed(app: &App, want_reuse: bool) -> Result<(JobId<Checked>, String), ApiError> {
     let s = settings::current(app)?;
     if s.sources.is_empty() {
         return Err(ApiError::User("設定で「気になるリスト」を足してください。".into()));
@@ -166,7 +178,7 @@ fn start_run_keyed(app: &App, want_reuse: bool) -> Result<(String, String), ApiE
     let links_path = app.paths.links.clone();
     let id = app
         .jobs
-        .start(
+        .start_for(
             "check",
             Box::new(move |ctx| {
                 let out = run_check(ctx, &s, &links_path, reuse)?;
@@ -193,9 +205,13 @@ fn finish_check(app: &App, _: Value, payload: Option<Payload>) -> Result<Value, 
     st.ran_at = Some(Local::now().format("%Y-%m-%dT%H:%M:%S").to_string());
     let cand_count = out.cands.len();
     st.cands = Some(out.cands);
-    Ok(json!({
-        "wishCount": st.wish_count, "candCount": cand_count, "missingDirs": st.missing, "unreadableDirs": st.unreadable,
-    }))
+    Ok(Checked {
+        wish_count: st.wish_count,
+        cand_count,
+        missing_dirs: st.missing.clone(),
+        unreadable_dirs: st.unreadable.clone(),
+    }
+    .into_value())
 }
 
 /// 気になるリストのうち、ブラウザの Bookmarks ファイル（消せるもの）

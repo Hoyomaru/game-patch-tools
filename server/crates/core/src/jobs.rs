@@ -1,12 +1,16 @@
 // 裏の処理（owned-jobs.ps1 と同じ決まり）。時間のかかる処理を別のスレッドで 1 つずつ回す。
 // 画面は進み具合（message・done・total）を何度も聞き、「やめる」は cancel の印を立てるだけ。
-// 処理は JobCtx に進み具合を書き、check_cancel() で区切りのよいところで止まる。戻り値が result になる
+// 処理は JobCtx に進み具合を書き、check_cancel() で区切りのよいところで止まる。戻り値が result になる。
+// result は HTTP（拡張機能・-TestApi）にそのまま渡すので JSON で持つ。処理を始める操作は JobId<R> を返し、
+// 画面は R（処理の種類ごとの結果の型）で読む（JobId::result）。名前がちがえば黙って 0 にならず、読めないと知らせる
 
 use chrono::{DateTime, Local};
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::any::Any;
 use std::collections::HashMap;
+use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -136,6 +140,68 @@ impl Serialize for JobState {
     }
 }
 
+/// 裏の処理が終わったときの結果の型（処理の種類ごとに 1 つ）。JSON にして持ち、同じ型で読み戻す
+pub trait JobResult: Serialize + DeserializeOwned + Send + 'static {
+    /// 結果を持つ形（JSON）にする
+    fn into_value(self) -> Value {
+        serde_json::to_value(&self).unwrap_or(Value::Null)
+    }
+}
+
+/// 始めた裏の処理の id。R は終わったときの結果の型（JobId::result で読む）
+pub struct JobId<R> {
+    id: String,
+    _result: PhantomData<fn() -> R>,
+}
+
+impl<R> JobId<R> {
+    pub fn new(id: String) -> Self {
+        JobId { id, _result: PhantomData }
+    }
+    pub fn as_str(&self) -> &str {
+        &self.id
+    }
+}
+
+impl<R: JobResult> JobId<R> {
+    /// 終わった処理（done）の結果を R として読む
+    pub fn result(&self, v: &JobView) -> Result<R, String> {
+        serde_json::from_value(v.result.clone()).map_err(|e| format!("裏の処理（{}）の結果を読めませんでした: {e}", v.kind))
+    }
+}
+
+impl<R> Clone for JobId<R> {
+    fn clone(&self) -> Self {
+        JobId::new(self.id.clone())
+    }
+}
+
+impl<R> std::fmt::Debug for JobId<R> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.id)
+    }
+}
+
+impl<R> std::fmt::Display for JobId<R> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.id)
+    }
+}
+
+impl<R> std::ops::Deref for JobId<R> {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.id
+    }
+}
+
+/// HTTP の答え（{"id": …}）には、ただの文字として書く
+impl<R> Serialize for JobId<R> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.id)
+    }
+}
+
 /// 処理の中から使うもの
 pub struct JobCtx<'a> {
     job: &'a Job,
@@ -210,6 +276,11 @@ impl JobHost {
     /// 処理を始めて id を返す。動いているものがあれば断る
     pub fn start(&self, kind: &str, body: JobBody) -> Result<String, String> {
         self.start_at(kind, body, Local::now())
+    }
+
+    /// 処理を始めて、結果の型 R の付いた id を返す。R は、処理（後始末があれば後始末）が into_value で返す型にする
+    pub fn start_for<R: JobResult>(&self, kind: &str, body: JobBody) -> Result<JobId<R>, String> {
+        self.start(kind, body).map(JobId::new)
     }
 
     fn start_at(&self, kind: &str, body: JobBody, now: DateTime<Local>) -> Result<String, String> {
@@ -454,6 +525,27 @@ mod tests {
         assert!(j.data().error_detail.contains("こわれた"));
         assert_eq!(h.failed_unlogged().len(), 1);
         assert!(!h.request_stop());
+    }
+
+    #[derive(Debug, PartialEq, Serialize, serde::Deserialize)]
+    struct Counted {
+        n: i64,
+    }
+    impl JobResult for Counted {}
+
+    #[test]
+    fn typed_id_reads_result() {
+        let h = JobHost::default();
+        let id: JobId<Counted> = h.start_for("demo", Box::new(|_| Ok(Counted { n: 3 }.into_value()))).unwrap();
+        wait_idle(&h);
+        let v = h.get(&id).unwrap().view();
+        assert_eq!(id.result(&v), Ok(Counted { n: 3 }));
+        assert_eq!(json!({ "id": id.clone() }), json!({ "id": id.as_str() }));
+        // 名前のちがう結果は、黙って 0 にせず読めないと知らせる
+        let id: JobId<Counted> = h.start_for("other", Box::new(|_| Ok(json!({ "count": 3 })))).unwrap();
+        wait_idle(&h);
+        let e = id.result(&h.get(&id).unwrap().view()).unwrap_err();
+        assert!(e.contains("other") && e.contains("n"), "{e}");
     }
 
     #[test]

@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use owned_app::bookmark_tools::{self, BulkAdd, Restored};
 use owned_app::check::{self, WriteResult};
-use owned_app::import::{self, NewVersion};
+use owned_app::import::{self, ImportChoice, NewVersion};
 use owned_app::jobs::{JobState, JobView};
 use owned_app::library::{self, Launch};
 use owned_app::server::{self, ApiError};
@@ -130,8 +130,10 @@ fn library_same_as_http() {
     let id = server::run(app, "作品を集める", true, library::start_collect).unwrap();
     let j = wait_job(app, &id);
     assert_eq!(j.state, JobState::Done);
-    assert_eq!(j.result["count"], 2);
+    assert_eq!(id.result(&j).unwrap().count, 2);
+    // 結果の型を JSON にしたものが、HTTP の答え（拡張機能・-TestApi が読む形）と同じ
     assert_eq!(json!(j), srv.get(&format!("/api/jobs/{id}")));
+    assert_eq!(j.result["count"], 2);
 
     // It: 一覧が HTTP と同じ
     let v = server::run(app, "ライブラリを読む", false, library::view).unwrap();
@@ -199,7 +201,9 @@ fn updates_same_as_http() {
     let id = server::run(app, "調べる", true, updates::start_check).unwrap();
     let j = wait_job(app, &id);
     assert_eq!(j.state, JobState::Done, "{}", j.error);
-    assert_eq!(j.result["ownedCount"], 1);
+    let h = id.result(&j).unwrap();
+    assert_eq!((h.owned_count, h.with_version), (1, 1));
+    assert!(h.url.contains("apf-owned=RJ01000090"), "{}", h.url);
 
     // It: TSV を読み込むと、作品の数を返し、一覧が HTTP と同じ
     let tsv = format!(
@@ -250,6 +254,18 @@ fn updates_same_as_http() {
         server::run(app, "戻す", true, |app| updates::undo_rename(app, "ない記録")).unwrap_err(),
         "その記録は戻せません。"
     );
+
+    // It: 新しい版を取り込む処理を始め、結果を型で読める（古い版は残す）
+    let choice = ImportChoice {
+        recycle_old: false,
+        recycle_archive: false,
+        hard: false,
+    };
+    let id = server::run(app, "取り込む", true, |app| import::start_new_version(app, &nv, choice)).unwrap();
+    let j = wait_job(app, &id);
+    let r = id.result(&j).unwrap_or_else(|e| panic!("{e} {}", j.error));
+    assert_eq!((r.old_mode.as_str(), r.old_removed), ("keep", false));
+    assert!(std::path::Path::new(&r.new_path).exists() && old.exists(), "{r:?}");
 
     // It: 退避先の外は開かない
     assert_eq!(
@@ -315,8 +331,11 @@ fn check_and_bookmarks_same_as_http() {
     let before = server::run(app, "読む", false, check::view).unwrap();
     assert!(!before.ran && before.rows.is_empty());
     let id = server::run(app, "照らし合わせる", true, |app| check::start_run(app, false)).unwrap();
-    assert_eq!(wait_job(app, &id).state, JobState::Done);
+    let j = wait_job(app, &id);
+    assert_eq!(j.state, JobState::Done);
+    let c = id.result(&j).unwrap();
     let v = server::run(app, "読む", false, check::view).unwrap();
+    assert_eq!((c.wish_count, c.cand_count), (v.wish_count, v.cand_count));
     assert!(v.ran && v.can_delete && !v.rows.is_empty());
     assert_eq!(json!(v), srv.get("/api/check"));
 
@@ -392,8 +411,9 @@ fn check_and_bookmarks_same_as_http() {
     };
     let id = server::run(app, "下見", true, |app| bookmark_tools::start_bulk_preview(app, &b)).unwrap();
     let j = wait_job(app, &id);
-    assert_eq!(j.result["added"], 1, "{:?}", j.error);
-    let plan = j.result["planId"].as_str().unwrap().to_string();
+    let p = id.result(&j).unwrap_or_else(|e| panic!("{e} {}", j.error));
+    assert_eq!(p.added, 1);
+    let plan = p.plan_id;
     let r = server::run(app, "足す", true, |app| bookmark_tools::bulk_apply(app, &plan)).unwrap();
     assert!(matches!(&r[..], [WriteResult::Done { count: Some(1), .. }]), "{r:?}");
 
@@ -438,12 +458,13 @@ fn rename_same_as_http() {
 
     // It: 集める・検索する・作品名を取る処理を始め、一覧が HTTP と同じ
     let id = server::run(app, "集める", true, tools::start_rename_collect).unwrap();
-    assert_eq!(wait_job(app, &id).result["searchTerms"], 1);
+    assert_eq!(id.result(&wait_job(app, &id)).unwrap().search_terms, 1);
     let (id, terms) = server::run(app, "検索する", true, tools::start_rename_search).unwrap();
     assert_eq!(terms, 1);
-    wait_job(app, &id);
+    let r = id.result(&wait_job(app, &id)).unwrap();
+    assert_eq!((r.searched, r.gave_up), (1, false));
     let id = server::run(app, "作品名を取る", true, |app| tools::start_rename_titles(app, "")).unwrap();
-    wait_job(app, &id);
+    assert_eq!(id.result(&wait_job(app, &id)).unwrap().failed, 0);
     let v = tools::rename_view(app);
     assert_eq!(row_of(&v, "番号のない作品A").state, "ok");
     assert_eq!(row_of(&v, "番号のない作品A").state_text, Some("変えられる"));
@@ -461,7 +482,7 @@ fn rename_same_as_http() {
     );
     assert_eq!(row_of(&r.list, "名前だけの作品B").state, "notitle");
     let id = server::run(app, "作品名を取る", true, |app| tools::start_rename_titles(app, &r.code)).unwrap();
-    assert_eq!(wait_job(app, &id).result["fetched"], 1);
+    assert_eq!(id.result(&wait_job(app, &id)).unwrap().fetched, 1);
     assert_eq!(row_of(&tools::rename_view(app), "名前だけの作品B").state, "ok");
     assert!(
         server::run(app, "番号", true, |app| tools::set_rename_code(app, b.id, "古い", "RJ01000021"))
@@ -516,7 +537,7 @@ fn dedupe_same_as_http() {
 
     // It: 探す処理を始め、一覧が HTTP と同じ（code で絞っても同じ）
     let id = server::run(app, "探す", true, tools::start_dedupe_collect).unwrap();
-    assert_eq!(wait_job(app, &id).state, JobState::Done);
+    assert_eq!(id.result(&wait_job(app, &id)).unwrap().groups, 1);
     let v = tools::dedupe_view(app, "");
     assert_eq!(v.groups.len(), 1);
     assert_eq!(json!(v), srv.get("/api/dedupe"));
@@ -543,7 +564,8 @@ fn dedupe_same_as_http() {
     let one = DedupeDelete { deletes: vec![oid], ..all };
     let id = server::run(app, "消す", true, |app| tools::start_dedupe_delete(app, &one)).unwrap();
     let j = wait_job(app, &id);
-    assert_eq!(j.result["done"], 1, "{}", j.error);
+    let d = id.result(&j).unwrap_or_else(|e| panic!("{e} {}", j.error));
+    assert_eq!((d.done, d.failed.len()), (1, 0));
     assert!(!old.exists() && new.exists());
     assert!(tools::dedupe_view(app, "").groups.is_empty());
     assert!(

@@ -5,7 +5,7 @@
 use crate::dedupe::{self, DedupeGroup, DedupeItem};
 use crate::fsx;
 use crate::identify::{self, SearchCache, SearchEntry, SearchFetch};
-use crate::jobs::{JobError, Payload};
+use crate::jobs::{JobError, JobId, JobResult, Payload};
 use crate::owned::{self, Candidates};
 use crate::rename::{self, RenameRow, TitleMap, title_of};
 use crate::server::{ApiError, ApiResult, App, Req};
@@ -15,7 +15,7 @@ use crate::title::{ci_eq, ci_key, upper_invariant};
 use crate::updates::{body_get, body_text};
 use crate::values::{get_ci, items, ps_string, strict_int, truthy};
 use chrono::{DateTime, Local};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -358,8 +358,43 @@ fn post_rename_collect(app: &App, _: &Req) -> ApiResult {
     Ok(json!({ "id": start_rename_collect(app)? }).into())
 }
 
-/// 名前を変えるフォルダを集める裏の処理を始める。答えは処理の id
-pub fn start_rename_collect(app: &App) -> Result<String, ApiError> {
+/// 名前を変えるフォルダを集めた結果（裏の処理 rename-collect の結果。一覧は RenameView で読む）
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameCollected {
+    pub count: usize,
+    /// DLsite で検索する言葉の数
+    pub search_terms: usize,
+    /// 作品名を取る番号の数
+    pub need_titles: usize,
+}
+
+impl JobResult for RenameCollected {}
+
+/// DLsite で検索した結果（裏の処理 rename-search の結果）
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameSearched {
+    pub searched: usize,
+    /// つながらないことが続いて止めた
+    pub gave_up: bool,
+    pub need_titles: usize,
+}
+
+impl JobResult for RenameSearched {}
+
+/// 作品名を取った結果（裏の処理 rename-titles の結果）
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TitlesFetched {
+    pub fetched: usize,
+    /// 頼んだ番号のうち、取れなかった数
+    pub failed: usize,
+}
+
+impl JobResult for TitlesFetched {}
+
+/// 名前を変えるフォルダを集める裏の処理を始める。答えは処理の id（結果は RenameCollected）
+pub fn start_rename_collect(app: &App) -> Result<JobId<RenameCollected>, ApiError> {
     let s = settings::current(app)?;
     if s.game_dirs.is_empty() {
         return Err(ApiError::User("設定で「ゲームフォルダ」を足してください。".into()));
@@ -369,7 +404,7 @@ pub fn start_rename_collect(app: &App) -> Result<String, ApiError> {
     let (links_path, backup_dir, log_dir) = (app.paths.links.clone(), app.paths.backups.clone(), app.paths.rename_logs.clone());
     let id = app
         .jobs
-        .start(
+        .start_for(
             "rename-collect",
             Box::new(move |ctx| {
                 let cands: Arc<Candidates> = match reuse {
@@ -411,9 +446,12 @@ fn finish_rename_collect(app: &App, _: Value, payload: Option<Payload>) -> Resul
     rename::set_search_results(&mut st.targets, &cache);
     let titles = st.titles.clone();
     rename::update_target_states(&mut st.targets, &titles);
-    Ok(json!({
-        "count": st.targets.len(), "searchTerms": rename_search_terms(&st, &cache).len(), "needTitles": rename_need_titles(&st).len(),
-    }))
+    Ok(RenameCollected {
+        count: st.targets.len(),
+        search_terms: rename_search_terms(&st, &cache).len(),
+        need_titles: rename_need_titles(&st).len(),
+    }
+    .into_value())
 }
 
 /// 検索の結果（裏の処理から後始末へ）
@@ -433,8 +471,8 @@ fn post_rename_search(app: &App, _: &Req) -> ApiResult {
     Ok(json!({ "id": id, "terms": terms }).into())
 }
 
-/// 番号のないフォルダの言葉を DLsite で検索する裏の処理を始める。答えは処理の id と、検索する言葉の数
-pub fn start_rename_search(app: &App) -> Result<(String, usize), ApiError> {
+/// 番号のないフォルダの言葉を DLsite で検索する裏の処理を始める。答えは処理の id（結果は RenameSearched）と、検索する言葉の数
+pub fn start_rename_search(app: &App) -> Result<(JobId<RenameSearched>, usize), ApiError> {
     if !app.rename().collected {
         return Err(not_collected());
     }
@@ -443,7 +481,7 @@ pub fn start_rename_search(app: &App) -> Result<(String, usize), ApiError> {
     let n = terms.len();
     let id = app
         .jobs
-        .start(
+        .start_for(
             "rename-search",
             Box::new(move |ctx| {
                 let mut out = SearchOutput {
@@ -520,7 +558,12 @@ fn finish_rename_search(app: &App, _: Value, payload: Option<Payload>) -> Result
     rename::set_search_results(&mut st.targets, &cache);
     let titles = st.titles.clone();
     rename::update_target_states(&mut st.targets, &titles);
-    Ok(json!({ "searched": out.searched, "gaveUp": out.gave_up, "needTitles": rename_need_titles(&st).len() }))
+    Ok(RenameSearched {
+        searched: out.searched,
+        gave_up: out.gave_up,
+        need_titles: rename_need_titles(&st).len(),
+    }
+    .into_value())
 }
 
 /// 作品名を取った結果
@@ -540,8 +583,8 @@ fn post_rename_titles(app: &App, req: &Req) -> ApiResult {
     Ok(json!({ "id": start_rename_titles(app, &one)? }).into())
 }
 
-/// 正式な作品名を取る裏の処理を始める。code が空なら、作品名を取っていない番号を全部。答えは処理の id
-pub fn start_rename_titles(app: &App, code: &str) -> Result<String, ApiError> {
+/// 正式な作品名を取る裏の処理を始める。code が空なら、作品名を取っていない番号を全部。答えは処理の id（結果は TitlesFetched）
+pub fn start_rename_titles(app: &App, code: &str) -> Result<JobId<TitlesFetched>, ApiError> {
     let codes = {
         let st = app.rename();
         if !st.collected {
@@ -559,7 +602,7 @@ pub fn start_rename_titles(app: &App, code: &str) -> Result<String, ApiError> {
     let fake = read_fake_dlsite(app)?;
     let id = app
         .jobs
-        .start(
+        .start_for(
             "rename-titles",
             Box::new(move |ctx| {
                 ctx.message("作品名を取っています…（送るのは番号だけ）");
@@ -598,7 +641,7 @@ fn finish_rename_titles(app: &App, _: Value, payload: Option<Payload>) -> Result
         .iter()
         .filter(|c| !c.is_empty() && title_of(&st.titles, c).is_none())
         .count();
-    Ok(json!({ "fetched": fetched, "failed": failed }))
+    Ok(TitlesFetched { fetched, failed }.into_value())
 }
 
 fn get_rename(app: &App, _: &Req) -> ApiResult {
@@ -834,8 +877,17 @@ fn post_dedupe_collect(app: &App, _: &Req) -> ApiResult {
     Ok(json!({ "id": start_dedupe_collect(app)? }).into())
 }
 
-/// 重なった作品を探す裏の処理を始める。答えは処理の id
-pub fn start_dedupe_collect(app: &App) -> Result<String, ApiError> {
+/// 重なった作品を探した結果（裏の処理 dedupe-collect の結果。一覧は DedupeView で読む）
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DedupeCollected {
+    /// 見つかった組の数
+    pub groups: usize,
+}
+
+impl JobResult for DedupeCollected {}
+
+/// 重なった作品を探す裏の処理を始める。答えは処理の id（結果は DedupeCollected）
+pub fn start_dedupe_collect(app: &App) -> Result<JobId<DedupeCollected>, ApiError> {
     let s = settings::current(app)?;
     if s.game_dirs.is_empty() {
         return Err(ApiError::User("設定で「ゲームフォルダ」を足してください。".into()));
@@ -843,7 +895,7 @@ pub fn start_dedupe_collect(app: &App) -> Result<String, ApiError> {
     let reuse = crate::check::cached_candidates(app, &s);
     let id = app
         .jobs
-        .start(
+        .start_for(
             "dedupe-collect",
             Box::new(move |ctx| {
                 let cands: Arc<Candidates> = match reuse {
@@ -882,7 +934,7 @@ fn finish_dedupe_collect(app: &App, _: Value, payload: Option<Payload>) -> Resul
     st.groups = *groups;
     st.collected = true;
     st.generation = new_gen();
-    Ok(json!({ "groups": st.groups.len() }))
+    Ok(DedupeCollected { groups: st.groups.len() }.into_value())
 }
 
 /// 重なった作品の画面に渡すもの（GET /api/dedupe の中身）
@@ -1017,8 +1069,33 @@ fn post_dedupe_delete(app: &App, req: &Req) -> ApiResult {
     Ok(json!({ "id": start_dedupe_delete(app, &d)? }).into())
 }
 
-/// 選んだものを消す裏の処理を始める。答えは処理の id
-pub fn start_dedupe_delete(app: &App, d: &DedupeDelete) -> Result<String, ApiError> {
+/// 重なった作品を消した結果（裏の処理 dedupe-delete の結果）
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DedupeDeleted {
+    pub done: usize,
+    /// 空いた容量（バイト）
+    pub freed: i64,
+    /// 消した記録のファイル（消すものがなければ空）
+    pub log: String,
+    pub failed: Vec<DeleteFailure>,
+    pub saves_backed_up: usize,
+    pub saves_copied: usize,
+    pub save_backup_dir: String,
+    pub save_notes: Vec<String>,
+}
+
+impl JobResult for DedupeDeleted {}
+
+/// 消せなかったもの
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DeleteFailure {
+    pub name: String,
+    pub reason: String,
+}
+
+/// 選んだものを消す裏の処理を始める。答えは処理の id（結果は DedupeDeleted）
+pub fn start_dedupe_delete(app: &App, d: &DedupeDelete) -> Result<JobId<DedupeDeleted>, ApiError> {
     let mut st = app.dedupe();
     assert_gen(&d.generation, &st.generation)?;
     assert_not_busy(app)?;
@@ -1068,7 +1145,7 @@ pub fn start_dedupe_delete(app: &App, d: &DedupeDelete) -> Result<String, ApiErr
     );
     let id = app
         .jobs
-        .start(
+        .start_for(
             "dedupe-delete",
             Box::new(move |ctx| {
                 ctx.message("消しています…");
@@ -1138,12 +1215,18 @@ fn finish_dedupe_delete(app: &App, _: Value, payload: Option<Payload>) -> Result
             Err(e) => app.log(&format!("消した記録を読めませんでした（ライブラリは「調べ直す」で直ります）\n{e}")),
         }
     }
-    let failed: Vec<Value> = r.failed.iter().map(|(n, why)| json!({ "name": n, "reason": why })).collect();
-    Ok(json!({
-        "done": r.done, "freed": r.freed, "log": r.log, "failed": failed,
-        "savesBackedUp": r.saves_backed_up, "savesCopied": r.saves_copied,
-        "saveBackupDir": r.save_backup_dir, "saveNotes": r.save_notes,
-    }))
+    let r = *r;
+    Ok(DedupeDeleted {
+        done: r.done,
+        freed: r.freed,
+        log: r.log,
+        failed: r.failed.into_iter().map(|(name, reason)| DeleteFailure { name, reason }).collect(),
+        saves_backed_up: r.saves_backed_up,
+        saves_copied: r.saves_copied,
+        save_backup_dir: r.save_backup_dir,
+        save_notes: r.save_notes,
+    }
+    .into_value())
 }
 
 // 退避したセーブのフォルダを開く。dir（今回の退避先）を渡すとそこを、なければ save-backups を開く
