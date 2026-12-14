@@ -29,7 +29,7 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 | `edge-extension/apf.js` | AS Patch Finder の本体（前の Tampermonkey 版 `as-patch-finder.user.js` から移したもの。「解析」と「表示」の印の間を tests/ が読み込む） |
 | `edge-extension/apf-shim.js` | Tampermonkey の `GM_getValue`・`GM_setValue`・`GM_xmlhttpRequest` の代わり（保存は `chrome.storage.local`、通信は `background.js` に頼む） |
 | `edge-extension/ext-version.js` | Ludifolio が URL に付けた `&gpt-ext=<版>` を、ページが読む前に外し、拡張機能のほうが古ければ「再読み込みを押してください」と出す |
-| `tsconfig.json`・`types/edge-extension.d.ts` | 拡張機能の JavaScript の型の確かめ（`tsc`。下の「テスト」）の設定と、拡張機能が使う `chrome.*`・`GM_*` の型。確かめるファイルは `tsconfig.json` の `include` に並べる。`@types/chrome` は入れず（package.json を作らないため）、使う所だけを `types/edge-extension.d.ts` に書く |
+| `tsconfig.json`・`types/edge-extension.d.ts` | 拡張機能の JavaScript の型の確かめ（`tsc`。下の「テスト」）の設定と、拡張機能が使う `chrome.*`・`GM_*` の型と、ファイルをまたいで使うデータの形（ブックマーク係の頼み、AS Patch Finder の保存など）。確かめるファイルは `tsconfig.json` の `include` に並べる（今は `edge-extension/*.js` すべて）。`@types/chrome` は入れず（package.json を作らないため）、使う所だけを `types/edge-extension.d.ts` に書く |
 | `edge-extension/icons/` | 拡張機能のアイコン（16・32・48・128） |
 | `server/crates/core/src/version_check.rs` | Ludifolio 自身の新しい版の知らせの中身（版を比べる・7 日たったか・GitHub の答えを読む・`fetch_latest`）。道順（`GET`・`POST /api/version-check`、`data\update-check.json`）は `server/crates/app/src/version_check.rs`。道順は 1 つずつ順に動くので、GitHub に尋ねるのは画面（`server/crates/gui/src/api.rs` の `check_version_now`）が裏のスレッドで行い、結果を `Action::record` で書く |
 | `.github/ISSUE_TEMPLATE/` | issue のフォーム（`bug_report.yml`。日本語。版は必須）と、空の issue を止めて docs へ案内する `config.yml` |
@@ -72,7 +72,7 @@ JavaScript は Biome の lint でも確かめます（設定は `biome.json`。�
 npx --yes @biomejs/biome@2.6.10 lint
 ```
 
-拡張機能の JavaScript は、TypeScript の `tsc` で型も確かめます（`tsconfig.json`。ファイルは .js のままで、組み立てはしません）。型は JSDoc のコメント（`/** @type {HTMLInputElement} */ (…)` など）で書きます。今は `apf.js`・`apf-shim.js` だけを、ゆるい設定（`strict: false`）で確かめています。`chrome.*`・`GM_*` を新しく使ったら、`types/edge-extension.d.ts` にその型を足します。
+拡張機能の JavaScript は、TypeScript の `tsc` で型も確かめます（`tsconfig.json`。ファイルは .js のままで、組み立てはしません）。型は JSDoc のコメント（`/** @type {HTMLInputElement} */ (…)` など）で書きます。`edge-extension/` の .js をすべて確かめます。設定はゆるめ（`strict: false`）ですが、`noImplicitAny` は入れているので、関数の引数や、あとで値を入れる変数には型を書きます（書かないと `any` になり、エラーになります）。`chrome.*`・`GM_*` を新しく使ったら、`types/edge-extension.d.ts` にその型を足します。ファイルをまたいで使うデータの形（ブックマーク係の頼みと答え、AS Patch Finder のスレッド・検索結果・保存など）も、同じファイルに書いてあります。保存の形を変えたら、そこも直します。
 
 ```
 npx --yes -p typescript@7.0.2 tsc -p tsconfig.json

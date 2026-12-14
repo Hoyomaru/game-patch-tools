@@ -3,10 +3,12 @@
 // document_start で、ページ（AS Patch Finder・ブックマーク係）が # を読む前にそれを外し、自分の版より新しければ
 // 「edge://extensions で再読み込みを押してください」と出す（展開して読み込んだ拡張機能は、ファイルを新しくしても自動では変わらない）。
 'use strict';
+/** @param {WindowOrWorkerGlobalScope} root */
 (function (root) {
   const RE = /&gpt-ext=(\d+(?:\.\d+){0,3})$/;
 
   // 版を比べる（a が新しければ 1、同じなら 0、古ければ -1）
+  /** @param {string} a @param {string} b @returns {number} */
   function compareVersions(a, b) {
     const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
     for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
@@ -17,6 +19,7 @@
   }
 
   // # から版を取り出す。{ hash: 外したあとの #, want: 版 | null }
+  /** @param {string} hash @returns {{ hash: string, want: string | null }} */
   function splitExt(hash) {
     const m = String(hash || '').match(RE);
     return m ? { hash: hash.slice(0, m.index), want: m[1] } : { hash, want: null };
