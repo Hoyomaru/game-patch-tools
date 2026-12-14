@@ -2,7 +2,6 @@
 
 use chrono::{Duration, NaiveDateTime};
 use owned_app::library::{ItemView, LibraryView};
-use serde_json::Value;
 use std::cmp::Ordering;
 use std::path::PathBuf;
 use unicode_normalization::UnicodeNormalization;
@@ -62,22 +61,14 @@ pub struct Item {
     pub playing: bool,
 }
 
-#[cfg(test)]
-pub fn text(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Null => String::new(),
-        other => other.to_string(),
-    }
-}
-
-pub fn date(v: &Value) -> Option<NaiveDateTime> {
-    v.as_str().and_then(|s| NaiveDateTime::parse_from_str(s, DATE_FORMAT).ok())
+/// サーバーの日時の文字を日時にする（形がちがえば None）
+pub fn date(s: &str) -> Option<NaiveDateTime> {
+    NaiveDateTime::parse_from_str(s, DATE_FORMAT).ok()
 }
 
 /// サーバーの日時の文字（なければ None）を日時にする
 pub fn date_of(s: &Option<String>) -> Option<NaiveDateTime> {
-    s.as_deref().and_then(|s| NaiveDateTime::parse_from_str(s, DATE_FORMAT).ok())
+    s.as_deref().and_then(date)
 }
 
 impl Item {
@@ -113,41 +104,6 @@ impl Item {
         }
     }
 
-    /// テスト用：JSON の一部から作る（足りないものは空）
-    #[cfg(test)]
-    pub fn from_value(v: &Value) -> Item {
-        let a = &v["as"];
-        Item {
-            key: text(&v["key"]),
-            path: text(&v["path"]),
-            name: text(&v["name"]),
-            title: text(&v["title"]),
-            code: text(&v["code"]),
-            version: text(&v["version"]),
-            is_archive: v["isArchive"].as_bool().unwrap_or(false),
-            exists: v["exists"].as_bool().unwrap_or(false),
-            size: v["size"].as_i64().unwrap_or(-1),
-            modified: date(&v["modified"]),
-            saves: v["saves"].is_object().then(|| Saves {
-                count: v["saves"]["count"].as_i64().unwrap_or(0),
-                latest: date(&v["saves"]["latest"]),
-            }),
-            as_info: a.is_object().then(|| AsInfo {
-                found: a["found"].as_bool().unwrap_or(false),
-                kind: text(&a["kind"]),
-                cmp: text(&a["cmp"]),
-                latest: text(&a["latest"]),
-                patch: a["patch"].as_bool().unwrap_or(false),
-                url: text(&a["url"]),
-            }),
-            cover: v["cover"].as_str().filter(|s| s.starts_with("/covers/")).map(str::to_string),
-            cover_file: None,
-            mark: text(&v["mark"]),
-            memo: text(&v["memo"]),
-            playing: v["playing"].as_bool().unwrap_or(false),
-        }
-    }
-
     /// 表紙の URL の、? より前（ファイルを探す道順）
     pub fn cover_path(&self) -> Option<&str> {
         self.cover.as_deref().map(|c| c.split('?').next().unwrap_or(c))
@@ -163,30 +119,6 @@ impl Data {
             as_received: v.as_received_at.is_some(),
             marks: v.marks.iter().map(|m| (m.value.clone(), m.label.clone())).collect(),
             items: v.items.iter().map(Item::from_view).collect(),
-        }
-    }
-
-    /// テスト用：JSON（GET /api/library の形）から作る
-    #[cfg(test)]
-    pub fn from_value(v: &Value) -> Data {
-        let strings = |x: &Value| -> Vec<String> {
-            x.as_array()
-                .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect())
-                .unwrap_or_default()
-        };
-        Data {
-            scanned_at: date(&v["scannedAt"]),
-            missing_dirs: strings(&v["missingDirs"]),
-            unreadable_dirs: strings(&v["unreadableDirs"]),
-            as_received: !v["asReceivedAt"].is_null(),
-            marks: v["marks"]
-                .as_array()
-                .map(|a| a.iter().map(|m| (text(&m["value"]), text(&m["label"]))).collect())
-                .unwrap_or_default(),
-            items: v["items"]
-                .as_array()
-                .map(|a| a.iter().map(Item::from_value).collect())
-                .unwrap_or_default(),
         }
     }
 }
@@ -507,19 +439,30 @@ pub fn safe_url(url: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn at(s: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(s, DATE_FORMAT).unwrap()
     }
 
-    fn item(v: Value) -> Item {
-        Item::from_value(&v)
+    /// 足りないものは空（大きさは「分からない」）
+    fn item() -> Item {
+        Item {
+            size: -1,
+            ..Item::default()
+        }
     }
 
-    /// 型から読んだものと、同じ中身を JSON（GET /api/library の形）にして読んだものが同じ
+    fn with_as(code: &str, a: AsInfo) -> Item {
+        Item {
+            code: code.into(),
+            as_info: Some(a),
+            ..item()
+        }
+    }
+
+    /// GET /api/library の中身（型）から、画面で使う形にする
     #[test]
-    fn from_view_same_as_json() {
+    fn reads_library_view() {
         use owned_app::library::{AsView, MarkView, SavesView};
         let full = ItemView {
             key: "RJ01000001".into(),
@@ -561,7 +504,7 @@ mod tests {
             playing: false,
             ..full.clone()
         };
-        let v = LibraryView {
+        let mut v = LibraryView {
             scanned_at: Some("2026-12-01T10:00:00".into()),
             missing_dirs: vec!["X:\\Games".into()],
             unreadable_dirs: vec![],
@@ -572,32 +515,22 @@ mod tests {
             }],
             items: vec![full, empty],
         };
-        let (a, b) = (Data::from_view(&v), Data::from_value(&serde_json::to_value(&v).unwrap()));
-        assert_eq!(a, b);
-        assert!(a.as_received);
-        assert_eq!(a.items[1].cover, None);
-    }
-
-    #[test]
-    fn reads_library_items() {
-        let d = Data::from_value(&json!({
-            "scannedAt": "2026-12-01T10:00:00", "missingDirs": ["X:\\Games"], "unreadableDirs": [], "asReceivedAt": null,
-            "marks": [{ "value": "later", "label": "あとで" }],
-            "items": [{
-                "key": "RJ01000001", "path": "D:\\G\\a", "name": "a", "title": "架空の作品", "code": "RJ01000001",
-                "version": "1.02", "isArchive": false, "exists": true, "size": 2048, "modified": "2026-11-30T08:00:00",
-                "saves": { "count": 3, "bytes": 10, "latest": "2026-11-30T09:00:00" },
-                "as": { "found": true, "kind": "", "cmp": "新しい版あり", "latest": "1.10", "patch": true, "url": "https://example.com/" },
-                "cover": "/covers/RJ01000001.jpg?v=x", "mark": "later", "memo": "途中", "exe": "",
-                "playing": false,
-            }],
-        }));
+        let d = Data::from_view(&v);
         assert_eq!(d.scanned_at, Some(at("2026-12-01T10:00:00")));
-        assert!(!d.as_received);
+        assert!(d.as_received);
+        assert_eq!(d.missing_dirs, vec!["X:\\Games".to_string()]);
         assert_eq!(d.marks, vec![("later".to_string(), "あとで".to_string())]);
         let it = &d.items[0];
+        assert_eq!(it.modified, Some(at("2026-11-30T08:00:00")));
         assert_eq!(it.cover_path(), Some("/covers/RJ01000001.jpg"));
-        assert_eq!(it.saves.as_ref().unwrap().count, 3);
+        assert_eq!(
+            it.saves,
+            Some(Saves {
+                count: 3,
+                latest: Some(at("2026-11-30T09:00:00"))
+            })
+        );
+        assert!(it.playing);
         assert_eq!(
             as_state(it),
             AsState {
@@ -608,14 +541,28 @@ mod tests {
         );
         assert_eq!(sub_line(it), "RJ01000001 ・ v1.02 ・ a");
         // 表紙の置き場の外は表紙にしない
-        assert_eq!(item(json!({ "cover": "C:\\x.jpg" })).cover, None);
+        let b = &d.items[1];
+        assert_eq!((b.cover.as_ref(), b.modified, b.saves.as_ref(), b.size), (None, None, None, -1));
+        v.as_received_at = None;
+        assert!(!Data::from_view(&v).as_received);
     }
 
     #[test]
     fn as_states() {
-        assert_eq!(as_state(&item(json!({}))).key, "");
-        assert_eq!(as_state(&item(json!({ "code": "RJ1" }))).label, "未検索");
-        let none = item(json!({ "code": "RJ1", "as": { "found": false, "kind": "なし", "patch": true } }));
+        assert_eq!(as_state(&item()).key, "");
+        let no_as = Item {
+            code: "RJ1".into(),
+            ..item()
+        };
+        assert_eq!(as_state(&no_as).label, "未検索");
+        let none = with_as(
+            "RJ1",
+            AsInfo {
+                kind: "なし".into(),
+                patch: true,
+                ..AsInfo::default()
+            },
+        );
         assert_eq!(
             as_state(&none),
             AsState {
@@ -624,18 +571,23 @@ mod tests {
                 patch: true
             }
         );
-        assert_eq!(
-            as_state(&item(json!({ "code": "RJ1", "as": { "found": false, "kind": "エラー" } }))).key,
-            "error"
-        );
-        assert_eq!(
-            as_state(&item(json!({ "code": "RJ1", "as": { "found": true, "latest": "" } }))).label,
-            "AS にあり"
-        );
-        assert_eq!(
-            as_state(&item(json!({ "code": "RJ1", "as": { "found": true, "latest": "2026-11-20" } }))).label,
-            "最新 2026-11-20"
-        );
+        let error = AsInfo {
+            kind: "エラー".into(),
+            ..AsInfo::default()
+        };
+        assert_eq!(as_state(&with_as("RJ1", error)).key, "error");
+        let found = |latest: &str| {
+            with_as(
+                "RJ1",
+                AsInfo {
+                    found: true,
+                    latest: latest.into(),
+                    ..AsInfo::default()
+                },
+            )
+        };
+        assert_eq!(as_state(&found("")).label, "AS にあり");
+        assert_eq!(as_state(&found("2026-11-20")).label, "最新 2026-11-20");
     }
 
     #[test]
@@ -680,9 +632,30 @@ mod tests {
     #[test]
     fn filter_count_sort() {
         let items = vec![
-            item(json!({ "key": "a", "title": "ＢＥＴＡ", "code": "RJ02", "mark": "later", "size": 10, "exists": true })),
-            item(json!({ "key": "b", "title": "alpha", "code": "", "memo": "翻訳待ち", "size": 30, "isArchive": true, "exists": true })),
-            item(json!({ "key": "c", "title": "gamma", "code": "RJ01", "exists": false })),
+            Item {
+                key: "a".into(),
+                title: "ＢＥＴＡ".into(),
+                code: "RJ02".into(),
+                mark: "later".into(),
+                size: 10,
+                exists: true,
+                ..item()
+            },
+            Item {
+                key: "b".into(),
+                title: "alpha".into(),
+                memo: "翻訳待ち".into(),
+                size: 30,
+                is_archive: true,
+                exists: true,
+                ..item()
+            },
+            Item {
+                key: "c".into(),
+                title: "gamma".into(),
+                code: "RJ01".into(),
+                ..item()
+            },
         ];
         assert_eq!(filter(&items, "beta", "all", ""), vec![0]);
         assert_eq!(filter(&items, "翻訳", "all", ""), vec![1]);
@@ -706,8 +679,17 @@ mod tests {
 
     #[test]
     fn merges_play_only() {
-        let mut items = vec![item(json!({ "key": "a", "memo": "画面の値" }))];
-        let fresh = vec![item(json!({ "key": "a", "memo": "古い", "playing": true }))];
+        let mut items = vec![Item {
+            key: "a".into(),
+            memo: "画面の値".into(),
+            ..item()
+        }];
+        let fresh = vec![Item {
+            key: "a".into(),
+            memo: "古い".into(),
+            playing: true,
+            ..item()
+        }];
         assert!(merge_play(&mut items, &fresh));
         assert_eq!((items[0].playing, items[0].memo.as_str()), (true, "画面の値"));
     }

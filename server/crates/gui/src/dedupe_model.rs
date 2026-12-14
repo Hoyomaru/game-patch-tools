@@ -1,11 +1,8 @@
 // 「重なった作品」の画面の、読み取り・選び方・表示の形を作る関数（画面に頼らない。テストする）。
 
-#[cfg(test)]
-use crate::library_model::text;
 use crate::library_model::{date, size_text};
 use chrono::{Datelike, NaiveDateTime};
 use owned_app::tools::{DedupeDeleted, DedupeItemView, DedupeView};
-use serde_json::Value;
 use std::collections::BTreeSet;
 
 /// 消すものの中の、セーブの数え
@@ -61,31 +58,10 @@ impl Item {
             saves: v.saves.as_ref().map(|s| Saves {
                 count: s.count as i64,
                 // 日時のわからないものは 0001 年で来る
-                latest: date(&Value::String(s.latest.clone())).filter(|d| d.year() > 1900),
+                latest: date(&s.latest).filter(|d| d.year() > 1900),
                 too_big: s.too_big,
             }),
             how: v.how.to_string(),
-        }
-    }
-
-    #[cfg(test)]
-    pub fn from_value(v: &Value) -> Item {
-        let s = &v["saves"];
-        Item {
-            id: text(&v["id"]),
-            name: text(&v["name"]),
-            path: text(&v["path"]),
-            version: text(&v["version"]),
-            size: v["size"].as_i64().unwrap_or(-1),
-            can_recycle: v["canRecycle"].as_bool().unwrap_or(false),
-            delete: v["delete"].as_bool().unwrap_or(false),
-            saves: s.is_object().then(|| Saves {
-                count: s["count"].as_i64().unwrap_or(0),
-                // 日時のわからないものは 0001 年で来る
-                latest: date(&s["latest"]).filter(|d| d.year() > 1900),
-                too_big: s["tooBig"].as_bool().unwrap_or(false),
-            }),
-            how: text(&v["how"]),
         }
     }
 }
@@ -114,29 +90,6 @@ impl Data {
                     items: g.items.iter().map(Item::from_view).collect(),
                 })
                 .collect(),
-        }
-    }
-
-    #[cfg(test)]
-    pub fn from_value(v: &Value) -> Data {
-        let groups = v["groups"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .map(|g| Group {
-                        key: text(&g["key"]),
-                        items: g["items"]
-                            .as_array()
-                            .map(|x| x.iter().map(Item::from_value).collect())
-                            .unwrap_or_default(),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        Data {
-            collected: v["collected"].as_bool().unwrap_or(false),
-            generation: text(&v["gen"]),
-            groups,
         }
     }
 
@@ -290,88 +243,90 @@ fn percent_decode(s: &str) -> Option<String> {
 mod tests {
     use super::{Data, can_mark, delete_ask, freed, hard_lines, result_text, route_code, save_cell, split_path};
     use chrono::NaiveDateTime;
-    use owned_app::tools::{DedupeDeleted, DeleteFailure};
-    use serde_json::json;
+    use owned_app::tools::{DedupeDeleted, DedupeGroupView, DedupeItemView, DedupeSavesView, DedupeView, DeleteFailure};
     use std::collections::BTreeSet;
 
     fn now() -> NaiveDateTime {
         NaiveDateTime::parse_from_str("2026-12-01T10:00:00", "%Y-%m-%dT%H:%M:%S").unwrap()
     }
 
-    fn sample() -> Data {
-        Data::from_value(&json!({
-            "collected": true, "gen": "g1",
-            "groups": [
-                { "id": 0, "key": "RJ01000001", "how": "code", "items": [
-                    { "id": "0-0", "name": "架空の作品 v1.1", "path": "D:\\g\\架空の作品 v1.1", "version": "1.1", "size": 2048,
-                      "canRecycle": true, "delete": false, "saves": null, "how": "番号が一致" },
-                    { "id": "0-1", "name": "架空の作品 v1.0", "path": "D:\\g\\架空の作品 v1.0", "version": "1.0", "size": 1024,
-                      "canRecycle": false, "delete": true,
-                      "saves": { "count": 3, "bytes": 10, "latest": "2026-11-30T08:00:00", "tooBig": false }, "how": "番号が一致" }
-                ]},
-                { "id": 1, "key": "別の作品", "how": "title", "items": [
-                    { "id": "1-0", "name": "", "path": "D:\\g\\a", "size": -1, "canRecycle": true, "delete": true,
-                      "saves": { "count": 1, "latest": "0001-01-01T00:00:00", "tooBig": true } },
-                    { "id": "1-1", "name": "", "path": "D:\\g\\b", "size": 10, "canRecycle": true, "delete": false }
-                ]}
-            ]
-        }))
-    }
-
-    /// 型から読んだものと、同じ中身を JSON（GET /api/dedupe の形）にして読んだものが同じ
-    #[test]
-    fn from_view_same_as_json() {
-        use owned_app::tools::{DedupeGroupView, DedupeItemView, DedupeSavesView, DedupeView};
-        let item = DedupeItemView {
-            id: "0-0".into(),
-            name: "架空の作品 v1.1".into(),
-            path: "D:\\g\\架空の作品 v1.1".into(),
-            version: "1.1".into(),
-            size: 2048,
-            can_recycle: true,
-            delete: false,
+    /// 1 つ（足りないものは空）
+    fn item(id: &str, path: &str, size: i64, can_recycle: bool, delete: bool) -> DedupeItemView {
+        DedupeItemView {
+            id: id.into(),
+            name: String::new(),
+            path: path.into(),
+            version: String::new(),
+            size,
+            can_recycle,
+            delete,
             is_archive: false,
             saves: None,
-            how: "番号が一致",
-        };
-        let v = DedupeView {
+            how: "",
+        }
+    }
+
+    fn sample() -> Data {
+        Data::from_view(&DedupeView {
             collected: true,
             generation: "g1".into(),
-            groups: vec![DedupeGroupView {
-                id: 0,
-                key: "RJ01000001".into(),
-                how: "code".into(),
-                items: vec![
-                    item.clone(),
-                    DedupeItemView {
-                        id: "0-1".into(),
-                        size: -1,
-                        delete: true,
-                        saves: Some(DedupeSavesView {
-                            count: 3,
-                            bytes: 10,
-                            latest: "2026-11-30T08:00:00".into(),
-                            too_big: false,
-                        }),
-                        ..item.clone()
-                    },
-                    DedupeItemView {
-                        id: "0-2".into(),
-                        saves: Some(DedupeSavesView {
-                            count: 1,
-                            bytes: 1,
-                            latest: "0001-01-01T00:00:00".into(),
-                            too_big: true,
-                        }),
-                        ..item
-                    },
-                ],
-            }],
-        };
-        let (a, b) = (Data::from_view(&v), Data::from_value(&serde_json::to_value(&v).unwrap()));
-        assert_eq!(a, b);
-        assert!(a.groups[0].items[1].saves.as_ref().unwrap().latest.is_some());
-        assert!(a.groups[0].items[2].saves.as_ref().unwrap().latest.is_none());
+            groups: vec![
+                DedupeGroupView {
+                    id: 0,
+                    key: "RJ01000001".into(),
+                    how: "code".into(),
+                    items: vec![
+                        DedupeItemView {
+                            name: "架空の作品 v1.1".into(),
+                            version: "1.1".into(),
+                            how: "番号が一致",
+                            ..item("0-0", "D:\\g\\架空の作品 v1.1", 2048, true, false)
+                        },
+                        DedupeItemView {
+                            name: "架空の作品 v1.0".into(),
+                            version: "1.0".into(),
+                            saves: Some(DedupeSavesView {
+                                count: 3,
+                                bytes: 10,
+                                latest: "2026-11-30T08:00:00".into(),
+                                too_big: false,
+                            }),
+                            how: "番号が一致",
+                            ..item("0-1", "D:\\g\\架空の作品 v1.0", 1024, false, true)
+                        },
+                    ],
+                },
+                DedupeGroupView {
+                    id: 1,
+                    key: "別の作品".into(),
+                    how: "title".into(),
+                    items: vec![
+                        DedupeItemView {
+                            // 日時のわからないものは 0001 年で来る
+                            saves: Some(DedupeSavesView {
+                                count: 1,
+                                bytes: 1,
+                                latest: "0001-01-01T00:00:00".into(),
+                                too_big: true,
+                            }),
+                            ..item("1-0", "D:\\g\\a", -1, true, true)
+                        },
+                        item("1-1", "D:\\g\\b", 10, true, false),
+                    ],
+                },
+            ],
+        })
+    }
+
+    #[test]
+    fn reads_saves() {
+        let d = sample();
+        let saves = |g: usize, i: usize| d.groups[g].items[i].saves.clone().unwrap();
+        assert_eq!(saves(0, 1).count, 3);
+        assert!(saves(0, 1).latest.is_some());
+        assert!(saves(1, 0).latest.is_none() && saves(1, 0).too_big);
+        assert!(d.groups[0].items[0].saves.is_none());
+        assert_eq!(d.groups[0].items[0].how, "番号が一致");
     }
 
     #[test]

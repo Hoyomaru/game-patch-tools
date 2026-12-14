@@ -1,13 +1,10 @@
 // 「フォルダ名」の画面の中身（描かない計算）。テストはこのファイルの下
 
 use crate::api::encode;
-#[cfg(test)]
-use crate::library_model::text;
 use crate::library_model::{date, fold};
 use chrono::NaiveDateTime;
 use owned_app::tools::{Applied, RenameRowView, RenameView};
 use owned_app::updates::Undone;
-use serde_json::Value;
 use std::collections::BTreeSet;
 
 /// 番号の選び肢（GET /api/rename の choices）
@@ -84,41 +81,6 @@ impl Row {
         }
     }
 
-    #[cfg(test)]
-    pub fn from_value(v: &Value) -> Row {
-        let list = |k: &str| v[k].as_array().cloned().unwrap_or_default();
-        Row {
-            id: v["id"].as_i64().unwrap_or(-1),
-            old_name: text(&v["oldName"]),
-            path: text(&v["path"]),
-            code: text(&v["code"]),
-            code_label: text(&v["codeLabel"]),
-            // 同じ番号はサーバーが 1 つにまとめて返す
-            choices: list("choices")
-                .iter()
-                .map(|c| Choice {
-                    code: text(&c["code"]),
-                    label: text(&c["label"]),
-                })
-                .collect(),
-            new_name: text(&v["newName"]),
-            clue_text: text(&v["clueText"]),
-            how: text(&v["how"]),
-            state: text(&v["state"]),
-            state_text: text(&v["stateText"]),
-            auto: v["auto"].as_bool().unwrap_or(false),
-            can_edit_code: v["canEditCode"].as_bool().unwrap_or(false),
-            words: list("words")
-                .iter()
-                .map(|w| Word {
-                    kind: text(&w["kind"]),
-                    text: text(&w["text"]),
-                    term: text(&w["term"]),
-                })
-                .collect(),
-        }
-    }
-
     pub fn is_ok(&self) -> bool {
         self.state == "ok"
     }
@@ -178,27 +140,8 @@ impl Data {
                 .map(|l| Log {
                     name: l.name.clone(),
                     path: l.path.clone(),
-                    at: date(&Value::String(l.at.clone())),
+                    at: date(&l.at),
                     count: l.count as i64,
-                })
-                .collect(),
-        }
-    }
-
-    #[cfg(test)]
-    pub fn from_value(v: &Value) -> Data {
-        let list = |k: &str| v[k].as_array().cloned().unwrap_or_default();
-        Data {
-            collected: v["collected"].as_bool().unwrap_or(false),
-            generation: text(&v["gen"]),
-            rows: list("rows").iter().map(Row::from_value).collect(),
-            logs: list("logs")
-                .iter()
-                .map(|l| Log {
-                    name: text(&l["name"]),
-                    path: text(&l["path"]),
-                    at: date(&l["at"]),
-                    count: l["count"].as_i64().unwrap_or(0),
                 })
                 .collect(),
         }
@@ -297,24 +240,83 @@ mod tests {
     use super::{Data, apply_lines, choose, search_urls, shown, sorted, undo_lines};
     use owned_app::tools::{Applied, ClueWord, CodeChoice, FailedRename, RenameLog, RenameRowView, RenameView};
     use owned_app::updates::{Skipped, Undone};
-    use serde_json::json;
     use std::collections::BTreeSet;
 
-    fn data() -> Data {
-        Data::from_value(&json!({
-            "collected": true, "gen": "ab12",
-            "rows": [
-                { "id": 0, "oldName": "Zeta", "state": "pending", "code": "RJ01000003", "choices": [] },
-                { "id": 1, "oldName": "beta", "state": "ok", "auto": true, "code": "RJ01000001", "codeLabel": "RJ01000001 架空の作品", "choices": [{ "code": "RJ01000001", "label": "RJ01000001 架空の作品" }] },
-                { "id": 2, "oldName": "Alpha", "state": "ok", "auto": false, "canEditCode": true, "code": "RJ01000002",
-                  "choices": [{ "code": "RJ01000002", "label": "a" }, { "code": "RJ01000009", "label": "b" }] },
-                { "id": 3, "oldName": "Gamma", "state": "nocode", "canEditCode": true, "code": "",
-                  "choices": [{ "code": "RJ01000004", "label": "c" }],
-                  "words": [{ "kind": "フォルダ名", "text": "Gamma", "term": "gamma" }] },
-                { "id": 4, "oldName": "Manual", "state": "ok", "canEditCode": true, "code": "Manual:Steam 1|名前", "choices": [] }
+    /// 1 行（足りないものは空）
+    fn row(id: usize, old_name: &str, state: &str, code: &str) -> RenameRowView {
+        RenameRowView {
+            id,
+            old_name: old_name.into(),
+            path: String::new(),
+            is_archive: false,
+            code: code.into(),
+            code_label: String::new(),
+            choices: vec![],
+            new_name: String::new(),
+            clue: String::new(),
+            clue_text: None,
+            how: String::new(),
+            state: state.into(),
+            state_text: None,
+            auto: false,
+            can_edit_code: false,
+            words: vec![],
+        }
+    }
+
+    fn choice(code: &str, label: &str) -> CodeChoice {
+        CodeChoice {
+            code: code.into(),
+            label: label.into(),
+        }
+    }
+
+    fn view() -> RenameView {
+        RenameView {
+            collected: true,
+            generation: "ab12".into(),
+            rows: vec![
+                row(0, "Zeta", "pending", "RJ01000003"),
+                RenameRowView {
+                    auto: true,
+                    code_label: "RJ01000001 架空の作品".into(),
+                    choices: vec![choice("RJ01000001", "RJ01000001 架空の作品")],
+                    ..row(1, "beta", "ok", "RJ01000001")
+                },
+                RenameRowView {
+                    can_edit_code: true,
+                    choices: vec![choice("RJ01000002", "a"), choice("RJ01000009", "b")],
+                    ..row(2, "Alpha", "ok", "RJ01000002")
+                },
+                RenameRowView {
+                    path: "X:\\g\\Gamma".into(),
+                    can_edit_code: true,
+                    choices: vec![choice("RJ01000004", "c")],
+                    clue_text: Some("見つからなかった"),
+                    state_text: Some("RJ番号が決まっていない"),
+                    words: vec![ClueWord {
+                        kind: "フォルダ名".into(),
+                        text: "Gamma".into(),
+                        term: "gamma".into(),
+                    }],
+                    ..row(3, "Gamma", "nocode", "")
+                },
+                RenameRowView {
+                    can_edit_code: true,
+                    ..row(4, "Manual", "ok", "Manual:Steam 1|名前")
+                },
             ],
-            "logs": [{ "name": "rename-1.json", "path": "x/rename-1.json", "at": "2026-12-01T10:20:30", "count": 2 }]
-        }))
+            logs: vec![RenameLog {
+                name: "rename-1.json".into(),
+                path: "x/rename-1.json".into(),
+                at: "2026-12-01T10:20:30".into(),
+                count: 2,
+            }],
+        }
+    }
+
+    fn data() -> Data {
+        Data::from_view(&view())
     }
 
     #[test]
@@ -334,6 +336,12 @@ mod tests {
         assert_eq!(d.rows[0].code_text(), "—");
         assert_eq!(d.rows[4].code_input(), "");
         assert_eq!(d.rows[3].words[0].term, "gamma");
+        // 手がかりと様子の文は、なければ空
+        assert_eq!(
+            (d.rows[3].clue_text.as_str(), d.rows[3].state_text.as_str()),
+            ("見つからなかった", "RJ番号が決まっていない")
+        );
+        assert_eq!((d.rows[0].clue_text.as_str(), d.rows[0].state_text.as_str()), ("", ""));
     }
 
     #[test]
@@ -403,57 +411,5 @@ mod tests {
         });
         assert_eq!(t, "1 件を元の名前に戻しました。\n・a → ない");
         assert!(warn);
-    }
-
-    /// 型から読んだものと、同じ中身を JSON（GET /api/rename の形）にして読んだものが同じ
-    #[test]
-    fn from_view_same_as_json() {
-        let row = RenameRowView {
-            id: 3,
-            old_name: "Gamma".into(),
-            path: "X:\\g\\Gamma".into(),
-            is_archive: false,
-            code: String::new(),
-            code_label: String::new(),
-            choices: vec![CodeChoice {
-                code: "RJ01000004".into(),
-                label: "c".into(),
-            }],
-            new_name: String::new(),
-            clue: String::new(),
-            clue_text: Some("見つからなかった"),
-            how: String::new(),
-            state: "nocode".into(),
-            state_text: Some("RJ番号が決まっていない"),
-            auto: false,
-            can_edit_code: true,
-            words: vec![ClueWord {
-                kind: "フォルダ名".into(),
-                text: "Gamma".into(),
-                term: "gamma".into(),
-            }],
-        };
-        let v = RenameView {
-            collected: true,
-            generation: "ab12".into(),
-            rows: vec![
-                row.clone(),
-                RenameRowView {
-                    id: 4,
-                    clue_text: None,
-                    state_text: None,
-                    ..row
-                },
-            ],
-            logs: vec![RenameLog {
-                name: "rename-1.json".into(),
-                path: "x/rename-1.json".into(),
-                at: "2026-12-01T10:20:30".into(),
-                count: 2,
-            }],
-        };
-        let (a, b) = (Data::from_view(&v), Data::from_value(&serde_json::to_value(&v).unwrap()));
-        assert_eq!(a, b);
-        assert!(a.logs[0].at.is_some());
     }
 }

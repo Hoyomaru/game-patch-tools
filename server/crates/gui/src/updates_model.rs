@@ -1,13 +1,9 @@
 // 「更新」の画面の中身（描かない計算）。テストはこのファイルの下
 
-#[cfg(test)]
-use crate::library_model::{date, text};
 use crate::library_model::{date_of, fold, ver_text};
 use chrono::NaiveDateTime;
 use owned_app::import::{Imported, NewVersionPreview};
 use owned_app::updates::{UpdateRowView, UpdatesView};
-#[cfg(test)]
-use serde_json::Value;
 
 /// GET /api/updates の 1 行：持っている作品のうち、AS に手元より新しい版があるもの
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -47,25 +43,6 @@ impl Row {
         }
     }
 
-    /// テスト用：JSON の一部から作る（足りないものは空）
-    #[cfg(test)]
-    pub fn from_value(v: &Value) -> Row {
-        Row {
-            code: text(&v["code"]),
-            title: text(&v["title"]),
-            name: text(&v["name"]),
-            path: text(&v["path"]),
-            is_archive: v["isArchive"].as_bool().unwrap_or(false),
-            folder_ver: text(&v["folderVer"]),
-            local_ver: text(&v["localVer"]),
-            latest: text(&v["latest"]),
-            url: text(&v["url"]),
-            fixed: v["fixed"].as_bool().unwrap_or(false),
-            undo_log: text(&v["undoLog"]),
-            suggested: text(&v["suggested"]),
-        }
-    }
-
     /// 出す名前（作品名がなければフォルダ名）
     pub fn label(&self) -> &str {
         if self.title.is_empty() { &self.name } else { &self.title }
@@ -98,30 +75,6 @@ impl Data {
             checking: v.checking,
             done: v.done,
             done_at: date_of(&v.done_at),
-        }
-    }
-
-    /// テスト用：JSON（GET /api/updates の形）から作る
-    #[cfg(test)]
-    pub fn from_value(v: &Value) -> Data {
-        let strings = |x: &Value| -> Vec<String> {
-            x.as_array()
-                .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect())
-                .unwrap_or_default()
-        };
-        Data {
-            received_at: date(&v["receivedAt"]),
-            owned_count: v["ownedCount"].as_i64().unwrap_or(0),
-            missing_dirs: strings(&v["missingDirs"]),
-            unreadable_dirs: strings(&v["unreadableDirs"]),
-            has_results: v["hasResults"].as_bool().unwrap_or(false),
-            rows: v["rows"]
-                .as_array()
-                .map(|a| a.iter().map(Row::from_value).collect())
-                .unwrap_or_default(),
-            checking: v["checking"].as_bool().unwrap_or(false),
-            done: v["done"].as_bool().unwrap_or(false),
-            done_at: date(&v["doneAt"]),
         }
     }
 
@@ -298,7 +251,6 @@ pub fn import_result_lines(r: &Imported) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn row(code: &str, title: &str, fixed: bool) -> Row {
         Row {
@@ -310,30 +262,9 @@ mod tests {
         }
     }
 
+    /// GET /api/updates の中身（型）から、画面で使う形にする
     #[test]
     fn data_and_view() {
-        let d = Data::from_value(&json!({
-            "receivedAt": "2026-11-20T08:00:00", "ownedCount": 2, "hasResults": true, "checking": true,
-            "rows": [{ "code": "RJ01000001", "title": "架空の作品", "fixed": false, "suggested": "v1.10" },
-                     { "code": "RJ01000002", "title": "", "name": "フォルダ名", "fixed": true }],
-        }));
-        assert!(d.received_at.is_some() && d.checking && !d.done);
-        assert_eq!((d.rows.len(), d.todo()), (2, 1));
-        assert_eq!(d.rows[1].label(), "フォルダ名");
-        assert_eq!(view(&d), View::List);
-        assert_eq!(view(&Data::default()), View::Start);
-        let mut d2 = Data {
-            has_results: true,
-            ..Default::default()
-        };
-        assert_eq!(view(&d2), View::NeedOwned);
-        d2.owned_count = 3;
-        assert_eq!(view(&d2), View::Nothing);
-    }
-
-    /// 型から読んだものと、同じ中身を JSON（GET /api/updates の形）にして読んだものが同じ
-    #[test]
-    fn from_view_same_as_json() {
         let row = UpdateRowView {
             code: "RJ01000001".into(),
             title: "架空の作品".into(),
@@ -355,15 +286,37 @@ mod tests {
             missing_dirs: vec!["X:\\Games".into()],
             unreadable_dirs: vec![],
             has_results: true,
-            rows: vec![row.clone(), UpdateRowView { fixed: true, ..row }],
+            rows: vec![
+                row.clone(),
+                UpdateRowView {
+                    code: "RJ01000002".into(),
+                    title: String::new(),
+                    name: "フォルダ名".into(),
+                    fixed: true,
+                    ..row
+                },
+            ],
             checking: true,
             done: false,
             done_at: None,
             check_started_at: Some("2026-11-20T07:59:00".into()),
         };
-        let (a, b) = (Data::from_view(&v), Data::from_value(&serde_json::to_value(&v).unwrap()));
-        assert_eq!(a, b);
-        assert_eq!(a.todo(), 1);
+        let d = Data::from_view(&v);
+        assert!(d.received_at.is_some() && d.checking && !d.done && d.done_at.is_none());
+        assert_eq!(d.missing_dirs, vec!["X:\\Games".to_string()]);
+        assert_eq!((d.rows.len(), d.todo()), (2, 1));
+        assert_eq!(d.rows[0].label(), "架空の作品");
+        assert_eq!(d.rows[0].suggested, "v1.10");
+        assert_eq!(d.rows[1].label(), "フォルダ名");
+        assert_eq!(view(&d), View::List);
+        assert_eq!(view(&Data::default()), View::Start);
+        let mut d2 = Data {
+            has_results: true,
+            ..Default::default()
+        };
+        assert_eq!(view(&d2), View::NeedOwned);
+        d2.owned_count = 3;
+        assert_eq!(view(&d2), View::Nothing);
     }
 
     #[test]

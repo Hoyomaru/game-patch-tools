@@ -12,6 +12,5 @@ gpui-kit = "=0.13.0"
 owned-app = { path = "../app" }
 # OS の部品（ファイルや URL を開く）
 platform = { path = "../platform" }
-serde_json.workspace = true
 chrono.workspace = true
 unicode-normalization.workspace = true

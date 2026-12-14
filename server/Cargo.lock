@@ -5195,7 +5195,6 @@ dependencies = [
  "gpui-kit",
  "owned-app",
  "platform",
- "serde_json",
  "unicode-normalization",
 ]
 
