@@ -510,3 +510,257 @@ impl Render for BookmarksPage {
         root.child(body).children(self.dock(cx)).into_any_element()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    // super::* だと gpui の test（属性）も入り、ふつうの #[test] と取り違えるので、使うものだけを入れる
+    use super::{Ask, BookmarksPage};
+    use crate::api::Api;
+    use crate::bookmark_page_model::Backup;
+    use crate::testkit::{act, api_with, open, read, temp_dir, wait_until, write_bookmarks};
+    use gpui_kit::base::Root;
+    use gpui_kit::{Entity, TestAppContext, WindowHandle};
+    use owned_app::settings::SettingsPatch;
+    use std::path::{Path, PathBuf};
+
+    /// ブックマークのフォルダ（設定の形）と、その名前（ファイルの中の形）
+    const SHELF: &str = "ブックマーク バー / 架空の棚";
+    const SHELF_NAME: &str = "架空の棚";
+    /// フォルダにある・持っている・まだない作品
+    const IN_FOLDER: &str = "RJ01000001";
+    const OWNED: &str = "RJ01000006";
+    const NEW: &str = "RJ01000040";
+    const BACKUP: &str = "Bookmarks-Other-20260101-000000";
+
+    fn s(p: &Path) -> String {
+        p.to_string_lossy().into_owned()
+    }
+
+    fn url(code: &str) -> String {
+        format!("https://www.dlsite.com/maniax/work/=/product_id/{code}.html")
+    }
+
+    fn text_of(p: &Path) -> String {
+        std::fs::read_to_string(p).unwrap()
+    }
+
+    /// 架空のゲームフォルダとブックマーク（sources の数だけ）を設定に入れて、ブックマークの画面を開く。
+    /// 開く前に before(データのフォルダ) を呼ぶ。答えは（Api, ブックマーク, 窓, 画面）
+    fn page_with(
+        cx: &mut TestAppContext,
+        name: &str,
+        sources: usize,
+        before: impl FnOnce(&Path),
+    ) -> (Api, Vec<PathBuf>, WindowHandle<Root>, Entity<BookmarksPage>) {
+        let t = temp_dir(name);
+        let games = t.join("ゲーム");
+        std::fs::create_dir_all(games.join(format!("架空の旅路 [{OWNED}]"))).unwrap();
+        let bms: Vec<PathBuf> = (0..sources).map(|i| t.join(format!("export{i}")).join("Bookmarks")).collect();
+        for bm in &bms {
+            write_bookmarks(bm, SHELF_NAME, &[(IN_FOLDER, "架空の冒険2")], false);
+        }
+        let data = t.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        before(&data);
+        // ブックマークは Edge の物ではないので、ブラウザが動いているかは見ない
+        let api = api_with(&data, |a| a.skip_browser_check = true);
+        api.update_settings(&SettingsPatch {
+            sources: Some(bms.iter().map(|b| s(b)).collect()),
+            game_dirs: Some(vec![s(&games)]),
+            bookmark_folder: Some(SHELF.into()),
+            ..Default::default()
+        })
+        .unwrap();
+        let (w, page) = open(cx, |window, cx| BookmarksPage::new(api.clone(), window, cx));
+        (api, bms, w, page)
+    }
+
+    /// 入れる欄に text を入れる（作品名は DLsite から取らない）
+    fn type_text(cx: &mut TestAppContext, w: WindowHandle<Root>, page: &Entity<BookmarksPage>, text: &str) {
+        let text = text.to_string();
+        act(cx, w, page, |p, window, cx| {
+            p.fetch_titles = false;
+            p.text_input.update(cx, |st, cx| st.set_value(text, window, cx));
+        });
+    }
+
+    fn typed(cx: &mut TestAppContext, page: &Entity<BookmarksPage>) -> String {
+        let input = read(cx, page, |p| p.text_input.clone());
+        cx.read(|cx| input.read(cx).value().to_string())
+    }
+
+    /// 「下見して追加する…」を押し、下見が終わるまで待つ
+    fn preview(cx: &mut TestAppContext, w: WindowHandle<Root>, page: &Entity<BookmarksPage>) {
+        act(cx, w, page, |p, window, cx| p.preview(window, cx));
+        wait_until(cx, page, |p| p.job.is_none());
+    }
+
+    /// 確かめる欄（題, 行, 決めるボタン）
+    fn asking(cx: &mut TestAppContext, page: &Entity<BookmarksPage>) -> Option<(String, Vec<String>, &'static str)> {
+        read(cx, page, |p| p.asking.as_ref().map(|a| (a.title.clone(), a.lines.clone(), a.ok)))
+    }
+
+    fn answer(cx: &mut TestAppContext, w: WindowHandle<Root>, page: &Entity<BookmarksPage>, yes: bool) {
+        act(cx, w, page, |p, window, cx| p.answer(yes, window, cx));
+    }
+
+    fn backup_names(cx: &mut TestAppContext, page: &Entity<BookmarksPage>) -> Vec<String> {
+        read(cx, page, |p| {
+            p.backups.as_ref().unwrap().items.iter().map(|b| b.name.clone()).collect()
+        })
+    }
+
+    #[gpui_kit::test]
+    fn bulk_add_asks_then_adds(cx: &mut TestAppContext) {
+        let (_api, bms, w, page) = page_with(cx, "gui-bookmarks-add", 1, |_| {});
+        let bm = &bms[0];
+
+        // 開くと、バックアップの一覧（まだない）と書き込み先を読む
+        read(cx, &page, |p| {
+            let b = p.backups.as_ref().expect("一覧");
+            assert!(b.items.is_empty());
+            assert_eq!(b.targets, vec![s(bm)]);
+        });
+
+        // 下見すると、フォルダにある・持っている作品を除いた数で確かめる（まだ足さない）
+        let all = [url(IN_FOLDER), url(OWNED), url(NEW)].join("\n");
+        type_text(cx, w, &page, &all);
+        preview(cx, w, &page);
+        let (title, lines, ok) = asking(cx, &page).expect("確かめる欄");
+        assert_eq!(title, format!("「{SHELF}」に 1 作品を追加します"));
+        assert_eq!(
+            lines,
+            [
+                "フォルダにすでにある 1 作品は追加しません。",
+                "すでに持っている 1 作品は追加しません。",
+                "作品名がわからない 1 作品は、RJ番号を名前にして追加します。",
+                "追加の前にバックアップを取ります。",
+            ]
+        );
+        assert_eq!(ok, "追加する");
+        assert!(read(cx, &page, |p| matches!(p.asking.as_ref().unwrap().ask, Ask::Add(_))));
+
+        // 「やめる」なら足さない
+        answer(cx, w, &page, false);
+        assert!(asking(cx, &page).is_none());
+        assert!(!text_of(bm).contains(NEW));
+
+        // 決めると足し、結果を知らせ、入れた文を空にし、取ったバックアップを一覧に出す
+        preview(cx, w, &page);
+        answer(cx, w, &page, true);
+        wait_until(cx, &page, |p| {
+            p.write.is_none() && p.backups.as_ref().is_some_and(|b| b.items.len() == 1)
+        });
+        let (notice, warn) = read(cx, &page, |p| p.notice.clone()).expect("結果の知らせ");
+        assert!(
+            notice.starts_with(&format!("{}：1 件追加しました（バックアップ：", s(bm))),
+            "{notice}"
+        );
+        assert!(!warn);
+        assert!(text_of(bm).contains(NEW));
+        assert_eq!(typed(cx, &page), "");
+
+        // 足すものがなければ、確かめずにそう知らせる
+        type_text(cx, w, &page, &url(NEW));
+        preview(cx, w, &page);
+        assert!(asking(cx, &page).is_none());
+        assert_eq!(
+            read(cx, &page, |p| p.notice.clone()),
+            Some((
+                "追加するものはありません。\nフォルダにすでにある 1 作品は追加しません。".to_string(),
+                false
+            ))
+        );
+
+        // 作品の URL がなければ、断られたことを知らせる
+        type_text(cx, w, &page, "架空のメモ");
+        preview(cx, w, &page);
+        let (status, ok) = read(cx, &page, |p| p.status.clone()).expect("知らせ");
+        assert!(status.contains("DLsite の作品URL（RJ番号入り）が見つかりませんでした"), "{status}");
+        assert!(!ok);
+        assert!(read(cx, &page, |p| p.notice.is_none()));
+    }
+
+    #[gpui_kit::test]
+    fn restore_from_backup_asks_then_restores(cx: &mut TestAppContext) {
+        // 前に取ったバックアップ（作り物）を置いてから開く
+        let (_api, bms, w, page) = page_with(cx, "gui-bookmarks-restore", 1, |data| {
+            write_bookmarks(
+                &data.join("bookmark-backups").join(BACKUP),
+                SHELF_NAME,
+                &[(NEW, "架空の古い作品")],
+                false,
+            );
+        });
+        let bm = &bms[0];
+        assert_eq!(backup_names(cx, &page), [BACKUP]);
+        let item = read(cx, &page, |p| p.backups.as_ref().unwrap().items[0].clone());
+
+        // 「戻す…」で、戻すバックアップと戻し先を確かめる（まだ戻さない）
+        act(cx, w, &page, |p, _, cx| p.confirm_restore(&item, cx));
+        let (title, lines, ok) = asking(cx, &page).expect("確かめる欄");
+        assert_eq!(title, "このバックアップでブックマークを上書きします");
+        assert!(lines[0].starts_with(&format!("バックアップ：{BACKUP}（")), "{lines:?}");
+        assert_eq!(lines[1], format!("戻し先：{}", s(bm)));
+        assert!(
+            lines[2].starts_with("今のブックマークも念のためバックアップしてから戻します"),
+            "{lines:?}"
+        );
+        assert_eq!(ok, "戻す");
+        answer(cx, w, &page, false);
+        assert!(asking(cx, &page).is_none());
+        assert!(!text_of(bm).contains(NEW));
+
+        // 決めると、今の分もバックアップしてから戻し、一覧を読み直す
+        act(cx, w, &page, |p, _, cx| p.confirm_restore(&item, cx));
+        answer(cx, w, &page, true);
+        wait_until(cx, &page, |p| {
+            p.job.is_none() && p.backups.as_ref().is_some_and(|b| b.items.len() == 2)
+        });
+        let (notice, warn) = read(cx, &page, |p| p.notice.clone()).expect("戻した知らせ");
+        assert!(notice.starts_with("戻しました（戻す前の分は Bookmarks-"), "{notice}");
+        assert!(!warn);
+        let text = text_of(bm);
+        assert!(text.contains(NEW) && !text.contains(IN_FOLDER), "{text}");
+
+        // ないバックアップは断られる
+        let gone = Backup {
+            name: "Bookmarks-Other-20250101-000000".into(),
+            at: None,
+        };
+        act(cx, w, &page, |p, _, cx| p.confirm_restore(&gone, cx));
+        answer(cx, w, &page, true);
+        wait_until(cx, &page, |p| p.job.is_none() && p.status.is_some());
+        assert_eq!(
+            read(cx, &page, |p| p.status.clone()),
+            Some(("そのバックアップは見つかりません。".to_string(), false))
+        );
+    }
+
+    #[gpui_kit::test]
+    fn chosen_target_gets_the_bookmarks(cx: &mut TestAppContext) {
+        let (api, bms, w, page) = page_with(cx, "gui-bookmarks-target", 2, |_| {});
+        assert_eq!(read(cx, &page, |p| p.backups.as_ref().unwrap().targets.len()), 2);
+
+        // 書き込み先に 2 つ目を選ぶと、そちらに足す
+        act(cx, w, &page, |p, _, _| p.add_target = 1);
+        type_text(cx, w, &page, &url(NEW));
+        preview(cx, w, &page);
+        answer(cx, w, &page, true);
+        wait_until(cx, &page, |p| p.write.is_none() && p.notice.is_some());
+        assert!(text_of(&bms[1]).contains(NEW));
+        assert!(!text_of(&bms[0]).contains(NEW));
+
+        // ブックマークが 1 つに減ったら、選んでいた位置を 1 つ目に戻す
+        api.update_settings(&SettingsPatch {
+            sources: Some(vec![s(&bms[0])]),
+            ..Default::default()
+        })
+        .unwrap();
+        act(cx, w, &page, |p, window, cx| p.load(window, cx));
+        read(cx, &page, |p| {
+            assert_eq!(p.backups.as_ref().unwrap().targets, vec![s(&bms[0])]);
+            assert_eq!(p.add_target, 0);
+        });
+    }
+}
