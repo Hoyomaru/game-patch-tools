@@ -238,8 +238,8 @@ fn store_code_of(lower: &str, orig: &str) -> String {
     }
 }
 
-/// 名前に RJ番号のない手元の作品（ブックマークに当たらないもの）を見分ける（Get-UnknownWorks）。
-/// exclude_paths（ブックマークで当たった候補・「たぶん」の候補）とその親は除く
+/// 名前に番号（RJ番号と、頭の「Steam 番号」などのお店の番号。work_code）のない手元の作品（ブックマークに当たらないもの）を
+/// 見分ける（Get-UnknownWorks）。exclude_paths（ブックマークで当たった候補・「たぶん」の候補）とその親は除く
 pub fn unknown_works(cands: &[Candidate], exclude_paths: &[String], game_dirs: &[String]) -> Vec<WorkUnit> {
     let mut blocked: HashSet<String> = HashSet::new();
     for r in exclude_paths.iter().filter(|r| !r.is_empty()) {
@@ -249,7 +249,7 @@ pub fn unknown_works(cands: &[Candidate], exclude_paths: &[String], game_dirs: &
     }
     work_units(cands, game_dirs)
         .into_iter()
-        .filter(|u| find_code(&u.name).is_none() && !blocked.contains(&ci_key(&u.path)))
+        .filter(|u| work_code(&u.name).is_empty() && !blocked.contains(&ci_key(&u.path)))
         .collect()
 }
 
