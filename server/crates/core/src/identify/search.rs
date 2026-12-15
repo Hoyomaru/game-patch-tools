@@ -18,7 +18,7 @@ static BRACKETS_RE: LazyLock<fancy_regex::Regex> = LazyLock::new(|| ci_regex(r"\
 pub static TERM_VERSION_RE: LazyLock<fancy_regex::Regex> = LazyLock::new(|| {
     ci_regex(&format!(
         r"(?:(?<![a-z0-9])ver(?:sion)?\.?\s*|(?<![a-z0-9])v)\d+(?:[._\-]\d+)*[a-z]?(?![{w}.])",
-        w = *NET_W
+        w = NET_W
     ))
 });
 static TERM_EDITION_RE: LazyLock<fancy_regex::Regex> = LazyLock::new(|| ci_regex(patterns::SEARCH_EDITION));

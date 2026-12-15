@@ -9,6 +9,7 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 ### 変更
 
 - 自分で組み立てる人向け：`server/` の crate の名前を `owned-*` から `ludifolio-*` に変えました。`cargo build --release` でできる exe は `server\target\release\ludifolio-bin.exe` になります（これを `Ludifolio.exe` の名前で写すのは今までどおり）。Release の ZIP の `Ludifolio.exe` を使う人には変わりはありません
+- 作品名を比べるときの文字の扱い（小文字・大文字・文字と数字）を、前の PowerShell 版に合わせた .NET の表から、ふつうの Unicode の扱いにしました。𠮷 など一部の漢字が、比べるときに消されずに残るようになります。ふだんの作品名では結果は変わりません
 
 ### 修正
 

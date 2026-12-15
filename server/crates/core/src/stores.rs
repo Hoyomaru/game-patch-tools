@@ -49,7 +49,7 @@ pub fn store_page_url(code: &str) -> String {
 
 /// ConvertTo-StoreCode の式（PowerShell の -match。大文字小文字を区別しない）と、番号の作り方
 static STORE_CODE_RES: LazyLock<Vec<(fancy_regex::Regex, &'static str)>> = LazyLock::new(|| {
-    let w = &*crate::title::NET_W;
+    let w = crate::title::NET_W;
     [
         (r"store\.steampowered\.com/(?:agecheck/)?app/(\d+)".to_string(), "Steam"),
         (r"^\s*steam\s*(\d+)\s*$".into(), "Steam"),
