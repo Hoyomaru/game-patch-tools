@@ -137,8 +137,12 @@ pub fn save_cover_index(dir: &Path, idx: &CoverIndex) -> std::io::Result<()> {
     crate::fsx::write_text_safely(&dir.join("index.json"), &text)
 }
 
-/// 表紙を探す鍵。RJ番号があればそれ（大文字）、なければ名前の頭の「Steam 番号」などお店の番号。どちらもなければ空
+/// 表紙を探す鍵。目録の番号があればそれ（RJ番号は大文字、お店の番号はそのまま）、なければ名前の頭の「Steam 番号」などお店の番号。
+/// どれもなければ空
 pub fn cover_key(code: &str, name: &str) -> String {
+    if stores::is_store_code(code) {
+        return code.to_string();
+    }
     if !code.is_empty() {
         return upper_invariant(code);
     }

@@ -54,6 +54,22 @@ static PAGE_RES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     .collect()
 });
 
+/// 作品のページを開くリンク（ボタンの名前, URL）。RJ番号は DLsite、お店の番号はそのお店。番号の形でなければ None
+pub fn page_link(code: &str) -> Option<(&'static str, String)> {
+    let url = store_page_url(code);
+    if url.is_empty() {
+        return None;
+    }
+    let p = first_word(code);
+    let name = match STORE_PREFIXES.iter().find(|x| x.eq_ignore_ascii_case(p)) {
+        Some(&"Melonbooks") => "メロンブックス",
+        Some(&"Toranoana") => "とらのあな",
+        Some(x) => x,
+        None => "DLsite",
+    };
+    Some((name, url))
+}
+
 /// 作品のページの URL。番号の形でなければ空
 pub fn store_page_url(code: &str) -> String {
     for (re, url) in PAGE_RES.iter() {
@@ -737,6 +753,20 @@ mod tests {
         );
         assert_eq!(store_page_url("Gyutto 123456"), "https://gyutto.com/i/item123456");
         assert_eq!(store_page_url("Fantia 123456"), "https://fantia.jp/products/123456");
+        assert_eq!(
+            page_link("RJ01000001"),
+            Some((
+                "DLsite",
+                "https://www.dlsite.com/maniax/work/=/product_id/RJ01000001.html".to_string()
+            ))
+        );
+        assert_eq!(
+            page_link("Toranoana 040000000001"),
+            Some(("とらのあな", "https://ec.toranoana.jp/tora_r/ec/item/040000000001/".to_string()))
+        );
+        assert_eq!(page_link("Steam 1").map(|x| x.0), Some("Steam"));
+        assert_eq!(page_link("Manual::x"), None);
+        assert_eq!(page_link(""), None);
         for (text, code) in [
             (
                 "https://www.melonbooks.co.jp/detail/detail.php?product_id=1234567&adult_view=1",

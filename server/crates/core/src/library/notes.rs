@@ -23,8 +23,12 @@ pub const MARKS: [(&str, &str); 4] = [
 ];
 pub const MEMO_MAX: usize = 500;
 
-/// 作品の鍵：RJ番号があれば番号（名前を変えても・集め直しても同じ）、なければ小文字のパス
+/// 作品の鍵：番号があれば番号（名前を変えても・集め直しても同じ。RJ番号は大文字、「Steam 1234560」などお店の番号はそのまま）、
+/// なければ小文字のパス
 pub fn library_key(code: &str, path: &str) -> String {
+    if crate::stores::is_store_code(code) {
+        return code.to_string();
+    }
     if !code.is_empty() {
         return upper_invariant(code);
     }

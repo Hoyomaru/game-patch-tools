@@ -13,12 +13,12 @@ pub use view::*;
 
 use crate::dedupe::{self};
 use crate::fsx;
-use crate::identify::work_units;
+use crate::identify::{work_code, work_units};
 use crate::owned::{Candidates, leaf};
 use crate::pathsep::SEP;
 use crate::rename::strip_prefix_ci;
 use crate::settings::read_json;
-use crate::title::{ci_eq, ci_key, find_code, upper_invariant};
+use crate::title::{ci_eq, ci_key, upper_invariant};
 use crate::updates::{self, folder_version};
 use crate::values::{get_ci, items, ps_string, truthy};
 use chrono::{DateTime, Local, NaiveDateTime};
@@ -96,7 +96,7 @@ pub struct Catalog {
 }
 
 /// 作品の単位（番号のない作品・アーカイブも）を目録の行にする。大きさとセーブはまだ（set_scans で埋める）。
-/// RJ番号は名前から。なければ owned（ブックマークで「持っている」になったもの）のうち、その作品か、その中を指すものの番号
+/// 番号は名前から（RJ番号と、頭の「Steam 番号」などのお店の番号。work_code）。なければ owned（ブックマークで「持っている」になったもの）のうち、その作品か、その中を指すものの番号
 pub fn library_items(cands: &Candidates, game_dirs: &[String], owned: &[updates::OwnedWork]) -> Vec<Item> {
     // パス（小文字）→ 番号。後のものが勝つ（@{} に入れる順）
     let mut by_path: Vec<(String, String)> = Vec::new();
@@ -112,7 +112,7 @@ pub fn library_items(cands: &Candidates, game_dirs: &[String], owned: &[updates:
         .into_iter()
         .map(|u| {
             let name = if u.is_archive { name_without_ext(&u.path) } else { u.name.clone() };
-            let mut code = find_code(&name).unwrap_or_default();
+            let mut code = work_code(&name);
             if code.is_empty() {
                 let p = ci_key(u.path.trim_end_matches(SEP));
                 let under = format!("{p}{SEP}");
@@ -307,6 +307,29 @@ pub fn convert_under_path(path: &str, base: &str, new_base: &str) -> Option<Stri
     strip_prefix_ci(path, &format!("{base}{SEP}")).map(|rest| format!("{new_base}{SEP}{rest}"))
 }
 
+/// 集め直した目録 new で鍵が変わった作品（同じパスで、前は番号がなかった・違う番号だった。前の版はお店の番号を読まなかった）の
+/// 記録を、新しい鍵へまとめる。前の鍵を new のほかの作品がまだ使っていれば動かさない。戻り値: 記録が変わったか
+pub fn carry_notes(old: &Catalog, new: &Catalog, notes: &mut Notes) -> bool {
+    let before: std::collections::HashMap<String, String> = old
+        .items
+        .iter()
+        .map(|i| (ci_key(i.path.trim_end_matches(SEP)), library_key(&i.code, &i.path)))
+        .collect();
+    let used = key_set(new);
+    let mut changed = false;
+    for it in &new.items {
+        let Some(from) = before.get(&ci_key(it.path.trim_end_matches(SEP))) else {
+            continue;
+        };
+        let to = library_key(&it.code, &it.path);
+        if !ci_eq(from, &to) && !used.contains(&ci_key(from)) && notes.contains(from) {
+            merge_note(notes, from, &to);
+            changed = true;
+        }
+    }
+    changed
+}
+
 pub fn key_set(c: &Catalog) -> HashSet<String> {
     c.items.iter().map(|i| ci_key(&library_key(&i.code, &i.path))).collect()
 }
@@ -336,11 +359,11 @@ pub fn move_paths(c: &mut Catalog, notes: Option<&mut Notes>, moves: &[(String, 
                 }
                 let l = leaf(&np).to_string();
                 let name = if it.is_archive { name_without_ext(&l) } else { l };
-                let name_code = find_code(&it.name).unwrap_or_default();
-                let code = match find_code(&name) {
-                    Some(c) => c,
-                    None if !it.code.is_empty() && !ci_eq(&upper_invariant(&it.code), &name_code) => it.code.clone(),
-                    None => String::new(),
+                let name_code = work_code(&it.name);
+                let code = match work_code(&name) {
+                    c if !c.is_empty() => c,
+                    _ if !it.code.is_empty() && !ci_eq(&it.code, &name_code) => it.code.clone(),
+                    _ => String::new(),
                 };
                 it.version = folder_version(&name);
                 it.name = name;
@@ -396,7 +419,7 @@ pub fn remove_paths(c: &mut Catalog, mut notes: Option<&mut Notes>, removed: &[(
         };
         let kept_key = match c.items.iter().find(|i| ci_eq(&i.path, kept)) {
             Some(ki) => library_key(&ki.code, &ki.path),
-            None => library_key(&find_code(leaf(kept)).unwrap_or_default(), kept),
+            None => library_key(&work_code(leaf(kept)), kept),
         };
         let used = key_set(c);
         // Select-Object -Unique（大文字小文字を区別する）
@@ -551,6 +574,37 @@ mod tests {
         // to になければ移すだけ
         merge_note(&mut n, "RJ01000001", "RJ01000002");
         assert!(n.contains("RJ01000002") && !n.contains("RJ01000001"));
+    }
+
+    #[test]
+    fn store_codes() {
+        let g = &win(r"C:\ゲーム");
+        let path = format!("{g}{SEP}架空の空");
+        let mut c = Catalog {
+            items: vec![item(&path, "架空の空", "")],
+            ..Catalog::default()
+        };
+        let mut n = Notes::default();
+        set_note(&mut n, &library_key("", &path), "later", "あとで").unwrap();
+        // 名前の頭にお店の番号が入ると、その番号（書き方はそのまま）の鍵へ記録が移る
+        let new_path = format!("{g}{SEP}Fantia 123456 架空の空");
+        move_paths(&mut c, Some(&mut n), &pairs(&[(&path, &new_path)]));
+        assert_eq!(c.items[0].code, "Fantia 123456");
+        assert_eq!(library_key(&c.items[0].code, &new_path), "Fantia 123456");
+        assert_eq!(n.get("Fantia 123456").unwrap().memo, "あとで");
+
+        // 前の版の目録（お店の番号を読まず、パスの鍵）から集め直すと、記録を番号の鍵へ移す
+        let old = Catalog {
+            items: vec![item(&new_path, "Fantia 123456 架空の空", "")],
+            ..Catalog::default()
+        };
+        let mut n = Notes::default();
+        set_note(&mut n, &library_key("", &new_path), "playing", "前のメモ").unwrap();
+        assert!(carry_notes(&old, &c, &mut n));
+        assert_eq!(n.get("Fantia 123456").unwrap().memo, "前のメモ");
+        assert!(!n.contains(&library_key("", &new_path)));
+        // もう移したあとは何もしない
+        assert!(!carry_notes(&c, &c, &mut n));
     }
 
     #[test]
