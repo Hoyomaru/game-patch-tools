@@ -18,6 +18,7 @@ mod library_model;
 mod rename;
 mod rename_model;
 mod settings;
+mod settings_model;
 mod ui;
 mod updates;
 mod updates_model;
