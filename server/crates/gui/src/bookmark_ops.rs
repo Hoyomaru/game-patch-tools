@@ -399,8 +399,17 @@ pub fn result_line(x: &WriteResult, verb: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     // super::* だと gpui の test（属性）も入り、ふつうの #[test] と取り違えるので、使うものだけを入れる
-    use super::{file_label, result_line};
+    use super::{Stage, Write, WritePage, cancel, edge_end, extension_ready, file_label, result_line, start, step_done};
+    use crate::api::Api;
+    use crate::testkit::{act, api_with, edge_bookmarks, open, read, temp_dir, wait_until, write_bookmarks};
+    use gpui_kit::base::Root;
+    use gpui_kit::{Context, Entity, IntoElement, Render, TestAppContext, Window, WindowHandle, div};
+    use owned_app::bookmark_tools::BulkAdd;
     use owned_app::check::WriteResult;
+    use owned_app::jobs::JobState;
+    use owned_app::settings::SettingsPatch;
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
 
     #[test]
     fn labels() {
@@ -447,5 +456,216 @@ mod tests {
             steps: 1,
         };
         assert_eq!(result_line(&edge, ""), None);
+    }
+
+    // ---------- 書き換えの流れ（画面の代わりに Probe で受ける） ----------
+
+    /// ブックマークのフォルダ（設定の形）と、その名前（ファイルの中の形）
+    const SHELF: &str = "ブックマーク バー / 架空の棚";
+    const SHELF_NAME: &str = "架空の棚";
+
+    /// 書き換えを試すだけの画面。終わったときの結果（一言, どれかが変わったか）を覚える
+    struct Probe {
+        api: Api,
+        write: Option<Write>,
+        done: Option<(Vec<String>, bool)>,
+    }
+
+    impl WritePage for Probe {
+        fn api(&self) -> &Api {
+            &self.api
+        }
+        fn write(&mut self) -> &mut Option<Write> {
+            &mut self.write
+        }
+        fn write_done(&mut self, report: Vec<String>, any_change: bool, _: &mut Window, _: &mut Context<Self>) {
+            self.done = Some((report, any_change));
+        }
+    }
+
+    impl Render for Probe {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    fn s(p: &Path) -> String {
+        p.to_string_lossy().into_owned()
+    }
+
+    /// 架空のブックマーク（edge なら Edge の置き場）を設定に入れて、Probe を開く。答えは（Api, ブックマーク, 窓, Probe）
+    fn probe(cx: &mut TestAppContext, name: &str, edge: bool) -> (Api, PathBuf, WindowHandle<Root>, Entity<Probe>) {
+        let t = temp_dir(name);
+        let bm = if edge {
+            edge_bookmarks(&t)
+        } else {
+            t.join("export").join("Bookmarks")
+        };
+        write_bookmarks(&bm, SHELF_NAME, &[("RJ01000001", "架空の冒険2")], false);
+        let data = t.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let api = api_with(&data, |a| a.skip_browser_check = true);
+        api.update_settings(&SettingsPatch {
+            sources: Some(vec![s(&bm)]),
+            bookmark_folder: Some(SHELF.into()),
+            ..Default::default()
+        })
+        .unwrap();
+        let (w, page) = open(cx, |_, _| Probe {
+            api: api.clone(),
+            write: None,
+            done: None,
+        });
+        (api, bm, w, page)
+    }
+
+    /// code を足す下見をして（画面を通さずに終わるまで待つ）、下見の planId を返す
+    fn plan(api: &Api, code: &str) -> String {
+        let id = api
+            .start_bulk_preview(&BulkAdd {
+                text: format!("https://www.dlsite.com/maniax/work/=/product_id/{code}.html"),
+                fetch_titles: false,
+                skip_owned: false,
+                target: String::new(),
+            })
+            .unwrap();
+        for _ in 0..400 {
+            let j = api.job_status(&id).unwrap();
+            match j.state {
+                JobState::Done => return id.result(&j).unwrap().plan_id,
+                JobState::Running => std::thread::sleep(Duration::from_millis(25)),
+                _ => panic!("下見に失敗した: {}", j.error),
+            }
+        }
+        panic!("下見が終わらない");
+    }
+
+    /// 下見のとおりに足す書き換えを始める
+    fn add(cx: &mut TestAppContext, w: WindowHandle<Root>, page: &Entity<Probe>, plan_id: String) {
+        act(cx, w, page, |p, window, cx| {
+            start(p, move |api| api.bulk_apply(&plan_id), "追加しました", window, cx)
+        });
+    }
+
+    /// 今の段（none・working・need・edge）
+    fn stage(cx: &mut TestAppContext, page: &Entity<Probe>) -> &'static str {
+        read(cx, page, |p| match p.write.as_ref().map(|w| &w.stage) {
+            None => "none",
+            Some(Stage::Working(_)) => "working",
+            Some(Stage::NeedExtension(_)) => "need",
+            Some(Stage::Edge) => "edge",
+        })
+    }
+
+    fn done(cx: &mut TestAppContext, page: &Entity<Probe>) -> (Vec<String>, bool) {
+        wait_until(cx, page, |p| p.done.is_some());
+        read(cx, page, |p| p.done.clone().unwrap())
+    }
+
+    #[gpui_kit::test]
+    fn plain_file_is_written_at_once(cx: &mut TestAppContext) {
+        let (api, bm, w, page) = probe(cx, "gui-bmops-plain", false);
+
+        // Edge でないファイルは、すぐに書き換えて、結果の一言を返す
+        add(cx, w, &page, plan(&api, "RJ01000040"));
+        let (report, any_change) = done(cx, &page);
+        assert!(any_change);
+        assert_eq!(report.len(), 1, "{report:?}");
+        assert!(
+            report[0].starts_with(&format!("{}：1 件追加しました（バックアップ：", s(&bm))),
+            "{report:?}"
+        );
+        assert!(std::fs::read_to_string(&bm).unwrap().contains("RJ01000040"));
+        assert_eq!(stage(cx, &page), "none");
+
+        // 同期がオンのファイルは書き換えず、理由を返す
+        act(cx, w, &page, |p, _, _| p.done = None);
+        let id = plan(&api, "RJ01000041");
+        write_bookmarks(&bm, SHELF_NAME, &[("RJ01000001", "架空の冒険2")], true);
+        add(cx, w, &page, id);
+        let (report, any_change) = done(cx, &page);
+        assert!(!any_change);
+        assert_eq!(report.len(), 1, "{report:?}");
+        assert!(report[0].starts_with(&format!("{}：同期がオン", s(&bm))), "{report:?}");
+        assert!(!std::fs::read_to_string(&bm).unwrap().contains("RJ01000041"));
+
+        // 頼んだ操作が断られたら、その文を結果にして終える
+        act(cx, w, &page, |p, _, _| p.done = None);
+        act(cx, w, &page, |p, window, cx| {
+            start(p, |_| Err("架空のしくじり".to_string()), "追加しました", window, cx)
+        });
+        assert_eq!(done(cx, &page), (vec!["架空のしくじり".to_string()], false));
+    }
+
+    #[gpui_kit::test]
+    fn edge_asks_for_extension_and_can_cancel(cx: &mut TestAppContext) {
+        let (api, bm, w, page) = probe(cx, "gui-bmops-ext", true);
+
+        // 拡張機能を入れたと答えていなければ、入れ方の欄を出し、まだ何も変えない
+        add(cx, w, &page, plan(&api, "RJ01000040"));
+        wait_until(cx, &page, |p| {
+            p.write.as_ref().is_some_and(|w| matches!(w.stage, Stage::NeedExtension(_)))
+        });
+        let dir = read(cx, &page, |p| match &p.write.as_ref().unwrap().stage {
+            Stage::NeedExtension(d) => d.clone(),
+            _ => unreachable!(),
+        });
+        assert!(dir.replace('\\', "/").ends_with("extension/.output/chrome-mv3"), "{dir}");
+        assert!(read(cx, &page, |p| p.done.is_none()));
+
+        // 「やめる」で、何も変えずに終える
+        act(cx, w, &page, cancel);
+        assert_eq!(stage(cx, &page), "none");
+        assert_eq!(
+            read(cx, &page, |p| p.done.clone()),
+            Some((vec!["やめたので、何も変えていません。".to_string()], false))
+        );
+        assert!(!api.settings().unwrap().extension_ready);
+        assert!(!std::fs::read_to_string(&bm).unwrap().contains("RJ01000040"));
+    }
+
+    #[gpui_kit::test]
+    fn edge_runs_steps_after_extension_ready(cx: &mut TestAppContext) {
+        let (api, bm, w, page) = probe(cx, "gui-bmops-edge", true);
+        add(cx, w, &page, plan(&api, "RJ01000040"));
+        wait_until(cx, &page, |p| {
+            p.write.as_ref().is_some_and(|w| matches!(w.stage, Stage::NeedExtension(_)))
+        });
+
+        // 「入れました」で覚えてから頼み直し、Edge で 1 回目を開いた欄を出す（テストではブラウザを開かない）
+        act(cx, w, &page, extension_ready);
+        wait_until(cx, &page, |p| p.write.as_ref().is_some_and(|w| matches!(w.stage, Stage::Edge)));
+        assert!(api.settings().unwrap().extension_ready);
+        read(cx, &page, |p| {
+            let e = p.write.as_ref().unwrap().edge.as_ref().expect("Edge の手順");
+            assert_eq!((e.step, e.steps), (0, 1));
+        });
+
+        // Edge がブックマークを書き出した（作り物）あとで「済んだ」を押すと、変わったと知らせて終える
+        std::thread::sleep(Duration::from_millis(50));
+        write_bookmarks(
+            &bm,
+            SHELF_NAME,
+            &[("RJ01000001", "架空の冒険2"), ("RJ01000040", "RJ01000040")],
+            false,
+        );
+        act(cx, w, &page, step_done);
+        assert_eq!(
+            done(cx, &page),
+            (
+                vec!["Edge（Default）：Edge の拡張機能で追加しました（数は Edge のページに出ています）".to_string()],
+                true
+            )
+        );
+
+        // 拡張機能を入れたあとは、すぐに Edge で開く。「やめる」を押すと、変えていないと知らせる
+        act(cx, w, &page, |p, _, _| p.done = None);
+        add(cx, w, &page, plan(&api, "RJ01000041"));
+        wait_until(cx, &page, |p| p.write.as_ref().is_some_and(|w| matches!(w.stage, Stage::Edge)));
+        act(cx, w, &page, |p, window, cx| edge_end(p, true, window, cx));
+        assert_eq!(
+            done(cx, &page),
+            (vec!["Edge（Default）：やめたので、変えていません".to_string()], false)
+        );
     }
 }

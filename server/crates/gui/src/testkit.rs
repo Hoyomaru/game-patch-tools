@@ -48,6 +48,33 @@ pub fn api_with(data: &Path, change: impl FnOnce(&mut Args)) -> Api {
     )))
 }
 
+/// ブックマークのファイルを書く。ブックマーク バーのフォルダ shelf に、作品（番号, 作品名）を入れる
+/// （synced：同期がオンの印を付ける）
+pub fn write_bookmarks(path: &Path, shelf: &str, items: &[(&str, &str)], synced: bool) {
+    let urls: Vec<String> = items
+        .iter()
+        .map(|(code, name)| {
+            format!(r#"{{"type":"url","name":"{name} | DLsite","url":"https://www.dlsite.com/maniax/work/=/product_id/{code}.html"}}"#)
+        })
+        .collect();
+    let sync = if synced { r#","sync_metadata":"abc""# } else { "" };
+    let text = format!(
+        r#"{{"roots":{{"bookmark_bar":{{"name":"ブックマーク バー","type":"folder","children":[{{"name":"{shelf}","type":"folder","children":[{}]}}]}},"other":{{"name":"その他のブックマーク","type":"folder","children":[]}}}},"version":1{sync}}}"#,
+        urls.join(",")
+    );
+    std::fs::create_dir_all(path.parent().expect("親のフォルダ")).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// Edge のブックマークの置き場の形（base\Microsoft\Edge\User Data\Default\Bookmarks）
+pub fn edge_bookmarks(base: &Path) -> PathBuf {
+    base.join("Microsoft")
+        .join("Edge")
+        .join("User Data")
+        .join("Default")
+        .join("Bookmarks")
+}
+
 /// 画面を窓に入れて開く（本物と同じく Root で包む）。裏の処理（読み込みなど）が済むまで待つ
 pub fn open<V: Render>(cx: &mut TestAppContext, build: impl FnOnce(&mut Window, &mut Context<V>) -> V) -> (WindowHandle<Root>, Entity<V>) {
     cx.update(gpui_kit::init);
