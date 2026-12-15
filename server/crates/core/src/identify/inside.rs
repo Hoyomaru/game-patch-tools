@@ -57,7 +57,8 @@ fn utf16(b: &[u8], big: bool) -> String {
 }
 
 /// フォルダの中のファイル名（5000 個まで）と、小さなテキストファイル（200KB 未満、50 個まで）の中身から RJ番号を探す
-/// （Find-InsideCodes・OwnedInside.Find）。戻り値: 見つけた順の RJ番号（大文字・重複なし）。アーカイブ・ないパスは空
+/// （Find-InsideCodes・OwnedInside.Find）。テキストの中のお店の作品ページの URL（Steam・FANZA など）からも番号を読む。
+/// 戻り値: 見つけた順の番号（RJ番号は大文字・重複なし）。アーカイブ・ないパスは空
 pub fn find_inside_codes(path: &str) -> Vec<String> {
     use platform::sys::MetadataAttrs;
     let mut found = Vec::new();
@@ -99,7 +100,9 @@ pub fn find_inside_codes(path: &str) -> Vec<String> {
         }
         n += 1;
         if let Ok(b) = std::fs::read(p) {
-            crate::title::find_codes(&read_all_text(&b), &mut found);
+            let text = read_all_text(&b);
+            crate::title::find_codes(&text, &mut found);
+            crate::stores::find_store_codes(&text, &mut found);
         }
     }
     found

@@ -512,7 +512,7 @@ pub fn exe_words(path: &str) -> Vec<String> {
 
 /// ブックマークに当たらない作品を対象の行にする（Get-UnknownTargets）。
 ///   中に書いてある RJ番号が 1 つ → code を入れて state = pending、clue = inside、auto
-///   それ以外 → state = nocode。中で 2 つ以上見つかった番号は choices に。term はゲームの中の作品名、なければフォルダ名から作る
+///   それ以外 → state = nocode。中で見つかった番号（RJ番号 2 つ以上・お店のページの URL の番号）は choices に。term はゲームの中の作品名、なければフォルダ名から作る
 pub fn unknown_targets(
     cands: &[crate::owned::Candidate],
     exclude_paths: &[String],
@@ -538,8 +538,10 @@ pub fn unknown_targets(
         } else {
             (exe_words(&w.path), crate::identify::readme_titles(&w.path, 2))
         };
-        if codes.len() == 1 {
-            let mut t = RenameRow::new(&codes[0], &w.path, &w.name, w.is_archive, "", "pending", "inside", true);
+        // 自動で決めるのは RJ番号が 1 つのときだけ。お店のページの URL はほかの作品の案内のこともあるので、候補にとどめる
+        let rj: Vec<&String> = codes.iter().filter(|c| !crate::stores::is_store_code(c)).collect();
+        if rj.len() == 1 {
+            let mut t = RenameRow::new(rj[0], &w.path, &w.name, w.is_archive, "", "pending", "inside", true);
             t.exes = exes;
             t.readmes = readmes;
             t.words = new_rename_words(&t);
@@ -550,11 +552,14 @@ pub fn unknown_targets(
         t.exes = exes;
         t.readmes = readmes;
         t.choices = codes.iter().map(|c| (c.clone(), String::new())).collect();
-        // Steam 版の印（steam_appid.txt）があれば、候補の先頭に Steam の番号を置く（チェックは付けない）
-        if codes.is_empty() && !w.is_archive {
+        // Steam 版の印（steam_appid.txt）があれば、候補の先頭に Steam の番号を置く（チェックは付けない）。
+        // 中に RJ番号があるときは足さない（前と同じ）。お店の URL の番号と同じなら、先頭へ移す
+        if rj.is_empty() && !w.is_archive {
             let appid = crate::stores::find_steam_app_id(&w.path);
             if !appid.is_empty() {
-                t.choices = vec![(format!("Steam {appid}"), String::new())];
+                let steam = format!("Steam {appid}");
+                t.choices.retain(|(c, _)| *c != steam);
+                t.choices.insert(0, (steam, String::new()));
             }
         }
         t.inner_title = crate::identify::inner_game_title(&w.path);
@@ -725,6 +730,62 @@ pub fn renamed_paths(log_dir: &Path) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::testutil::{temp_dir, win};
+
+    #[test]
+    fn inside_store_urls() {
+        let g = temp_dir("rename-inside-store").join("ゲーム");
+        let mk = |name: &str, files: &[(&str, &str)]| {
+            let d = g.join(name);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("Game.exe"), "x").unwrap();
+            for (f, text) in files {
+                std::fs::write(d.join(f), text).unwrap();
+            }
+            crate::owned::Candidate {
+                name: name.into(),
+                path: d.to_string_lossy().into_owned(),
+                code: None,
+            }
+        };
+        let cands = vec![
+            mk(
+                "架空の作品X",
+                &[("readme.txt", "Steam 版 https://store.steampowered.com/app/1234560/")],
+            ),
+            mk(
+                "架空の作品Y",
+                &[(
+                    "readme.txt",
+                    "作品番号 RJ01000030\nhttps://ec.toranoana.jp/tora_rd/digi/item/042000000001/",
+                )],
+            ),
+            mk(
+                "架空の作品Z",
+                &[
+                    ("steam_appid.txt", "7654320"),
+                    (
+                        "ホームページ.url",
+                        "[InternetShortcut]\r\nURL=https://fantia.jp/products/123456\r\n",
+                    ),
+                ],
+            ),
+        ];
+        let rows = unknown_targets(&cands, &[], &[g.to_string_lossy().into_owned()], &|_, _| {});
+        let row = |n: &str| rows.iter().find(|r| r.old_name == n).unwrap();
+        // お店のページの URL だけなら、自動では決めず候補にする
+        let x = row("架空の作品X");
+        assert_eq!((x.state.as_str(), x.code.as_str()), ("nocode", ""));
+        assert_eq!(x.choices, vec![("Steam 1234560".to_string(), String::new())]);
+        // RJ番号が 1 つあれば、前と同じくそれに決める
+        let y = row("架空の作品Y");
+        assert_eq!(
+            (y.state.as_str(), y.code.as_str(), y.clue.as_str()),
+            ("pending", "RJ01000030", "inside")
+        );
+        // steam_appid.txt の番号は先頭に、URL の番号はその後ろに
+        let z: Vec<&str> = row("架空の作品Z").choices.iter().map(|c| c.0.as_str()).collect();
+        assert_eq!(z, vec!["Steam 7654320", "Fantia 123456"]);
+    }
 
     #[test]
     fn safe_names() {
