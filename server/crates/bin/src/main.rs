@@ -12,7 +12,7 @@
 
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
-// 分け方（docs/dev/gpui-migration-design.md）：App の状態と操作・後始末・終わり方は crates/app、HTTP の受け口は crates/http、
+// 分け方（docs/dev/history.md）：App の状態と操作・後始末・終わり方は crates/app、HTTP の受け口は crates/http、
 // 中身は crates/core。ここは起動（引数・置き場・二重起動の防止・待ち受ける port）だけ
 use ludifolio_app::{args, relocate, shell, web};
 use ludifolio_core::pathsep::SEP;
