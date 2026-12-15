@@ -66,7 +66,16 @@ fn rename_api() {
     let data = t.join("ren");
     let games = t.join("ゲーム6");
     let (a, c) = (games.join("番号のない作品A"), games.join("消える作品C"));
-    games_with_exe(&games, &["番号のない作品A", "名前だけの作品B", "消える作品C"]);
+    games_with_exe(
+        &games,
+        &[
+            "番号のない作品A",
+            "名前だけの作品B",
+            "消える作品C",
+            "Steam 1234560 架空の空",
+            "FANZA d_123456 架空の島",
+        ],
+    );
     write(&a.join("readme.txt"), "作品番号 RJ01000020 です");
     write(&c.join("readme.txt"), "作品番号 RJ01000022 です");
     write(&games.join("名前だけの作品B").join("SakuhinB.exe"), "x");
@@ -87,6 +96,13 @@ fn rename_api() {
     let r = list();
     assert_eq!(ren_row(&r, "番号のない作品A").code, "RJ01000020");
     assert_eq!(ren_row(&r, "名前だけの作品B").state, "nocode");
+
+    // It: 名前の頭にお店の番号（Steam・FANZA など）があるフォルダは、番号があるので対象にしない（検索もしない）
+    assert!(
+        !r.rows
+            .iter()
+            .any(|x| x.old_name.starts_with("Steam ") || x.old_name.starts_with("FANZA "))
+    );
 
     // It: 番号を入れられる行には、調べるための手がかり（フォルダ名・exe の名前。Game は除く）が付く
     let r = list();

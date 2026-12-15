@@ -60,7 +60,7 @@ fn state_text(s: &str) -> Option<&'static str> {
         "multi" => "複数の作品に当たる",
         "notitle" => "作品名が取れなかった",
         "exists" => "同じ名前がもうある",
-        "nocode" => "RJ番号が決まっていない",
+        "nocode" => "番号が決まっていない",
         "dupcode" => "複数のフォルダに同じ番号",
         "pending" => "作品名を取っていない",
         "skip" => "変えない",
