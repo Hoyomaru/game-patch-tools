@@ -322,7 +322,7 @@ impl RenamePage {
             .children(choices)
             .children(Self::words_box(r, cx))
             .child(ui::label(format!(
-                "「{}」の RJ番号か、作品ページの URL（DLsite・Steam・FANZA・BOOTH・Getchu・DiGiket）",
+                "「{}」の RJ番号か、作品ページの URL（DLsite・Steam・FANZA・メロンブックス・Fantia など）",
                 r.old_name
             )))
             .child(

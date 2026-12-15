@@ -18,14 +18,17 @@ const NAME_KEY_MIN_LEN: usize = 4;
 const NAME_KEY_MIN_LEN_ASCII: usize = 6;
 
 static CODE_CI_RE: LazyLock<Regex> = LazyLock::new(|| crate::title::ci_regex(crate::patterns::CODE));
-static STORE_HEAD_RE: LazyLock<Regex> =
-    LazyLock::new(|| crate::title::ci_regex(r"^\s*(?:steam\s+\d+|fanza\s+[a-z0-9_]+|booth\s+\d+|getchu\s+\d+|digiket\s+itm\d+)(?=\s|$)"));
+static STORE_HEAD_RE: LazyLock<Regex> = LazyLock::new(|| {
+    crate::title::ci_regex(
+        r"^\s*(?:steam\s+\d+|fanza\s+[a-z0-9_]+|booth\s+\d+|getchu\s+\d+|digiket\s+itm\d+|(?:melonbooks|toranoana|gyutto|fantia)\s+\d+)(?=\s|$)",
+    )
+});
 static PATCH_NAME_RE: LazyLock<Regex> = LazyLock::new(|| crate::title::ci_regex(crate::patterns::PATCH_NAME));
 static SPLIT_ARCHIVE_RE: LazyLock<Regex> = LazyLock::new(|| crate::title::ci_regex(crate::patterns::SPLIT_ARCHIVE));
 static WORK_EDITION_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(crate::patterns::WORK_EDITION).unwrap());
 static TRIAL_RE: LazyLock<Regex> = LazyLock::new(|| crate::title::ci_regex(crate::patterns::TRIAL));
 
-/// 名前で比べるための形（Get-WorkNameKey）。頭の番号（RJ番号・Steam・FANZA・BOOTH・Getchu・DiGiket）を外してから Normalize-Title。
+/// 名前で比べるための形（Get-WorkNameKey）。頭の番号（RJ番号と、Steam・FANZA などのお店の番号）を外してから Normalize-Title。
 /// 短すぎるものは空
 pub fn work_name_key(name: &str) -> String {
     let s = crate::title::ci_replace(&CODE_CI_RE, name, " ");

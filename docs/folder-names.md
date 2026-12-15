@@ -22,7 +22,7 @@
 
 ## DLsite 以外で買った作品
 
-Steam・FANZA・BOOTH・Getchu・DiGiket など、DLsite 以外で買った作品もそろえられます。どこで買ったか覚えていなくても、作品名でお店を検索して見つけたページの URL を貼れば大丈夫です。
+Steam・FANZA・BOOTH・Getchu・DiGiket・メロンブックス・とらのあな・Gyutto・Fantia など、DLsite 以外で買った作品もそろえられます。どこで買ったか覚えていなくても、作品名でお店を検索して見つけたページの URL を貼れば大丈夫です。
 
 - 「入れる…」に、作品ページの URL を貼ります
   - **Steam**（`store.steampowered.com/app/…`）→ `Steam 1234560 正式な作品名 v1.02`
@@ -30,9 +30,13 @@ Steam・FANZA・BOOTH・Getchu・DiGiket など、DLsite 以外で買った作�
   - **BOOTH**（`booth.pm/ja/items/…`、`ショップ名.booth.pm/items/…`）→ `BOOTH 1234567 正式な作品名 v1.02`
   - **Getchu**（`getchu.com/soft.phtml?id=…`、`getchu.com/item/…`）→ `Getchu 123456 正式な作品名 v1.02`
   - **DiGiket**（`digiket.com/work/show/_data/ID=ITM0123456/`）→ `DiGiket ITM0123456 正式な作品名 v1.02`
+  - **メロンブックス**（`melonbooks.co.jp/detail/detail.php?product_id=…`）→ `Melonbooks 1234567 正式な作品名 v1.02`
+  - **とらのあな**（`ec.toranoana.jp/tora_r/ec/item/…/`、電子版の `ec.toranoana.jp/tora_rd/digi/item/…/`）→ `Toranoana 040012345678 正式な作品名 v1.02`
+  - **Gyutto**（`gyutto.com/i/item…`）→ `Gyutto 123456 正式な作品名 v1.02`
+  - **Fantia**（商品のページ `fantia.jp/products/…`）→ `Fantia 123456 正式な作品名 v1.02`
   - 正式な作品名はお店から取ります。**送るのは作品の番号だけ**です
 - ほかのお店の作品や、作品名が取れなかったときは、作品名とお店の名前（空でもよい）を自分で入れます → `お店の名前 作品名 v1.02`
 - ゲームの中に `steam_appid.txt` があれば、候補に Steam の番号が出ます（最初からチェックは付きません）
 - 一度そろえたフォルダは、次から「ブックマークにない作品」に出ません（`rename-logs` の記録で見分けます。戻すと、また出ます）
-- 名前の頭に `Steam 1234560`・`FANZA d_123456`・`BOOTH 1234567`・`Getchu 123456`・`DiGiket ITM0123456` があるフォルダは、番号があるものとして「ブックマークにない作品」に出しません（記録が消えていても、自分でこの形に名前を変えていても）
+- 名前の頭に `Steam 1234560`・`FANZA d_123456`・`BOOTH 1234567`・`Getchu 123456`・`DiGiket ITM0123456`・`Melonbooks 1234567`・`Toranoana 040012345678`・`Gyutto 123456`・`Fantia 123456` があるフォルダは、番号があるものとして「ブックマークにない作品」に出しません（記録が消えていても、自分でこの形に名前を変えていても）
 
