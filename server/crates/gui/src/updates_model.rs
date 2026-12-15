@@ -2,8 +2,8 @@
 
 use crate::library_model::{date_of, fold, ver_text};
 use chrono::NaiveDateTime;
-use owned_app::import::{Imported, NewVersionPreview};
-use owned_app::updates::{UpdateRowView, UpdatesView};
+use ludifolio_app::import::{Imported, NewVersionPreview};
+use ludifolio_app::updates::{UpdateRowView, UpdatesView};
 
 /// GET /api/updates の 1 行：持っている作品のうち、AS に手元より新しい版があるもの
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -169,7 +169,7 @@ pub enum Old {
     Keep,
 }
 
-/// 新しい版の取り込み：下見（owned_app::import::preview_new_version の答え）と選んだ扱いから、何が起きるかの行
+/// 新しい版の取り込み：下見（ludifolio_app::import::preview_new_version の答え）と選んだ扱いから、何が起きるかの行
 pub fn import_plan_lines(p: &NewVersionPreview, old: Old, archive_recycle: bool) -> Vec<String> {
     let (source, new_name, old_name) = (&p.source_name, &p.new_name, &p.old_name);
     let is_archive = p.source_is_archive;
@@ -353,7 +353,7 @@ mod tests {
 
     #[test]
     fn import_plan() {
-        use owned_app::import::OldSaves;
+        use ludifolio_app::import::OldSaves;
         let saves = |count, too_big| {
             Some(OldSaves {
                 count,

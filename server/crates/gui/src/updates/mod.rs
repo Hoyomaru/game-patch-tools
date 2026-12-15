@@ -17,9 +17,9 @@ use crate::updates_model::{self as m, Data, Old, Row};
 use chrono::Local;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
-use owned_app::import::{ImportChoice, NewVersion, NewVersionPreview};
-use owned_app::shell::FileKind;
-use owned_app::updates::NamePreview;
+use ludifolio_app::import::{ImportChoice, NewVersion, NewVersionPreview};
+use ludifolio_app::shell::FileKind;
+use ludifolio_app::updates::NamePreview;
 use std::time::Duration;
 
 /// AS で調べている途中に、結果が届いたかを見に行く間（web と同じ）
@@ -643,7 +643,7 @@ mod tests {
     use crate::updates_model::Old;
     use gpui_kit::base::Root;
     use gpui_kit::{Entity, TestAppContext, WindowHandle};
-    use owned_app::settings::SettingsPatch;
+    use ludifolio_app::settings::SettingsPatch;
     use std::path::{Path, PathBuf};
 
     const BRAVE: &str = "架空の冒険4 v1.02 [RJ01000090]";

@@ -14,7 +14,7 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use owned_app::tools::DedupeDelete;
+use ludifolio_app::tools::DedupeDelete;
 use std::collections::BTreeSet;
 
 /// 一度に描く組の数（web の GROUP_LIMIT と同じ。残りは「残りも表示」で出す）
@@ -598,7 +598,7 @@ mod tests {
     use crate::testkit::{act, api_with, open, read, temp_dir, wait_until};
     use gpui_kit::base::Root;
     use gpui_kit::{Entity, TestAppContext, WindowHandle};
-    use owned_app::settings::SettingsPatch;
+    use ludifolio_app::settings::SettingsPatch;
     use std::path::{Path, PathBuf};
 
     /// 古い版（はじめから消すほうに選ばれる。セーブあり）

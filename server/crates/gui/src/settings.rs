@@ -1,5 +1,5 @@
 // 「設定」の画面：気になるリスト・ブックマークのフォルダ・ゲームフォルダ・見る深さ・判定の厳しさ。
-// 変えたらすぐ保存する（owned_app::settings::update → owned-gui-settings.json）
+// 変えたらすぐ保存する（ludifolio_app::settings::update → owned-gui-settings.json）
 
 use crate::api::Api;
 use crate::settings_model as model;
@@ -10,9 +10,9 @@ use gpui_kit::component::select::*;
 use gpui_kit::component::{Disableable, IndexPath, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use owned_app::settings::{Settings, SettingsPatch};
-use owned_app::shell::FileKind;
-use owned_app::version_check::{Action, View};
+use ludifolio_app::settings::{Settings, SettingsPatch};
+use ludifolio_app::shell::FileKind;
+use ludifolio_app::version_check::{Action, View};
 use std::sync::{Arc, Mutex};
 
 /// ブックマークのフォルダの選ぶ欄の、最初の項目（選ばない＝全体）
@@ -676,7 +676,7 @@ mod tests {
     use crate::testkit::{act, api, open, read, temp_dir};
     use gpui_kit::component::select::SelectEvent;
     use gpui_kit::{Context, TestAppContext, Window};
-    use owned_app::settings::SettingsPatch;
+    use ludifolio_app::settings::SettingsPatch;
 
     fn status(cx: &mut TestAppContext, page: &gpui_kit::Entity<SettingsPage>) -> Option<(String, bool)> {
         read(cx, page, |p| p.status.clone())

@@ -14,7 +14,7 @@ use crate::title::{ci_eq, ci_is_match};
 use crate::values::fold_ordinal;
 use chrono::{Local, TimeZone};
 use fancy_regex::Regex;
-use owned_core::pathsep::{SEP, SEP_STR};
+use ludifolio_core::pathsep::{SEP, SEP_STR};
 use platform::sys;
 use platform::sys::HideWindow;
 use std::fs;

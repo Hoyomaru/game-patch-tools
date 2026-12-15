@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use owned_app::version_check::{self, Action, CURRENT, View};
+use ludifolio_app::version_check::{self, Action, CURRENT, View};
 use serde_json::Value;
 
 fn act(srv: &Srv, a: Action) -> View {

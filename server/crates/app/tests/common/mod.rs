@@ -4,9 +4,9 @@
 // 作品名・パスはすべて架空のもの。tests/*.rs は、このファイルを mod common; で読み込む
 #![allow(dead_code)]
 
-use owned_app::args::Args;
-use owned_app::jobs::{JobId, JobResult, JobState, JobView};
-use owned_app::server::{self, ApiError, App, Incoming, Paths, dispatch};
+use ludifolio_app::args::Args;
+use ludifolio_app::jobs::{JobId, JobResult, JobState, JobView};
+use ludifolio_app::server::{self, ApiError, App, Incoming, Paths, dispatch};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 /// テストごとの一時フォルダ。CI の一時フォルダは短い名前（RUNNER~1）なので、長い名前に直したものを使う
 /// （サーバーは集めた作品を長い名前で覚えるので、短い名前のパスで送ると別の作品になる）
-pub use owned_core::testutil::long_temp_dir as temp_dir;
+pub use ludifolio_core::testutil::long_temp_dir as temp_dir;
 
 /// テストの App は待ち受けないので、port は Host を作るためだけのもの
 const PORT: u16 = 18700;
@@ -84,15 +84,15 @@ impl Srv {
         let exited = Arc::new(AtomicBool::new(false));
         let (app, flag) = (srv.app.clone(), exited.clone());
         std::thread::spawn(move || {
-            let mut w = owned_app::watch::Watch::default();
+            let mut w = ludifolio_app::watch::Watch::default();
             loop {
-                std::thread::sleep(owned_app::watch::TICK);
+                std::thread::sleep(ludifolio_app::watch::TICK);
                 w.tick(&app);
                 if w.quit_step(&app, &mut || {}) {
                     break;
                 }
             }
-            owned_app::watch::finish(&app);
+            ludifolio_app::watch::finish(&app);
             flag.store(true, Ordering::SeqCst);
         });
         srv.exited = Some(exited);

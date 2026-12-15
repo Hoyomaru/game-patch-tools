@@ -3,7 +3,7 @@
 // 目録は owned-library.json、印とメモと起動する exe は owned-library-notes.json、表紙は covers\ に置く
 // 中身（App を使わない所）は crates/core の library.rs にある。ここは App を使う所だけ
 
-pub use owned_core::library::*;
+pub use ludifolio_core::library::*;
 
 pub use crate::covers::CoverResult;
 use crate::covers::{self, CoverFetch};
@@ -16,7 +16,7 @@ use crate::title::{ci_eq, ci_key};
 use crate::updates;
 use crate::values::{get_ci, truthy};
 use chrono::{DateTime, Local};
-use owned_core::pathsep::SEP;
+use ludifolio_core::pathsep::SEP;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;

@@ -8,7 +8,7 @@
 // 名前を変えた・戻したあとはライブラリの目録も直し、遊んでいる途中の作品の名前は変えない（library.rs・playtime.rs）
 // 中身（App を使わない所）は crates/core の updates.rs にある。ここは App を使う所だけ
 
-pub use owned_core::updates::*;
+pub use ludifolio_core::updates::*;
 
 use crate::bookmark_file::escape_data_string;
 use crate::fsx;

@@ -4378,6 +4378,73 @@ dependencies = [
 ]
 
 [[package]]
+name = "ludifolio-app"
+version = "3.4.0"
+dependencies = [
+ "chrono",
+ "fancy-regex",
+ "ludifolio-core",
+ "platform",
+ "regex",
+ "serde",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
+name = "ludifolio-bin"
+version = "3.4.0"
+dependencies = [
+ "chrono",
+ "ludifolio-app",
+ "ludifolio-core",
+ "ludifolio-gui",
+ "ludifolio-http",
+ "md-5 0.11.0",
+ "platform",
+ "regex",
+ "serde_json",
+ "winresource",
+]
+
+[[package]]
+name = "ludifolio-core"
+version = "3.4.0"
+dependencies = [
+ "chrono",
+ "fancy-regex",
+ "getrandom 0.4.4",
+ "md-5 0.11.0",
+ "net",
+ "platform",
+ "regex",
+ "serde",
+ "serde_json",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "ludifolio-gui"
+version = "3.4.0"
+dependencies = [
+ "chrono",
+ "gpui-kit",
+ "ludifolio-app",
+ "ludifolio-core",
+ "platform",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "ludifolio-http"
+version = "3.4.0"
+dependencies = [
+ "axum",
+ "ludifolio-app",
+ "tokio",
+]
+
+[[package]]
 name = "lyon_geom"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5404,73 +5471,6 @@ checksum = "9aa2b01e1d916879f73a53d01d1d6cee68adbb31d6d9177a8cfce093cced1d50"
 dependencies = [
  "futures-core",
  "pin-project-lite",
-]
-
-[[package]]
-name = "owned-app"
-version = "3.4.0"
-dependencies = [
- "chrono",
- "fancy-regex",
- "owned-core",
- "platform",
- "regex",
- "serde",
- "serde_json",
- "zip",
-]
-
-[[package]]
-name = "owned-core"
-version = "3.4.0"
-dependencies = [
- "chrono",
- "fancy-regex",
- "getrandom 0.4.4",
- "md-5 0.11.0",
- "net",
- "platform",
- "regex",
- "serde",
- "serde_json",
- "unicode-normalization",
-]
-
-[[package]]
-name = "owned-gui"
-version = "3.4.0"
-dependencies = [
- "chrono",
- "gpui-kit",
- "owned-app",
- "owned-core",
- "platform",
- "unicode-normalization",
-]
-
-[[package]]
-name = "owned-http"
-version = "3.4.0"
-dependencies = [
- "axum",
- "owned-app",
- "tokio",
-]
-
-[[package]]
-name = "owned-web"
-version = "3.4.0"
-dependencies = [
- "chrono",
- "md-5 0.11.0",
- "owned-app",
- "owned-core",
- "owned-gui",
- "owned-http",
- "platform",
- "regex",
- "serde_json",
- "winresource",
 ]
 
 [[package]]

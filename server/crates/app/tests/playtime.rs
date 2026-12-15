@@ -6,10 +6,10 @@
 
 mod common;
 use common::*;
-use owned_app::args::Args;
-use owned_app::library::{self, ItemView, Launch};
-use owned_app::server;
-use owned_app::tools::{self, DedupeDelete};
+use ludifolio_app::args::Args;
+use ludifolio_app::library::{self, ItemView, Launch};
+use ludifolio_app::server;
+use ludifolio_app::tools::{self, DedupeDelete};
 use serde_json::json;
 use std::path::PathBuf;
 

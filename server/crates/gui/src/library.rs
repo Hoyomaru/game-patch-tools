@@ -17,7 +17,7 @@ use gpui_kit::component::select::*;
 use gpui_kit::component::{IndexPath, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use owned_app::library::Launch;
+use ludifolio_app::library::Launch;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -161,7 +161,7 @@ impl LibraryPage {
         // 表紙のファイルは、表紙の置き場の中の、名前の形が合うものだけ（web 版の /covers/ と同じ確かめ）
         let dir = &api.app().paths.covers;
         for it in &mut d.items {
-            it.cover_file = it.cover_path().and_then(|p| owned_app::web::resolve_cover_file(dir, p));
+            it.cover_file = it.cover_path().and_then(|p| ludifolio_app::web::resolve_cover_file(dir, p));
         }
         Ok(d)
     }
@@ -1000,7 +1000,7 @@ mod tests {
     use gpui_kit::component::IndexPath;
     use gpui_kit::component::select::SelectEvent;
     use gpui_kit::{Entity, TestAppContext, WindowHandle};
-    use owned_app::settings::SettingsPatch;
+    use ludifolio_app::settings::SettingsPatch;
     use std::path::Path;
 
     const HOUSE: &str = "[RJ01000060] 架空の館 v1.0";

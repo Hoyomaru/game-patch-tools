@@ -1,7 +1,7 @@
 // ライブラリの画面の、絞り込み・並べ替え・表示の形を作る関数（画面に頼らない。テストする）。
 
 use chrono::{Duration, NaiveDateTime};
-use owned_app::library::{ItemView, LibraryView};
+use ludifolio_app::library::{ItemView, LibraryView};
 use std::cmp::Ordering;
 use std::path::PathBuf;
 use unicode_normalization::UnicodeNormalization;
@@ -9,7 +9,7 @@ use unicode_normalization::UnicodeNormalization;
 /// サーバーの日時の形（crates/core の library.rs の DATE_FORMAT）
 const DATE_FORMAT: &str = "%Y-%m-%dT%H:%M:%S";
 
-/// ライブラリの一覧（owned_app::library::LibraryView を画面で使う形にしたもの）
+/// ライブラリの一覧（ludifolio_app::library::LibraryView を画面で使う形にしたもの）
 #[derive(Debug, PartialEq)]
 pub struct Data {
     pub scanned_at: Option<NaiveDateTime>,
@@ -463,7 +463,7 @@ mod tests {
     /// GET /api/library の中身（型）から、画面で使う形にする
     #[test]
     fn reads_library_view() {
-        use owned_app::library::{AsView, MarkView, SavesView};
+        use ludifolio_app::library::{AsView, MarkView, SavesView};
         let full = ItemView {
             key: "RJ01000001".into(),
             path: "D:\\G\\a".into(),

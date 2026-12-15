@@ -9,7 +9,7 @@ pub fn new_token() -> String {
     hex(&random_bytes::<32>())
 }
 
-pub use owned_core::ids::{hex, random_bytes};
+pub use ludifolio_core::ids::{hex, random_bytes};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Rejection {

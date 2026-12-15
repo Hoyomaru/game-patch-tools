@@ -110,7 +110,7 @@ pub fn replace_old_shortcut(exe: &Path, desktop: &Path, log: impl Fn(&str)) -> O
 pub const FIRST_RUN_MARK: &str = "owned-first-run.done";
 
 /// 初めて使うときだけ、デスクトップに「Ludifolio」のショートカットを置き、知らせの文言を返す。
-/// exe の名前が「Ludifolio.exe」のときだけ（テストや組み立てたままの owned-web.exe では置かない）。
+/// exe の名前が「Ludifolio.exe」のときだけ（テストや組み立てたままの ludifolio-bin.exe では置かない）。
 /// 一度通ったら印を書くので、あとでショートカットを消しても置き直さない。
 /// 前から使っている人は、PowerShell 版のときのショートカット（同じパスを指す）があるので、印を書くだけ。
 /// 前の名前のショートカット（「所持チェック」）があれば、印があっても置き換えて知らせる（replace_old_shortcut）
@@ -196,8 +196,8 @@ mod tests {
         std::fs::create_dir_all(&data).unwrap();
         let no_log = |e: &str| panic!("{e}");
         let lnk = desktop.join(format!("{LAUNCHER_NAME}.lnk"));
-        // 組み立てたままの名前（owned-web.exe）では何もしない（印も書かない）
-        let dev = d.join("owned-web.exe");
+        // 組み立てたままの名前（ludifolio-bin.exe）では何もしない（印も書かない）
+        let dev = d.join("ludifolio-bin.exe");
         assert_eq!(first_run_notice(&dev, &data, Some(&desktop), no_log), None);
         assert!(!data.join(FIRST_RUN_MARK).exists() && !lnk.exists());
         // Ludifolio.exe の初回：置いて知らせ、印を書く

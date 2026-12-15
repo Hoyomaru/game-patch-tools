@@ -1,5 +1,5 @@
 [package]
-name = "owned-web"
+name = "ludifolio-bin"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,15 +11,15 @@ chrono.workspace = true
 md-5.workspace = true
 serde_json.workspace = true
 # App の状態と操作（app）、HTTP の受け口（http）、中身（core）
-owned-app = { path = "../app" }
-owned-core = { path = "../core" }
-owned-http = { path = "../http" }
+ludifolio-app = { path = "../app" }
+ludifolio-core = { path = "../core" }
+ludifolio-http = { path = "../http" }
 # OS の部品（Mutex・プロセス・知らせの窓）
 platform = { path = "../platform" }
 
 # GPUI の画面。Windows だけで組み立てる（ほかの OS は窓の部品のライブラリが要るので、待ち受けだけにする）
 [target.'cfg(windows)'.dependencies]
-owned-gui = { path = "../gui" }
+ludifolio-gui = { path = "../gui" }
 
 # exe にアイコンを入れる（build.rs。Windows で組み立てるときだけ）
 [target.'cfg(windows)'.build-dependencies]

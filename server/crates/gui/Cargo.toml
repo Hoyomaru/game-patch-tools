@@ -1,5 +1,5 @@
 [package]
-name = "owned-gui"
+name = "ludifolio-gui"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 # gpui-kit は版を上げると壊れやすいので、版を固定する（上げるときは別の PR にする。docs/dev/gpui-migration-design.md）
 gpui-kit = "=0.13.0"
-owned-app = { path = "../app" }
+ludifolio-app = { path = "../app" }
 # OS の部品（ファイルや URL を開く）
 platform = { path = "../platform" }
 chrono.workspace = true
@@ -18,5 +18,5 @@ unicode-normalization.workspace = true
 [dev-dependencies]
 # 画面の操作のテスト（窓を出さない GPUI の窓。src/testkit.rs）
 gpui-kit = { version = "=0.13.0", features = ["test-support"] }
-# テストの一時フォルダ（owned_core::testutil）
-owned-core = { path = "../core" }
+# テストの一時フォルダ（ludifolio_core::testutil）
+ludifolio-core = { path = "../core" }

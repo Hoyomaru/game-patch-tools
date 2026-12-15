@@ -19,8 +19,8 @@ use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use owned_app::bookmark_tools::BulkAdd;
-use owned_app::shell::FileKind;
+use ludifolio_app::bookmark_tools::BulkAdd;
+use ludifolio_app::shell::FileKind;
 
 /// 一覧に出すバックアップの数（web と同じ）
 const BACKUP_LIMIT: usize = 30;
@@ -520,7 +520,7 @@ mod tests {
     use crate::testkit::{act, api_with, open, read, temp_dir, wait_until, write_bookmarks};
     use gpui_kit::base::Root;
     use gpui_kit::{Entity, TestAppContext, WindowHandle};
-    use owned_app::settings::SettingsPatch;
+    use ludifolio_app::settings::SettingsPatch;
     use std::path::{Path, PathBuf};
 
     /// ブックマークのフォルダ（設定の形）と、その名前（ファイルの中の形）

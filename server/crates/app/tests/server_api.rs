@@ -6,14 +6,14 @@
 
 mod common;
 use common::*;
-use owned_app::check::{self, CheckRowView, CheckView};
-use owned_app::import::{self, ImportChoice, NewVersion};
-use owned_app::jobs::JobState;
-use owned_app::library;
-use owned_app::server::{self, ApiError};
-use owned_app::settings::{self, SettingsPatch};
-use owned_app::tools;
-use owned_app::updates;
+use ludifolio_app::check::{self, CheckRowView, CheckView};
+use ludifolio_app::import::{self, ImportChoice, NewVersion};
+use ludifolio_app::jobs::JobState;
+use ludifolio_app::library;
+use ludifolio_app::server::{self, ApiError};
+use ludifolio_app::settings::{self, SettingsPatch};
+use ludifolio_app::tools;
+use ludifolio_app::updates;
 use serde_json::{Value, json};
 
 #[test]
@@ -535,7 +535,7 @@ fn check_api() {
     for _ in 0..8 {
         let id = srv.write(|app| check::start_run(app, true));
         let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        let status = || srv.read(|app| owned_app::server::job_status(app, &id)).unwrap();
+        let status = || srv.read(|app| ludifolio_app::server::job_status(app, &id)).unwrap();
         let mut j = status();
         while j.state == JobState::Running && std::time::Instant::now() < until {
             j = status();

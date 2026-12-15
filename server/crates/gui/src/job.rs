@@ -7,7 +7,7 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use owned_app::jobs::{JobId, JobResult, JobState};
+use ludifolio_app::jobs::{JobId, JobResult, JobState};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;

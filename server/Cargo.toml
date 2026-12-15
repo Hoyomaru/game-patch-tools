@@ -1,13 +1,13 @@
 # Ludifolio のサーバー（Rust）の Workspace。分け方と順番は docs/dev/gpui-migration-design.md
-# - crates/bin：exe の owned-web。起動（引数・置き場・二重起動の防止・port）と -Restore
+# - crates/bin：exe の ludifolio-bin。起動（引数・置き場・二重起動の防止・port）と -Restore
 # - crates/app：App の状態と道順・裏の処理の後始末・終わり方の見張り（HTTP の部品は持たない）
 # - crates/http：HTTP の受け口（axum）。要求を app の dispatch に渡す
 # - crates/core：中身（判定・ファイルの読み書き・名前をそろえる処理など）。Linux でもテストする
 # - crates/net：ネットから取る（ureq）
 # - crates/platform：OS の部品（Windows の API と、ほかの OS でテストするための代わり）
 # - crates/gui：GPUI の画面。Windows だけで組み立てる（exe は Windows のときだけ使う。まっさらからの組み立ては約 3 分）。
-#   Linux では窓の部品のライブラリが要るので、--exclude owned-gui か -p で選んで組み立てる
-# 組み立てた物の置き場は今までどおり server\target（server\target\release\owned-web.exe など）
+#   Linux では窓の部品のライブラリが要るので、--exclude ludifolio-gui か -p で選んで組み立てる
+# 組み立てた物の置き場は今までどおり server\target（server\target\release\ludifolio-bin.exe など）
 [workspace]
 members = ["crates/app", "crates/bin", "crates/core", "crates/gui", "crates/http", "crates/net", "crates/platform"]
 resolver = "3"
@@ -56,7 +56,7 @@ strip = true
 
 [profile.dist]
 # 配る exe（Release の ZIP に入れる物。release.yml で cargo build --profile dist）。小さく・速くする代わりに、組み立ては遅い
-# 出来上がりは server\target\dist\owned-web.exe
+# 出来上がりは server\target\dist\ludifolio-bin.exe
 inherits = "release"
 lto = true
 codegen-units = 1

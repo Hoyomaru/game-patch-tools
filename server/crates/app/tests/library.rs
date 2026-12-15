@@ -4,8 +4,8 @@
 
 mod common;
 use common::*;
-use owned_app::library::{self, ItemView, Launch};
-use owned_app::tools::{self, DedupeDelete};
+use ludifolio_app::library::{self, ItemView, Launch};
+use ludifolio_app::tools::{self, DedupeDelete};
 use serde_json::json;
 
 #[test]
@@ -115,7 +115,7 @@ fn library_api() {
 
     // It: 表紙の欄から、取った画像のファイルにたどれる（画面が描く）。ほかの名前はたどらない
     let covers = srv.data.join("covers");
-    let file = |p: &str| owned_app::web::resolve_cover_file(&covers, p);
+    let file = |p: &str| ludifolio_app::web::resolve_cover_file(&covers, p);
     assert!(file("/covers/RJ01000060.jpg").is_some());
     assert!(file("/covers/Steam_1234560.jpg").is_some());
     assert!(file("/covers/RJ01000061.jpg").is_none());
@@ -251,7 +251,7 @@ fn library_notes_launch_and_finished_job() {
     assert!(srv.read_data("fake-launch.txt").contains(&s(&garden.join("Game.exe"))));
 
     // It: 終わった処理に「やめる」を頼んでも、何もしない（処理はあるので true）
-    assert!(srv.read(|app| owned_app::server::job_cancel(app, &id)));
+    assert!(srv.read(|app| ludifolio_app::server::job_cancel(app, &id)));
 }
 
 fn set_readonly(p: &std::path::Path, on: bool) {

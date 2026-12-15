@@ -6,10 +6,10 @@
 
 mod common;
 use common::*;
-use owned_app::bookmark_tools::{self, BulkAdd, Restored};
-use owned_app::check::{self, WriteResult};
-use owned_app::settings::{self, SettingsPatch};
-use owned_app::updates;
+use ludifolio_app::bookmark_tools::{self, BulkAdd, Restored};
+use ludifolio_app::check::{self, WriteResult};
+use ludifolio_app::settings::{self, SettingsPatch};
+use ludifolio_app::updates;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 

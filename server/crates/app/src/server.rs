@@ -113,7 +113,7 @@ pub struct Life {
     pub show_requests: u64,
 }
 
-pub use owned_core::error::ApiError;
+pub use ludifolio_core::error::ApiError;
 
 /// 裏の処理の後始末（処理の種類ごと。終わったあとにサーバーの中で 1 回だけ呼ぶ。結果を受けて新しい結果を返す）。
 /// 2 つ目は処理が JobCtx::keep で渡した中身（なければ None）

@@ -8,7 +8,7 @@ use crate::ui;
 use gpui_kit::component::Sizable;
 use gpui_kit::component::button::*;
 use gpui_kit::*;
-use owned_app::check::WriteResult;
+use ludifolio_app::check::WriteResult;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -145,7 +145,7 @@ fn extension_ready<T: WritePage>(page: &mut T, window: &mut Window, cx: &mut Con
         let r = cx
             .background_executor()
             .spawn(async move {
-                api.update_settings(&owned_app::settings::SettingsPatch {
+                api.update_settings(&ludifolio_app::settings::SettingsPatch {
                     extension_ready: Some(true),
                     ..Default::default()
                 })
@@ -404,10 +404,10 @@ mod tests {
     use crate::testkit::{act, api_with, edge_bookmarks, open, read, temp_dir, wait_until, write_bookmarks};
     use gpui_kit::base::Root;
     use gpui_kit::{Context, Entity, IntoElement, Render, TestAppContext, Window, WindowHandle, div};
-    use owned_app::bookmark_tools::BulkAdd;
-    use owned_app::check::WriteResult;
-    use owned_app::jobs::JobState;
-    use owned_app::settings::SettingsPatch;
+    use ludifolio_app::bookmark_tools::BulkAdd;
+    use ludifolio_app::check::WriteResult;
+    use ludifolio_app::jobs::JobState;
+    use ludifolio_app::settings::SettingsPatch;
     use std::path::{Path, PathBuf};
     use std::time::Duration;
 

@@ -19,7 +19,7 @@ use crate::settings;
 use crate::title::ci_eq;
 use crate::updates::{self, BUSY, OwnedWork, folder_version_text, version_reads_back, versioned_name};
 use chrono::Local;
-use owned_core::pathsep::SEP;
+use ludifolio_core::pathsep::SEP;
 use platform::sys;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

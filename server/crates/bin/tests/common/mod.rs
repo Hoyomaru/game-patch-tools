@@ -1,4 +1,4 @@
-// exe そのもの（owned-web）を起動して確かめるテストの部品（前は tests/server-exe.helpers.ps1・owned-web-server.helpers.ps1・
+// exe そのもの（ludifolio-bin）を起動して確かめるテストの部品（前は tests/server-exe.helpers.ps1・owned-web-server.helpers.ps1・
 // fake-process.helpers.ps1）。起動・二重起動・終わり方など、プロセスとしての動きを見るときに使う。
 // exe はふだんと同じ形で起動する（HTTP で受けるのは ping・show・as-results の 3 本だけ）。
 // 型のある操作や HTTP の答えの中身は、exe を起動しない crates/app/tests のほうで確かめる。
@@ -12,11 +12,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-pub use owned_core::testutil::long_temp_dir as temp_dir;
+pub use ludifolio_core::testutil::long_temp_dir as temp_dir;
 
 /// cargo が組み立てた exe
 pub fn exe() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_owned-web"))
+    PathBuf::from(env!("CARGO_BIN_EXE_ludifolio-bin"))
 }
 
 /// exe を起動する（Start-ServerProcess）。窓は出さない
