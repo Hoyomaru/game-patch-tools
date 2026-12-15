@@ -205,6 +205,19 @@ impl SettingsPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.save_then(patch, ok_text, sync, |_, _, _| {}, window, cx);
+    }
+
+    /// save と同じ。保存できたときだけ on_ok も呼ぶ
+    fn save_then(
+        &mut self,
+        patch: impl FnOnce(&Settings) -> SettingsPatch + Send + 'static,
+        ok_text: &str,
+        sync: &'static [NumKey],
+        on_ok: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let api = self.api.clone();
         let lock = self.save_lock.clone();
         let ok_text = ok_text.to_string();
@@ -221,6 +234,7 @@ impl SettingsPage {
                 match r {
                     Ok(s) => {
                         this.set_settings(s, sync, window, cx);
+                        on_ok(this, window, cx);
                         this.status = Some((ok_text, true));
                     }
                     Err(e) => this.status = Some((e, false)),
@@ -351,11 +365,18 @@ impl SettingsPage {
         if v.is_empty() {
             return;
         }
-        self.game_dir.update(cx, |st, cx| st.set_value("", window, cx));
-        self.save(
+        // 欄は足せたときだけ空にする（断られたら打ち込んだものを残して直せるようにする）
+        let added = v.clone();
+        self.save_then(
             move |cur| ListKey::GameDirs.patch(model::with_added(&cur.game_dirs, &v)),
             "足しました",
             &[],
+            move |this, window, cx| {
+                // 保存を待つあいだに打ち直していたら、そちらは消さない
+                if model::typed_path(&this.game_dir.read(cx).value()) == added {
+                    this.game_dir.update(cx, |st, cx| st.set_value("", window, cx));
+                }
+            },
             window,
             cx,
         );
@@ -761,7 +782,7 @@ mod tests {
         assert_eq!(status(cx, &page), Some(("外しました".to_string(), true)));
         assert!(!api.settings().unwrap().game_dirs.iter().any(|g| g == dir));
 
-        // 断られた（フルパスでない）ときは、知らせを出すだけ
+        // 断られた（フルパスでない）ときは、知らせを出すだけ。打ち込んだものは欄に残す
         act(cx, w, &page, |p, window, cx| {
             p.game_dir.update(cx, |st, cx| st.set_value(r"架空\ゲーム", window, cx));
             p.add_typed_game_dir(window, cx);
@@ -769,6 +790,7 @@ mod tests {
         let (_, ok) = status(cx, &page).expect("知らせ");
         assert!(!ok);
         assert!(!api.settings().unwrap().game_dirs.iter().any(|g| g.contains("架空")));
+        assert_eq!(cx.read(|cx| typed.read(cx).value().to_string()), r"架空\ゲーム");
     }
 
     #[gpui_kit::test]
