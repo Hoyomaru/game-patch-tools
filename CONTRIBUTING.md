@@ -60,6 +60,26 @@ Ludifolio を直す人のための手引きです。使い方は [README](README
 
 AS Patch Finder は 1 作品調べるたびに全部の結果を送ってくるので、`as-results.json` には毎回書かず、途中の結果はメモリに置いて 30 秒ごとにまとめて書きます（`save_pending`）。調べ終えたとき・TSV を読み込んだとき・Ludifolio を終えるときは、すぐ書きます。状態を読む・書く所は、メモリの途中結果を重ねる `read_now`・`save_now`（`server/crates/app/src/updates.rs`。`read_web_state` は `server/crates/core/src/updates.rs`）を使います（`read_web_state` をそのまま使うと、古い結果が見えたり、途中の結果を古いファイルで上書きしたりします）。
 
+## 作品の番号とお店
+
+作品の番号は、DLsite の RJ番号（`RJ01234567`。VJ・BJ・RE も）と、DLsite 以外のお店の番号（`Steam 1234560` のように「お店の名前 番号」）の 2 種類です。対応しているお店は `server/crates/core/src/stores.rs` の `STORE_PREFIXES` にまとめてあります（Steam・FANZA・BOOTH・Getchu・DiGiket・Melonbooks・Toranoana・Gyutto・Fantia）。お店の番号は、この書き方（大文字小文字も）のまま扱います。
+
+番号の読み方は 2 つあります。どちらを使うか決めてから書きます。
+
+- `title::find_code`：RJ番号だけ。DLsite でしか使えない所（DLsite の検索・作品名の取得、AS と更新の確認、ブックマークの DLsite の URL）で使う
+- `identify::work_code`：RJ番号と、名前の頭のお店の番号。作品を番号で見分ける所（フォルダ名をそろえる・ライブラリ・重なった作品・表紙）で使う
+
+ほかに、貼られた URL や文字から番号を読む `stores::to_store_code`、文の中の URL から番号を拾う `stores::find_store_codes`（readme など）、作品のページを開くリンクの `stores::page_link` があります。印とメモの鍵（`library_key`）と表紙の鍵（`cover_key`）は、RJ番号は大文字にし、お店の番号はそのまま使います。
+
+お店を足すときは、次の所をそろえて直します（DLsite だけで動く所は直しません）。
+
+- `stores.rs`：`STORE_PREFIXES`、作品のページ（`PAGE_RES`）、URL から番号を読む式（`STORE_CODE_RES`）、作品名の取り方（`store_source_title`）、作品情報の取り方（`store_source`。年齢確認の cookie・文字コード）、表紙の画像（`store_source_cover`・`cover_hosts`）、ボタンの名前（`page_link`。日本語の名前にするとき）
+- 名前の頭の番号の式：`identify/mod.rs` の `STORE_PREFIX_RE` と `store_code_of`、`dedupe/group.rs` の `STORE_HEAD_RE`
+- 表紙のファイル名：`server/crates/app/src/web.rs` の `COVER_RE`
+- 画面と文書のお店の一覧：`server/crates/app/src/tools/rename.rs` のエラーの文、`server/crates/gui/src/rename/` の案内、`docs/folder-names.md`・`docs/library.md`・`docs/duplicates.md`
+
+作品名や表紙の取り方は、実際のページを取って形を確かめてから決めます。テストのページは作り物にし、確かめるために本物の番号を使ったテストはコミットしません。
+
 ## テスト
 
 拡張機能（AS Patch Finder のバージョンの読み取りや最新の判定、ブックマーク係の判定、通信の受け口など）を変えたら、`extension/` で Vitest のテストを回します（`extension/tests/`。最初に下の `npm ci` が要ります）。`chrome.*` は WXT の作り物（`fakeBrowser`。保存はメモリーの中で、テストごとに `fakeBrowser.reset()` でまっさらにする）になり、`defineBackground` などは自動で読み込まれます。
