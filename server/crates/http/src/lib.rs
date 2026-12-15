@@ -1,5 +1,5 @@
 // HTTP の受け口（axum）。入ってきた要求を app の dispatch（Incoming → Outgoing）に渡し、答えを HTTP の形にする。
-// 受けるのは拡張機能と 2 つ目の起動が使う 3 本だけ（どれを受けるかは owned_app::server::dispatch が決める。ほかは 404）。
+// 受けるのは拡張機能と 2 つ目の起動が使う 3 本だけ（どれを受けるかは ludifolio_app::server::dispatch が決める。ほかは 404）。
 // 待ち受けている間は、app の Watch で終わり方を見張る
 
 mod headers;
@@ -9,8 +9,8 @@ use axum::body::{Body, to_bytes};
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::Response;
-use owned_app::server::{self, App, Incoming, Outgoing};
-use owned_app::watch::{self, Watch};
+use ludifolio_app::server::{self, App, Incoming, Outgoing};
+use ludifolio_app::watch::{self, Watch};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

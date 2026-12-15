@@ -21,7 +21,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use owned_app::shell::FileKind;
+use ludifolio_app::shell::FileKind;
 use std::collections::HashSet;
 
 /// 一覧に最初に出す行の数（web の ROW_LIMIT と同じ）
@@ -936,7 +936,7 @@ mod tests {
     use crate::testkit::{act, api_with, open, read, temp_dir, wait_until};
     use gpui_kit::base::Root;
     use gpui_kit::{Entity, TestAppContext, WindowHandle};
-    use owned_app::settings::SettingsPatch;
+    use ludifolio_app::settings::SettingsPatch;
     use std::path::{Path, PathBuf};
 
     const SHELF: &str = "ブックマーク バー / 架空の棚";

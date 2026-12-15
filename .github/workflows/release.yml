@@ -69,7 +69,7 @@ jobs:
           # 説明の中の docs/ などへのリンクは、Release の画面ではリポジトリの外を指すので、タグの中を指すように直す
           $base = "https://github.com/$env:GITHUB_REPOSITORY/blob/$env:TAG/"
           ($notes -join "`n").Trim() -replace '\]\((?!https?:|#)', "]($base" | Set-Content $notesFile -Encoding utf8
-          $exe = (Resolve-Path server/target/dist/owned-web.exe).Path
+          $exe = (Resolve-Path server/target/dist/ludifolio-bin.exe).Path
           # 窓を持たない exe（PE のサブシステムが Windows GUI = 2）か。コンソールの exe だと、開くたびにターミナルの窓が出る
           $b = [IO.File]::ReadAllBytes($exe)
           $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)

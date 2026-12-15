@@ -74,7 +74,7 @@ jobs:
       - name: 手元の道具（tools\）の構文
         run: for f in tools/*.js; do node --check "$f"; done
 
-  # サーバーの exe（server\target\release\owned-web.exe。Ludifolio.exe の名前で置くもの）を、ふだんと同じ release で組み立てる
+  # サーバーの exe（server\target\release\ludifolio-bin.exe。Ludifolio.exe の名前で置くもの）を、ふだんと同じ release で組み立てる
   build:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -95,9 +95,9 @@ jobs:
       - name: 窓を持たない exe か
         shell: powershell
         run: |
-          $b = [IO.File]::ReadAllBytes((Resolve-Path server/target/release/owned-web.exe).Path)
+          $b = [IO.File]::ReadAllBytes((Resolve-Path server/target/release/ludifolio-bin.exe).Path)
           $sub = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3c) + 0x5c)
-          if ($sub -ne 2) { Write-Host "::error::owned-web.exe is not a GUI subsystem exe (subsystem $sub)"; exit 1 }
+          if ($sub -ne 2) { Write-Host "::error::ludifolio-bin.exe is not a GUI subsystem exe (subsystem $sub)"; exit 1 }
       # Release の ZIP に入れるライセンスの一覧が作れるか（server/about.toml にないライセンスの依存が入ると、ここで止まる）
       - uses: taiki-e/install-action@v2
         with:
@@ -137,7 +137,7 @@ jobs:
         run: cargo test
       - name: 文書を読むテスト（文書だけの PR）
         if: env.CODE != 'true'
-        run: cargo test -p owned-core --test repo_files
+        run: cargo test -p ludifolio-core --test repo_files
 
   # Linux でも組み立てられ、Linux で回せるテストが通るか（OS の部品は server/crates/platform で、ほかの OS ではテスト用の代わりを使う）。
   # Windows の答えに頼るテスト（ごみ箱・並び・プロセスの見張り・大文字小文字を区別しないファイルシステム）は、理由つきで ignore になる
@@ -158,11 +158,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # GPUI の画面（crates/gui）は Linux では組み立てない（窓の部品のライブラリが要る。exe も Windows のときだけ使う。Windows の build・rust で見る）
       - name: clippy（Linux 用の cfg を見る）
-        run: cargo clippy --workspace --exclude owned-gui --all-targets -- -D warnings
+        run: cargo clippy --workspace --exclude ludifolio-gui --all-targets -- -D warnings
       - name: platform のテスト（ほかの OS の代わり）
         run: cargo test -p platform
       - name: core と net のテスト（リポジトリの形を含む）
-        run: cargo test -p owned-core -p net
+        run: cargo test -p ludifolio-core -p net
       # HTTP の振る舞い（exe を起動せず dispatch を直接呼ぶ）と、exe を起動するテスト
       - name: app の HTTP のテストと、exe を起動するテスト
-        run: cargo test -p owned-app --test '*' -p owned-web --test '*'
+        run: cargo test -p ludifolio-app --test '*' -p ludifolio-bin --test '*'

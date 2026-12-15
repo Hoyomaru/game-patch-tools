@@ -755,7 +755,7 @@ mod tests {
         RenameRow::new(
             code,
             path,
-            path.rsplit(owned_core::pathsep::SEP).next().unwrap(),
+            path.rsplit(ludifolio_core::pathsep::SEP).next().unwrap(),
             false,
             "",
             state,

@@ -2,7 +2,7 @@
 
 use crate::library_model::{date_of, fold};
 use chrono::NaiveDateTime;
-use owned_app::check::{CheckRowView, CheckView};
+use ludifolio_app::check::{CheckRowView, CheckView};
 use std::collections::{HashMap, HashSet};
 
 /// 行の AS の欄（AS の結果があるとき）
@@ -299,7 +299,7 @@ mod tests {
                     score: 0.,
                     near: String::new(),
                     near_path: String::new(),
-                    as_cell: Some(owned_app::updates::AsCellView {
+                    as_cell: Some(ludifolio_app::updates::AsCellView {
                         found: true,
                         kind: String::new(),
                         version: "v1.1".into(),

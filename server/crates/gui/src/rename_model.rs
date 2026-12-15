@@ -3,8 +3,8 @@
 use crate::api::encode;
 use crate::library_model::{date, fold};
 use chrono::NaiveDateTime;
-use owned_app::tools::{Applied, RenameRowView, RenameView};
-use owned_app::updates::Undone;
+use ludifolio_app::tools::{Applied, RenameRowView, RenameView};
+use ludifolio_app::updates::Undone;
 use std::collections::BTreeSet;
 
 /// 番号の選び肢（GET /api/rename の choices）
@@ -238,8 +238,8 @@ pub fn undo_lines(r: &Undone) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use super::{Data, apply_lines, choose, search_urls, shown, sorted, undo_lines};
-    use owned_app::tools::{Applied, ClueWord, CodeChoice, FailedRename, RenameLog, RenameRowView, RenameView};
-    use owned_app::updates::{Skipped, Undone};
+    use ludifolio_app::tools::{Applied, ClueWord, CodeChoice, FailedRename, RenameLog, RenameRowView, RenameView};
+    use ludifolio_app::updates::{Skipped, Undone};
     use std::collections::BTreeSet;
 
     /// 1 行（足りないものは空）

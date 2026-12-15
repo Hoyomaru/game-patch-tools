@@ -2,7 +2,7 @@
 
 use crate::library_model::{date, size_text};
 use chrono::{Datelike, NaiveDateTime};
-use owned_app::tools::{DedupeDeleted, DedupeItemView, DedupeView};
+use ludifolio_app::tools::{DedupeDeleted, DedupeItemView, DedupeView};
 use std::collections::BTreeSet;
 
 /// 消すものの中の、セーブの数え
@@ -243,7 +243,7 @@ fn percent_decode(s: &str) -> Option<String> {
 mod tests {
     use super::{Data, can_mark, delete_ask, freed, hard_lines, result_text, route_code, save_cell, split_path};
     use chrono::NaiveDateTime;
-    use owned_app::tools::{DedupeDeleted, DedupeGroupView, DedupeItemView, DedupeSavesView, DedupeView, DeleteFailure};
+    use ludifolio_app::tools::{DedupeDeleted, DedupeGroupView, DedupeItemView, DedupeSavesView, DedupeView, DeleteFailure};
     use std::collections::BTreeSet;
 
     fn now() -> NaiveDateTime {

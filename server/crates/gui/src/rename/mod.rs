@@ -566,7 +566,7 @@ mod tests {
     use crate::testkit::{act, api_with, open, read, temp_dir, wait_until};
     use gpui_kit::base::Root;
     use gpui_kit::{Entity, TestAppContext, WindowHandle};
-    use owned_app::settings::SettingsPatch;
+    use ludifolio_app::settings::SettingsPatch;
     use std::path::{Path, PathBuf};
 
     /// 中の readme に番号がある作品（番号は RJ01000020）

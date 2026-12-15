@@ -12,7 +12,7 @@ description: ludifolio で変更を PR にしてマージまで運ぶ手順。�
    - いつも：`node --test "tests/*.test.js"` と、`extension` で `npm test`
    - 拡張機能の JS を変えたら：`npx --yes @biomejs/biome@2.6.10 lint`・`extension` で `npm run typecheck`・`npm run build`
    - `server/` を変えたら：`server/` で `cargo fmt --check`・`cargo clippy --all-targets -- -D warnings`・`cargo test`
-   - 文書だけなら：`server/` で `cargo test -p owned-core --test repo_files`（もうないファイルを案内していないか）
+   - 文書だけなら：`server/` で `cargo test -p ludifolio-core --test repo_files`（もうないファイルを案内していないか）
 4. PR を作る
    - タイトル：「領域：何をするか（補足）」（例：「文書：README の注意を枠にし、困ったときのページと SECURITY.md を足す」）
    - 本文：「## 内容」と「## 確かめたこと（手元）」。日本語で、むずかしい言葉を避ける。手元で確かめられなかったことは、そう書く

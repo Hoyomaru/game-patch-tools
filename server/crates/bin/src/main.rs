@@ -7,20 +7,20 @@
 // 窓を持たない exe（ターミナルの窓を出さない）。この exe を「Ludifolio.exe」の名前で置いて使う。
 // 初めてのときは、デスクトップに「Ludifolio」のショートカットを置いて知らせる（shell::first_run_notice）。
 // 個人のデータは exe の横の data\ に置く（-DataDir で変えられる）。前は exe の横に直接置いていたので、
-// -DataDir がないときは、起動のたびに前の置き場に残っている物を data\ へ移す（owned_app::relocate）
+// -DataDir がないときは、起動のたびに前の置き場に残っている物を data\ へ移す（ludifolio_app::relocate）
 
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
 // 分け方（docs/dev/gpui-migration-design.md）：App の状態と操作・後始末・終わり方は crates/app、HTTP の受け口は crates/http、
 // 中身は crates/core。ここは起動（引数・置き場・二重起動の防止・待ち受ける port）だけ
-use owned_app::{args, relocate, shell, web};
-use owned_core::pathsep::SEP;
-use owned_core::{fsx, jobs};
+use ludifolio_app::{args, relocate, shell, web};
+use ludifolio_core::pathsep::SEP;
+use ludifolio_core::{fsx, jobs};
 use platform::sys;
 
 use chrono::Local;
+use ludifolio_app::server::{App, Paths};
 use md5::{Digest, Md5};
-use owned_app::server::{App, Paths};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -212,7 +212,7 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
         serve_with_gui(app, listener, &mut mutex)
     } else {
         // 終わる合図に気づいたら Mutex を手放す（2 つ目の起動が待ち受けられるように）
-        owned_http::run(app, listener, || {}, || mutex.release())
+        ludifolio_http::run(app, listener, || {}, || mutex.release())
     };
     mutex.release();
     // 自分の lock なら消す
@@ -228,8 +228,8 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
 #[cfg(windows)]
 fn serve_with_gui(app: Arc<App>, listener: std::net::TcpListener, mutex: &mut InstanceMutex) -> Result<(), String> {
     let server_app = app.clone();
-    let server = std::thread::spawn(move || owned_http::run(server_app, listener, || {}, || {}));
-    owned_gui::run(app.clone());
+    let server = std::thread::spawn(move || ludifolio_http::run(server_app, listener, || {}, || {}));
+    ludifolio_gui::run(app.clone());
     app.life().running = false;
     mutex.release();
     server.join().unwrap_or_else(|_| Err("待ち受けが止まりました".into()))

@@ -5,8 +5,8 @@
 use crate::api::Api;
 use gpui_kit::base::Root;
 use gpui_kit::{AppContext, Context, Entity, Render, TestAppContext, Window, WindowHandle};
-use owned_app::args::Args;
-use owned_app::server::{App, Paths};
+use ludifolio_app::args::Args;
+use ludifolio_app::server::{App, Paths};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,7 +16,7 @@ const PORT: u16 = 18710;
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 /// テストごとの一時フォルダ（長い名前）
-pub use owned_core::testutil::long_temp_dir as temp_dir;
+pub use ludifolio_core::testutil::long_temp_dir as temp_dir;
 
 /// リポジトリの根（拡張機能 extension/ のある所）
 fn repo_root() -> PathBuf {

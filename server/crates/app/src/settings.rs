@@ -2,7 +2,7 @@
 // owned-core.ps1 の Find-BrowserBookmarks・Get-BookmarkFolderPaths・Test-BookmarksFile）
 // 中身（App を使わない所）は crates/core の settings.rs にある。ここは App を使う所だけ
 
-pub use owned_core::settings::*;
+pub use ludifolio_core::settings::*;
 
 use crate::fsx;
 use crate::server::{ApiError, App};

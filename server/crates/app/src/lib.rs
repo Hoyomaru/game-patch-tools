@@ -19,6 +19,6 @@ pub mod version_check;
 pub mod watch;
 pub mod web;
 
-// 中身は crates/core（owned_core）。今までどおり crate::title のように呼べるようにする
-pub use owned_core::jobs;
-use owned_core::{bookmark_file, covers, dedupe, fsx, identify, owned, playtime, rename, stores, title, values, wishlist};
+// 中身は crates/core（ludifolio_core）。今までどおり crate::title のように呼べるようにする
+pub use ludifolio_core::jobs;
+use ludifolio_core::{bookmark_file, covers, dedupe, fsx, identify, owned, playtime, rename, stores, title, values, wishlist};

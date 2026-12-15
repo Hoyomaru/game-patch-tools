@@ -4,11 +4,11 @@
 
 mod common;
 use common::*;
-use owned_app::import::{self, ImportChoice, Imported, NewVersion, NewVersionPreview};
-use owned_app::jobs::{JobId, JobState};
-use owned_app::library::{self, Launch};
-use owned_app::server::{ApiError, App};
-use owned_app::updates;
+use ludifolio_app::import::{self, ImportChoice, Imported, NewVersion, NewVersionPreview};
+use ludifolio_app::jobs::{JobId, JobState};
+use ludifolio_app::library::{self, Launch};
+use ludifolio_app::server::{ApiError, App};
+use ludifolio_app::updates;
 use serde_json::json;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -42,7 +42,7 @@ struct Case {
 }
 
 /// 持っている作品 1 つ（セーブあり）・AS の結果（新しい版あり）まで用意する（Start-ImportServer）。library でライブラリ（印とメモ）も
-fn start_import(name: &str, library: bool, args: impl FnOnce(&mut owned_app::args::Args)) -> Case {
+fn start_import(name: &str, library: bool, args: impl FnOnce(&mut ludifolio_app::args::Args)) -> Case {
     let base = temp_dir(name);
     let data = base.join("data");
     let games = base.join("Games");
@@ -82,7 +82,7 @@ fn nv(code: &str, source: &str, version: &str) -> NewVersion {
 }
 
 fn preview(srv: &Srv, source: &Path, version: &str) -> Result<NewVersionPreview, String> {
-    owned_app::server::run(&srv.app, "下見", true, |app| {
+    ludifolio_app::server::run(&srv.app, "下見", true, |app| {
         import::preview_new_version(app, &nv("RJ01000080", &s(source), version))
     })
 }

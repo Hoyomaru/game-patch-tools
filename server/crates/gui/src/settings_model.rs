@@ -1,7 +1,7 @@
 // 「設定」の画面の中身（描かない計算）。テストはこのファイルの下
 
-use owned_app::settings::BrowserBookmarks;
-use owned_app::version_check::View;
+use ludifolio_app::settings::BrowserBookmarks;
+use ludifolio_app::version_check::View;
 
 /// 新しい版の知らせの、今の様子の 1 行（今の版・確かめるか・最後に確かめた時・最新）
 pub fn version_summary(v: &View) -> String {
@@ -17,7 +17,7 @@ pub fn version_summary(v: &View) -> String {
         .map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string());
     let latest = match (when, v.latest.as_deref()) {
         (None, _) => "まだ確かめていません".to_string(),
-        (Some(w), Some(l)) if owned_app::version_check::is_newer(l, current) => {
+        (Some(w), Some(l)) if ludifolio_app::version_check::is_newer(l, current) => {
             format!("最後に確かめた時：{w}（新しい版 v{l} があります）")
         }
         (Some(w), Some(_)) => format!("最後に確かめた時：{w}（今の版が最新です）"),
@@ -85,8 +85,8 @@ pub fn folder_items(whole: &str, list: &[String], chosen: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use owned_app::settings::BrowserBookmarks;
-    use owned_app::version_check::View;
+    use ludifolio_app::settings::BrowserBookmarks;
+    use ludifolio_app::version_check::View;
 
     fn view(allow: Option<bool>, last_check: Option<i64>, latest: Option<&str>) -> View {
         View {

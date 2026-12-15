@@ -35,8 +35,8 @@ use gpui_kit::component::button::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use library::{LibraryPage, Navigate};
-use owned_app::server::App;
-use owned_app::version_check::{Action, View};
+use ludifolio_app::server::App;
+use ludifolio_app::version_check::{Action, View};
 use rename::RenamePage;
 use settings::SettingsPage;
 use std::sync::Arc;
@@ -113,7 +113,7 @@ impl Shell {
         // Edge のブックマークを戻すのを待っている間は、確かめてから（閉じると、終わり方の「やめる」で戻さずに終わる）
         let closing = api.clone();
         window.on_window_should_close(cx, move |window, cx| {
-            if !owned_app::bookmark_tools::restore_running(closing.app()) {
+            if !ludifolio_app::bookmark_tools::restore_running(closing.app()) {
                 cx.quit();
                 return true;
             }
@@ -270,7 +270,7 @@ impl Shell {
                         Button::new("version-changes")
                             .label("変わったこと")
                             .xsmall()
-                            .on_click(move |_, _, _| open_url(owned_app::version_check::release_page(&up))),
+                            .on_click(move |_, _, _| open_url(ludifolio_app::version_check::release_page(&up))),
                     )
                     .child(
                         Button::new("version-updated-close")
@@ -364,7 +364,7 @@ impl Shell {
                     .on_click(cx.listener(move |this, _, window, cx| this.show(route, window, cx)))
             }))
             .child(div().flex_1())
-            .child(ui::faint(format!("v{}", owned_app::version_check::CURRENT)))
+            .child(ui::faint(format!("v{}", ludifolio_app::version_check::CURRENT)))
     }
 }
 

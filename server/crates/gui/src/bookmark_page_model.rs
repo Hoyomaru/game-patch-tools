@@ -3,7 +3,7 @@
 use crate::bookmark_ops::file_label;
 use crate::library_model::{date, when_text};
 use chrono::NaiveDateTime;
-use owned_app::bookmark_tools::{BackupsView, BulkPreview, Restored};
+use ludifolio_app::bookmark_tools::{BackupsView, BulkPreview, Restored};
 
 /// バックアップ 1 つ
 #[derive(Clone, Debug, PartialEq)]
@@ -123,7 +123,7 @@ pub fn append_text(cur: &str, add: &str) -> String {
 mod tests {
     use super::{Backup, Backups, append_text, is_edge, nothing_text, preview_lines, restore_lines, restore_result};
     use chrono::NaiveDateTime;
-    use owned_app::bookmark_tools::{BackupView, BackupsView, BulkPreview, Restored};
+    use ludifolio_app::bookmark_tools::{BackupView, BackupsView, BulkPreview, Restored};
 
     fn at(s: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S").unwrap()

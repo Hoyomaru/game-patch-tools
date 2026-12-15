@@ -9,7 +9,7 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winresource::WindowsResource::new();
         res.set_icon_with_id("assets/ludifolio.ico", "1");
-        // 「プロパティ」の「詳細」とタスク マネージャーに出る名前（入れないと crate の名前 owned-web が出る）
+        // 「プロパティ」の「詳細」とタスク マネージャーに出る名前（入れないと crate の名前 ludifolio-bin が出る）
         res.set("ProductName", "Ludifolio");
         res.set("FileDescription", "Ludifolio");
         res.set("OriginalFilename", "Ludifolio.exe");

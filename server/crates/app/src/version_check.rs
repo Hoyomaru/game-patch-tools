@@ -2,7 +2,7 @@
 // 操作は 1 つずつ順に動く（server::run）ので、GitHub に尋ねる所（fetch_latest）は操作の中では呼ばない。
 // 画面が裏のスレッドで尋ね、結果を act(Action::Record) で書く
 
-pub use owned_core::version_check::*;
+pub use ludifolio_core::version_check::*;
 
 use crate::fsx;
 use crate::server::{ApiError, App};

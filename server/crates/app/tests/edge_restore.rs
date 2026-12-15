@@ -6,10 +6,10 @@
 
 mod common;
 use common::*;
-use owned_app::bookmark_tools::{self, Restored};
-use owned_app::edge_restore::{self, EdgeWait};
-use owned_app::jobs::{JobHost, JobId, JobResult, JobState, JobView};
-use owned_app::server;
+use ludifolio_app::bookmark_tools::{self, Restored};
+use ludifolio_app::edge_restore::{self, EdgeWait};
+use ludifolio_app::jobs::{JobHost, JobId, JobResult, JobState, JobView};
+use ludifolio_app::server;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;

@@ -4,9 +4,9 @@
 
 mod common;
 use common::*;
-use owned_app::bookmark_tools::{self, BulkAdd};
-use owned_app::check::WriteResult;
-use owned_app::tools::{self, DedupeDelete, DedupeGroupView, DedupeView, RenameRowView, RenameView};
+use ludifolio_app::bookmark_tools::{self, BulkAdd};
+use ludifolio_app::check::WriteResult;
+use ludifolio_app::tools::{self, DedupeDelete, DedupeGroupView, DedupeView, RenameRowView, RenameView};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -475,7 +475,7 @@ fn rename_failed_midway_keeps_rows() {
     let r = rename_list(&srv);
     let id = ren_row(&r, "番号のない作品A").id as i32;
     assert!(
-        owned_app::server::run(&srv.app, "名前を変える", true, |app| tools::apply_rename(
+        ludifolio_app::server::run(&srv.app, "名前を変える", true, |app| tools::apply_rename(
             app,
             &r.generation,
             &[id]

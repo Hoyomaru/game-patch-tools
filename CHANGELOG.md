@@ -6,6 +6,10 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+### 変更
+
+- 自分で組み立てる人向け：`server/` の crate の名前を `owned-*` から `ludifolio-*` に変えました。`cargo build --release` でできる exe は `server\target\release\ludifolio-bin.exe` になります（これを `Ludifolio.exe` の名前で写すのは今までどおり）。Release の ZIP の `Ludifolio.exe` を使う人には変わりはありません
+
 ### 修正
 
 - 設定の画面で、ゲームフォルダを打ち込んで「足す」を押し、足せなかったとき（フルパスでないなど）に、打ち込んだパスが欄から消えていたのを直しました。足せたときだけ欄を空にします
