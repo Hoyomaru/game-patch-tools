@@ -510,14 +510,13 @@ impl LibraryPage {
         out
     }
 
-    /// DLsite・AS・ほかの画面へのリンク
+    /// 作品のページ（DLsite か、お店の番号ならそのお店）・AS・ほかの画面へのリンク
     fn links(&self, i: usize, it: &Item, cx: &mut Context<Self>) -> Div {
         let mut row = div().flex().flex_wrap().gap_1();
-        if !it.code.is_empty() {
-            let url = m::dlsite_url(&it.code);
+        if let Some((label, url)) = ludifolio_app::library::page_link(&it.code) {
             row = row.child(
                 Button::new(("dlsite", i))
-                    .label("DLsite")
+                    .label(label)
                     .xsmall()
                     .ghost()
                     .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))),

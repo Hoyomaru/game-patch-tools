@@ -45,6 +45,18 @@ fn library_api() {
     assert_eq!(r.items.len(), 0);
     assert_eq!(r.marks.len(), 4);
 
+    // 前の版の目録と記録（お店の番号を読まず、Steam の作品をパスの鍵で覚えていた）
+    write(
+        &data.join("library.json"),
+        &json!({ "Items": [{ "Path": s(&sky), "Name": "Steam 1234560 架空の空", "Code": "", "Version": "", "IsArchive": false }] })
+            .to_string(),
+    );
+    write(
+        &data.join("library-notes.json"),
+        &json!({ "items": { format!("path:{}", s(&sky).to_lowercase()): { "mark": "later", "memo": "前のメモ", "exe": "", "at": "2026-01-01T00:00:00" } } })
+            .to_string(),
+    );
+
     // It: 集め直すと、番号のない作品・アーカイブも入り、目録が保存される
     assert_eq!(srv.job(library::start_collect).count, 4);
     let r = srv.read(library::view);
@@ -60,6 +72,16 @@ fn library_api() {
     assert_eq!(h.saves.unwrap().count, 1);
     assert!(h.exists);
     assert!(lib_row("[RJ01000061] 包みの話").is_archive);
+
+    // It: 名前の頭にお店の番号がある作品は、その番号で覚える（番号なしにしない）。前の版のパスの鍵の印・メモは番号へ移る
+    let sr = lib_row("Steam 1234560 架空の空");
+    assert_eq!((sr.code.as_str(), sr.key.as_str()), ("Steam 1234560", "Steam 1234560"));
+    assert_eq!((sr.mark.as_str(), sr.memo.as_str()), ("later", "前のメモ"));
+    assert!(!srv.read_data("library-notes.json").contains("path:"));
+    assert_eq!(
+        library::page_link(&sr.code),
+        Some(("Steam", "https://store.steampowered.com/app/1234560/".to_string()))
+    );
 
     // It: AS の結果（拡張機能が HTTP で送る）を付ける
     srv.api(

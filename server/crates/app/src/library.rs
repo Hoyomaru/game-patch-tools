@@ -131,6 +131,14 @@ fn finish_collect(app: &App, _: Value, payload: Option<Payload>) -> Result<Value
         unreadable_dirs: out.unreadable.clone(),
         items: out.items,
     };
+    // 鍵が変わった作品（お店の番号を読むようになった作品など）の印とメモを、新しい鍵へ移す
+    let old = read_catalog(&app.paths.library);
+    let mut notes = read_notes(&app.paths.library_notes);
+    if carry_notes(&old, &cat, &mut notes)
+        && let Err(e) = save_notes(&app.paths.library_notes, &notes)
+    {
+        app.log(&format!("印とメモを新しい鍵へ移せませんでした\n{}", fsx::error_text(&e)));
+    }
     save_catalog(&app.paths.library, &cat).map_err(|e| ApiError::Bug(format!("library.json を書けません: {}", fsx::error_text(&e))))?;
     Ok(Collected {
         count: cat.items.len(),
@@ -138,6 +146,11 @@ fn finish_collect(app: &App, _: Value, payload: Option<Payload>) -> Result<Value
         unreadable_dirs: out.unreadable,
     }
     .into_value())
+}
+
+/// 作品のページを開くリンク（ボタンの名前, URL）。RJ番号は DLsite、お店の番号はそのお店。わからなければ None
+pub fn page_link(code: &str) -> Option<(&'static str, String)> {
+    ludifolio_core::stores::page_link(code)
 }
 
 /// ライブラリの一覧（目録に AS の結果・印とメモ・表紙・遊んでいるかを付けたもの）。
