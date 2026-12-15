@@ -6,6 +6,13 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [4.0.0] - 2026-12-15
+
+名前の整理の版です。データのファイル名が変わるので、大きい番号を上げました。使い方は変わりません。
+
+- 4.0.0 を一度起動すると、`data` のファイルが新しい名前になります。そのあと 3.x に戻すと、設定や目録を読めません（戻すときは、下の「変更」に書いた名前のとおりに、手で前の名前へ戻します）
+- 拡張機能の版も 4.0.0 になります。更新するときは、`edge://extensions` で「Ludifolio」の「再読み込み」を押します
+
 ### 変更
 
 - 自分で組み立てる人向け：`server/` の crate の名前を `owned-*` から `ludifolio-*` に変えました。`cargo build --release` でできる exe は `server\target\release\ludifolio-bin.exe` になります（これを `Ludifolio.exe` の名前で写すのは今までどおり）。Release の ZIP の `Ludifolio.exe` を使う人には変わりはありません
@@ -99,7 +106,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v3.4.0...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/Hoyomaru/ludifolio/compare/v3.4.0...v4.0.0
 [3.4.0]: https://github.com/Hoyomaru/ludifolio/compare/v3.3.0...v3.4.0
 [3.3.0]: https://github.com/Hoyomaru/ludifolio/compare/v3.2.0...v3.3.0
 [3.2.0]: https://github.com/Hoyomaru/ludifolio/compare/v3.1.0...v3.2.0
