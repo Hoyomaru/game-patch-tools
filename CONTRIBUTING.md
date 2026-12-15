@@ -90,7 +90,7 @@ npm run build
 
 サーバーのテストは全部 Rust です（前は Pester。`docs/dev/gpui-migration-design.md` の段 6 で移し、最後に残った起動 `owned-start.ps1` のテストは、起動ごと消しました）。サーバーの振る舞いのテスト（`server/crates/app/tests/*.rs`。共通の部品は `server/crates/app/tests/common/mod.rs`）は、exe を起動せずに App を作って、画面と同じ型のある操作を呼びます（HTTP で来る 3 本は `dispatch` を直接呼ぶ）。`cargo test` で回ります。exe そのものを動かすテスト（起動・二重起動・合図が途絶えたら終わる・port がふさがっている・本物の HTTP の頭など）は `server/crates/bin/tests/*.rs` で、cargo が組み立てた exe をふだんと同じ形で起動します（Windows だけ）。Edge のブックマークを戻す処理のテストは、Edge の代わりに PING.EXE を毎回ちがう名前で写したものを使います（部品は `server/crates/app/tests/common/mod.rs` の `FakeWait`）。exe を起動するテストは同じプロセスの中で同時に動くので、テストごとに別の port を使います。Rust は https://rustup.rs から入れます。
 
-GPUI の画面の操作のテストは、画面のファイル（`settings.rs` など）の終わりの `mod tests` にあります。gpui-kit の test-support（`[dev-dependencies]` だけで使う）の窓は出ないので、CI（Windows）でも回ります。部品は `server/crates/gui/src/testkit.rs` です：`open` で一時フォルダの App をつないだ画面を開き、`act` で操作を呼び、`read` で状態を読みます（どれも裏の処理が済むまで待ちます）。テストは `#[gpui_kit::test]` を付けて書きます。テストの mod では `use super::*` を使わず、要るものを名前で読み込みます（画面のファイルの `use gpui_kit::*` の `test` が、標準の `#[test]` を上書きしてしまいます）。
+GPUI の画面の操作のテストは、画面のファイル（`settings.rs` など）の終わりの `mod tests` にあります。gpui-kit の test-support（`[dev-dependencies]` だけで使う）の窓は出ないので、CI（Windows）でも回ります。部品は `server/crates/gui/src/testkit.rs` です：`open` で一時フォルダの App をつないだ画面を開き、`act` で操作を呼び、`read` で状態を読みます（どれも裏の処理が済むまで待ちます）。App の裏の処理（「作品を集める」などの jobs）は本物のスレッドで動くので、`wait_until` で終わるまで待ちます。起動を作り物にするなど、App の引数を変えるときは `api_with` を使います。テストは `#[gpui_kit::test]` を付けて書きます。テストの mod では `use super::*` を使わず、要るものを名前で読み込みます（画面のファイルの `use gpui_kit::*` の `test` が、標準の `#[test]` を上書きしてしまいます）。
 
 JavaScript は Biome の lint でも確かめます（設定は `biome.json`。書式は見ません。`.ts` も見ます）。根には package.json を作らず、版を固定して npx で動かします。指摘が誤りのときは、その行に `biome-ignore` と理由を書きます。
 
