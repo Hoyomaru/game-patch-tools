@@ -633,3 +633,213 @@ impl UpdatesPage {
         self.open_quiet(move |api| api.open_folder(&path), window, cx);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    // use super::* にしない（gpui_kit::* の test が、標準の #[test] を上書きしてしまう）
+    use super::{Answer, Mode, Shown, UpdatesPage, m};
+    use crate::api::Api;
+    use crate::testkit::{act, api, open, read, temp_dir, wait_until};
+    use crate::updates_model::Old;
+    use gpui_kit::base::Root;
+    use gpui_kit::{Entity, TestAppContext, WindowHandle};
+    use owned_app::settings::SettingsPatch;
+    use std::path::{Path, PathBuf};
+
+    const BRAVE: &str = "架空の冒険4 v1.02 [RJ01000090]";
+    const BRAVE_CODE: &str = "RJ01000090";
+    const SEA: &str = "架空の海 v2.0 [RJ01000091]";
+    const SEA_CODE: &str = "RJ01000091";
+
+    fn write(p: &Path, text: &str) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+
+    /// AS Patch Finder で保存した結果（TSV）。どちらの作品も、手元より新しい版がある
+    fn tsv() -> String {
+        let head =
+            "作品コード\t種類\t見つけ方\t最新\tバージョン\tパッチ/翻訳\t新着/更新\tURL\tタイトル\t印\tリスト\t手元の版\t手元と比べて";
+        let row = |code: &str, ver: &str, local: &str| {
+            format!(
+                "{code}\tスレッド\tコード\t★\t{ver}\t\t\thttps://example.invalid/{code}\tタイトル {code}\t\t持っている\t{local}\t新しい版あり"
+            )
+        };
+        format!("{head}\n{}\n{}\n", row(BRAVE_CODE, "v1.10", "v1.02"), row(SEA_CODE, "v2.1", "v2.0"))
+    }
+
+    /// 架空の作品 2 つのゲームフォルダを設定に入れて、更新の画面を開く。答えは（Api, ゲームフォルダ, 窓, 画面）
+    fn page_with_games(cx: &mut TestAppContext, name: &str) -> (Api, PathBuf, WindowHandle<Root>, Entity<UpdatesPage>) {
+        let t = temp_dir(name);
+        let games = t.join("ゲーム");
+        write(&games.join(BRAVE).join("Game.exe"), "x");
+        write(&games.join(SEA).join("Game.exe"), "x");
+        let data = t.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let api = api(&data);
+        api.update_settings(&SettingsPatch {
+            game_dirs: Some(vec![games.to_string_lossy().into_owned()]),
+            ..Default::default()
+        })
+        .unwrap();
+        let (w, page) = open(cx, |window, cx| UpdatesPage::new(api.clone(), window, cx));
+        (api, games, w, page)
+    }
+
+    /// 「AS で更新を調べる」を押し、AS の結果（TSV）を読み込んで、画面が「調べ終わった」を受け取るまで待つ
+    fn check_and_receive(cx: &mut TestAppContext, api: &Api, w: WindowHandle<Root>, page: &Entity<UpdatesPage>) {
+        act(cx, w, page, |p, window, cx| p.check(window, cx));
+        wait_until(cx, page, |p| p.job.is_none() && p.polling);
+        assert_eq!(api.import_tsv(&tsv()), Ok(2));
+        wait_until(cx, page, |p| !p.polling);
+    }
+
+    fn codes(cx: &mut TestAppContext, page: &Entity<UpdatesPage>) -> Vec<String> {
+        read(cx, page, |p| {
+            let d = p.data.as_ref().unwrap();
+            p.rows.iter().map(|&i| d.rows[i].code.clone()).collect()
+        })
+    }
+
+    fn set_version(cx: &mut TestAppContext, w: WindowHandle<Root>, page: &Entity<UpdatesPage>, v: &str) {
+        act(cx, w, page, |p, window, cx| {
+            p.version.update(cx, |st, cx| st.set_value(v, window, cx))
+        });
+    }
+
+    /// 下見の答えが届くまで待つ
+    fn wait_preview(cx: &mut TestAppContext, page: &Entity<UpdatesPage>) {
+        wait_until(cx, page, |p| p.preview.is_some());
+    }
+
+    #[gpui_kit::test]
+    fn check_hands_off_to_as_and_waits_for_results(cx: &mut TestAppContext) {
+        let (api, _, w, page) = page_with_games(cx, "gui-updates-check");
+
+        // It: 結果がまだないときは、始めの案内を出す
+        assert_eq!(read(cx, &page, |p| p.data.as_ref().map(m::view)), Some(m::View::Start));
+
+        // It: 調べると、持っている作品を AS Patch Finder に渡し、結果が届くのを待つ
+        act(cx, w, &page, |p, window, cx| p.check(window, cx));
+        wait_until(cx, &page, |p| p.job.is_none() && p.polling);
+        let (waiting, url) = read(cx, &page, |p| (p.waiting.clone().unwrap_or_default(), p.as_url.clone()));
+        assert!(
+            waiting.starts_with("持っている 2 作品（フォルダ名に版があるもの 2 作品）を AS Patch Finder に渡しました。"),
+            "{waiting}"
+        );
+        assert!(url.is_some_and(|u| u.starts_with("https://www.anime-sharing.com/")));
+
+        // It: 結果が届いて調べ終わると、待つのをやめ、新しい版がある作品を並べる
+        assert_eq!(api.import_tsv(&tsv()), Ok(2));
+        wait_until(cx, &page, |p| !p.polling);
+        let waiting = read(cx, &page, |p| p.waiting.clone().unwrap_or_default());
+        assert!(waiting.starts_with("調べ終わりました"), "{waiting}");
+        assert!(waiting.ends_with("新しい版がある作品は 2 です。"), "{waiting}");
+        assert_eq!(codes(cx, &page).len(), 2);
+
+        // It: RJ 番号（小文字でも）で絞り込める
+        act(cx, w, &page, |p, window, cx| {
+            p.search.update(cx, |st, cx| st.set_value("rj01000091", window, cx));
+            p.refresh_rows(cx);
+        });
+        assert_eq!(codes(cx, &page), vec![SEA_CODE.to_string()]);
+    }
+
+    #[gpui_kit::test]
+    fn rename_previews_first_then_renames_and_undoes(cx: &mut TestAppContext) {
+        let (api, games, w, page) = page_with_games(cx, "gui-updates-rename");
+        check_and_receive(cx, &api, w, &page);
+        let new_name = "架空の冒険4 v1.10 [RJ01000090]";
+
+        // It: 行を開くと、欄に AS の最新の版が入り、新しい名前を下見する
+        act(cx, w, &page, |p, window, cx| p.open_mode(BRAVE_CODE.into(), Mode::Edit, window, cx));
+        wait_preview(cx, &page);
+        let (version, shown) = cx.read(|app| {
+            let p = page.read(app);
+            let shown = match &p.preview.as_ref().unwrap().shown {
+                Shown::Ok(Answer::Rename(n)) => n.new_name.clone(),
+                _ => String::new(),
+            };
+            (p.version.read(app).value().to_string(), shown)
+        });
+        assert_eq!((version.as_str(), shown.as_str()), ("v1.10", new_name));
+
+        // It: 下見していない版では名前を変えず、まず下見する。読めない版は理由を出す
+        set_version(cx, w, &page, "最新");
+        act(cx, w, &page, |p, window, cx| p.rename(window, cx));
+        wait_preview(cx, &page);
+        let error = read(cx, &page, |p| match &p.preview.as_ref().unwrap().shown {
+            Shown::Error(e) => e.clone(),
+            _ => String::new(),
+        });
+        assert!(error.contains("数字と"), "{error}");
+        assert!(games.join(BRAVE).exists());
+
+        // It: 下見した版なら名前を変え、行は「直した」になる
+        set_version(cx, w, &page, "v1.10");
+        act(cx, w, &page, |p, window, cx| p.rename(window, cx));
+        wait_preview(cx, &page);
+        act(cx, w, &page, |p, window, cx| p.rename(window, cx));
+        wait_until(cx, &page, |p| !p.renaming && p.row(BRAVE_CODE).is_some_and(|r| r.fixed));
+        assert_eq!(
+            read(cx, &page, |p| p.status.clone()),
+            Some((format!("名前を変えました：{new_name}"), true))
+        );
+        assert!(read(cx, &page, |p| p.mode == Mode::Detail));
+        assert!(games.join(new_name).exists());
+
+        // It: 戻すと元の名前になる
+        let log = read(cx, &page, |p| p.row(BRAVE_CODE).unwrap().undo_log.clone());
+        act(cx, w, &page, |p, window, cx| p.undo(log, window, cx));
+        wait_until(cx, &page, |p| p.row(BRAVE_CODE).is_some_and(|r| !r.fixed));
+        assert_eq!(read(cx, &page, |p| p.status.clone()), Some(("名前を元に戻しました。".into(), true)));
+        assert!(games.join(BRAVE).exists());
+
+        // It: 戻せない記録は断る
+        act(cx, w, &page, |p, window, cx| p.undo("ない記録".into(), window, cx));
+        wait_until(cx, &page, |p| p.status.as_ref().is_some_and(|s| !s.1));
+        assert_eq!(
+            read(cx, &page, |p| p.status.clone()),
+            Some(("その記録は戻せません。".into(), false))
+        );
+    }
+
+    #[gpui_kit::test]
+    fn import_new_version_keeping_the_old_one(cx: &mut TestAppContext) {
+        let (api, games, w, page) = page_with_games(cx, "gui-updates-import");
+        check_and_receive(cx, &api, w, &page);
+        let source = games.parent().unwrap().join("dl").join("架空の冒険4 新しい版");
+        write(&source.join("Game.exe"), "new");
+
+        // It: 取り込む欄を開いても、新しい版を選ぶまでは下見しない
+        act(cx, w, &page, |p, window, cx| {
+            p.open_mode(BRAVE_CODE.into(), Mode::Import, window, cx)
+        });
+        assert!(read(cx, &page, |p| p.preview.is_none()));
+
+        // It: 選ぶと下見し、古い版を残すなら取り込める
+        let src = source.to_string_lossy().into_owned();
+        act(cx, w, &page, |p, window, cx| {
+            p.imp.source = src;
+            p.set_old(Old::Keep, cx);
+            p.schedule_preview(false, window, cx);
+        });
+        wait_preview(cx, &page);
+        assert!(read(cx, &page, |p| matches!(
+            p.preview.as_ref().unwrap().shown,
+            Shown::Ok(Answer::Import(_))
+        )));
+        assert!(cx.read(|app| page.read(app).ready(app).is_some()));
+
+        // It: 取り込むと、新しい版ができ、古い版は残る
+        act(cx, w, &page, |p, window, cx| p.import(window, cx));
+        wait_until(cx, &page, |p| p.job.is_none() && p.imported.is_some());
+        let (new_path, error, mode) = read(cx, &page, |p| {
+            (p.imported.as_ref().unwrap().new_path.clone(), p.row_error.clone(), p.mode)
+        });
+        assert_eq!(error, None);
+        assert!(mode == Mode::Detail);
+        assert!(Path::new(&new_path).join("Game.exe").exists(), "{new_path}");
+        assert!(games.join(BRAVE).join("Game.exe").exists());
+    }
+}
