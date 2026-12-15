@@ -46,7 +46,7 @@ pub fn check_request(host: &str, origin: &str, token: &str, path: &str, port: u1
 
 static COVER_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)^/covers/((?:(?:RJ|VJ|BJ|RE)\d{6,8}|Steam_\d+|FANZA_[a-z0-9_]+|BOOTH_\d+|Getchu_\d+|DiGiket_ITM\d+)\.(?:jpg|png|webp))$",
+        r"(?i)^/covers/((?:(?:RJ|VJ|BJ|RE)\d{6,8}|Steam_\d+|FANZA_[a-z0-9_]+|BOOTH_\d+|Getchu_\d+|DiGiket_ITM\d+|(?:Melonbooks|Toranoana|Gyutto|Fantia)_\d+)\.(?:jpg|png|webp))$",
     )
     .unwrap()
 });
@@ -98,13 +98,20 @@ mod tests {
         let d = std::env::temp_dir().join(format!("owned-web-test-covers-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
-        for n in ["RJ01000001.jpg", "Steam_1234560.png", "FANZA_d_123456.webp", "index.json"] {
+        for n in [
+            "RJ01000001.jpg",
+            "Steam_1234560.png",
+            "FANZA_d_123456.webp",
+            "Fantia_123456.jpg",
+            "index.json",
+        ] {
             fs::write(d.join(n), "x").unwrap();
         }
         assert!(resolve_cover_file(&d, "/covers/RJ01000001.jpg").is_some());
         assert!(resolve_cover_file(&d, "/covers/rj01000001.JPG").is_some());
         assert!(resolve_cover_file(&d, "/covers/Steam_1234560.png").is_some());
         assert!(resolve_cover_file(&d, "/covers/FANZA_d_123456.webp").is_some());
+        assert!(resolve_cover_file(&d, "/covers/Fantia_123456.jpg").is_some());
         assert!(resolve_cover_file(&d, "/covers/index.json").is_none());
         assert!(resolve_cover_file(&d, "/covers/../x.jpg").is_none());
         assert!(resolve_cover_file(&d, "/covers/RJ01000002.jpg").is_none());

@@ -1,5 +1,5 @@
-// DLsite 以外のお店（Steam・FANZA・BOOTH・Getchu・DiGiket）の番号と、ネットから取る部品（owned-stores.ps1 と、
-// owned-library.ps1 の Get-CoverWebText・Get-WebBytes）。
+// DLsite 以外のお店（Steam・FANZA・BOOTH・Getchu・DiGiket・メロンブックス・とらのあな・Gyutto・Fantia）の番号と、
+// ネットから取る部品（owned-stores.ps1 と、owned-library.ps1 の Get-CoverWebText・Get-WebBytes）。
 // 番号の読み取り・作品のページ・作品名（まとめて取るものも）・表紙の画像の URL。
 // ネットに送るのは作品の番号だけ（作品名の取得と同じ所）
 
@@ -10,11 +10,22 @@ use serde_json::Value;
 use std::sync::LazyLock;
 use std::time::Duration;
 
+/// お店の番号の頭（名前の頭に付ける形。大文字小文字もこのとおり）
+pub const STORE_PREFIXES: [&str; 9] = [
+    "Steam",
+    "FANZA",
+    "BOOTH",
+    "Getchu",
+    "DiGiket",
+    "Melonbooks",
+    "Toranoana",
+    "Gyutto",
+    "Fantia",
+];
+
 /// 番号のわかる DLsite 以外のお店の番号か（大文字小文字を区別する）
 pub fn is_store_code(code: &str) -> bool {
-    ["Steam ", "FANZA ", "BOOTH ", "Getchu ", "DiGiket "]
-        .iter()
-        .any(|p| code.starts_with(p))
+    code.split_once(' ').is_some_and(|(p, _)| STORE_PREFIXES.contains(&p))
 }
 
 static PAGE_RES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
@@ -29,6 +40,14 @@ static PAGE_RES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
         (r"(?i)^BOOTH (\d+)$", "https://booth.pm/ja/items/$1"),
         (r"(?i)^Getchu (\d+)$", "https://www.getchu.com/soft.phtml?id=$1"),
         (r"(?i)^DiGiket (ITM\d+)$", "https://www.digiket.com/work/show/_data/ID=$1/"),
+        (
+            r"(?i)^Melonbooks (\d+)$",
+            "https://www.melonbooks.co.jp/detail/detail.php?product_id=$1",
+        ),
+        // 本も電子版も、この URL からその作品のページへ移る
+        (r"(?i)^Toranoana (\d+)$", "https://ec.toranoana.jp/tora_r/ec/item/$1/"),
+        (r"(?i)^Gyutto (\d+)$", "https://gyutto.com/i/item$1"),
+        (r"(?i)^Fantia (\d+)$", "https://fantia.jp/products/$1"),
     ]
     .into_iter()
     .map(|(p, u)| (Regex::new(p).unwrap(), u))
@@ -67,6 +86,18 @@ static STORE_CODE_RES: LazyLock<Vec<(fancy_regex::Regex, &'static str)>> = LazyL
         // DiGiket：…/ID=ITM0123456/、ITM の番号だけ（\b は .NET の語の文字で見る）
         (format!(r"digiket\.com/.*?(?<![{w}\x{{200c}}\x{{200d}}])id=(itm\d+)"), "DiGiket"),
         (r"^\s*(?:digiket\s+)?(itm\d+)\s*$".into(), "DiGiket"),
+        // メロンブックス：detail.php?product_id=<番号>
+        (r"melonbooks\.co\.jp/.*?[?&]product_id=(\d+)".into(), "Melonbooks"),
+        (r"^\s*melonbooks\s+(\d+)\s*$".into(), "Melonbooks"),
+        // とらのあな：ec.toranoana.jp/tora_r/ec/item/<番号>/、…/tora_rd/digi/item/<番号>/ など
+        (r"toranoana\.(?:jp|shop)/[a-z_]+/(?:ec|digi)/item/(\d+)".into(), "Toranoana"),
+        (r"^\s*toranoana\s+(\d+)\s*$".into(), "Toranoana"),
+        // Gyutto：gyutto.com/i/item<番号>
+        (r"gyutto\.com/(?:i/)?item(\d+)".into(), "Gyutto"),
+        (r"^\s*gyutto\s+(\d+)\s*$".into(), "Gyutto"),
+        // Fantia：fantia.jp/products/<番号>
+        (r"fantia\.jp/products/(\d+)".into(), "Fantia"),
+        (r"^\s*fantia\s+(\d+)\s*$".into(), "Fantia"),
     ]
     .into_iter()
     .map(|(p, s)| (crate::title::ci_regex(&p), s))
@@ -280,6 +311,64 @@ pub fn digiket_title(html: &str) -> String {
     BRACKET_TAIL_RE.replace(&s, "").trim().to_string()
 }
 
+/// 見出し（h1）のうち、class に name を含むものの文字。なければ空
+fn h1_with_class(html: &str, name: &str) -> String {
+    for c in H1_RE.captures_iter(html) {
+        let has = CLASS_RE.captures(&c[1]).is_some_and(|k| k[1].split_whitespace().any(|x| x == name));
+        if has {
+            let t = html_text(&c[2]);
+            if !t.is_empty() {
+                return t;
+            }
+        }
+    }
+    String::new()
+}
+
+static CLASS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)\bclass="([^"]*)""#).unwrap());
+static MELON_TAIL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:（[^（）]*）)?の通販・購入はメロンブックス\s*$").unwrap());
+
+/// メロンブックスの作品ページの作品名。見出し（class に page-header）。なければ og:title から「（サークル）の通販・購入はメロンブックス」を外したもの
+pub fn melonbooks_title(html: &str) -> String {
+    let t = h1_with_class(html, "page-header");
+    if !t.is_empty() {
+        return t;
+    }
+    let og = og_title(html);
+    if !MELON_TAIL_RE.is_match(&og) {
+        return String::new();
+    }
+    MELON_TAIL_RE.replace(&og, "").trim().to_string()
+}
+
+/// とらのあなの作品ページの作品名。見出し（class に product-detail-desc-title）。なければ og:title
+pub fn toranoana_title(html: &str) -> String {
+    let t = h1_with_class(html, "product-detail-desc-title");
+    if t.is_empty() { og_title(html) } else { t }
+}
+
+/// Fantia の商品ページの作品名。見出し（class に product-title）。なければ空（og:title はファンクラブの名前が混ざる）
+pub fn fantia_title(html: &str) -> String {
+    h1_with_class(html, "product-title")
+}
+
+/// Gyutto の作品ページの作品名。og:title（見出しには印の飾りが付く）。「 - Gyutto.com」があれば外す
+pub fn gyutto_title(html: &str) -> String {
+    let og = og_title(html);
+    og.strip_suffix(" - Gyutto.com").unwrap_or(&og).trim().to_string()
+}
+
+static LD_PRODUCT_IMAGE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?s)"@type"\s*:\s*"Product".*?"image"\s*:\s*\[?\s*"([^"]+)""#).unwrap());
+
+/// 作品ページの商品の情報（ld+json の Product）の最初の画像。なければ空
+fn ld_product_image(html: &str) -> String {
+    LD_PRODUCT_IMAGE_RE
+        .captures(html)
+        .map(|c| c[1].replace("\\/", "/").trim().to_string())
+        .unwrap_or_default()
+}
+
 static STEAM_CODE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^Steam (\d+)$").unwrap());
 
 /// お店の作品情報（store_source で取ったもの）から作品名。なければ空
@@ -295,6 +384,10 @@ pub fn store_source_title(code: &str, body: &str) -> String {
         "booth" => booth_title(body),
         "getchu" => getchu_title(body),
         "digiket" => digiket_title(body),
+        "melonbooks" => melonbooks_title(body),
+        "toranoana" => toranoana_title(body),
+        "gyutto" => gyutto_title(body),
+        "fantia" => fantia_title(body),
         _ => String::new(),
     }
 }
@@ -307,6 +400,10 @@ fn cover_hosts(store: &str) -> &'static [&'static str] {
         "booth" => &["pximg.net", "booth.pm"],
         "getchu" => &["getchu.com"],
         "digiket" => &["digiket.net", "digiket.com"],
+        "melonbooks" => &["melonbooks.akamaized.net", "melonbooks.co.jp"],
+        "toranoana" => &["toranoana.jp"],
+        "gyutto" => &["gyutto.com"],
+        "fantia" => &["fantia.jp"],
         _ => &[],
     }
 }
@@ -370,7 +467,9 @@ pub fn resolve_store_cover_url(code: &str, url: &str) -> String {
     String::new()
 }
 
-/// お店の作品情報から表紙の画像の URL。Steam は header_image、BOOTH は最初の画像、ほかは作品ページの og:image。なければ空
+/// お店の作品情報から表紙の画像の URL。Steam は header_image、BOOTH は最初の画像、とらのあな・Fantia は商品の情報（ld+json）の
+/// 最初の画像（og:image はお店の共通の画像や、ぼかした画像）、Gyutto は og:image を https にしたもの、ほかは作品ページの og:image。
+/// なければ空
 pub fn store_source_cover(code: &str, body: &str) -> String {
     if body.is_empty() {
         return String::new();
@@ -387,7 +486,18 @@ pub fn store_source_cover(code: &str, body: &str) -> String {
             })
             .unwrap_or_default()
     } else {
-        og_image(body)
+        match first_word(code).to_ascii_lowercase().as_str() {
+            "toranoana" | "fantia" => ld_product_image(body),
+            // Gyutto の og:image は http（https でも取れる）
+            "gyutto" => {
+                let og = og_image(body);
+                match crate::rename::strip_prefix_ci(&og, "http://") {
+                    Some(rest) => format!("https://{rest}"),
+                    None => og,
+                }
+            }
+            _ => og_image(body),
+        }
     };
     resolve_store_cover_url(code, &img)
 }
@@ -435,6 +545,16 @@ pub fn store_source(code: &str) -> Option<String> {
         }
         "getchu" => web_text(&store_page_url(code), Some("getchu_adalt_flag=getchu.com"), EUC_JP),
         "digiket" => web_text(&store_page_url(code), None, SHIFT_JIS),
+        "melonbooks" => web_text(&store_page_url(code), Some("AUTH_ADULT=1"), 65001),
+        "toranoana" | "fantia" => web_text(&store_page_url(code), None, 65001),
+        // 端末を選ぶページへ移らないよう、選んだ印（cookie と ?select_uaflag=1）を付ける
+        "gyutto" => {
+            let url = store_page_url(code);
+            if url.is_empty() {
+                return None;
+            }
+            web_text(&format!("{url}?select_uaflag=1"), Some("user_agent_flag=1"), EUC_JP)
+        }
         _ => None,
     }
 }
@@ -596,6 +716,88 @@ mod tests {
         assert_eq!(
             store_source_cover("BOOTH 1", r#"{"images":[{"original":"https://booth.pximg.net/a.jpg"}]}"#),
             "https://booth.pximg.net/a.jpg"
+        );
+    }
+
+    #[test]
+    fn more_stores() {
+        assert!(is_store_code("Melonbooks 1"));
+        assert!(is_store_code("Toranoana 040000000001"));
+        assert!(is_store_code("Gyutto 1"));
+        assert!(is_store_code("Fantia 1"));
+        assert!(!is_store_code("Melonbooks"));
+        assert!(!is_store_code("fantia 1"));
+        assert_eq!(
+            store_page_url("Melonbooks 1234567"),
+            "https://www.melonbooks.co.jp/detail/detail.php?product_id=1234567"
+        );
+        assert_eq!(
+            store_page_url("Toranoana 040000000001"),
+            "https://ec.toranoana.jp/tora_r/ec/item/040000000001/"
+        );
+        assert_eq!(store_page_url("Gyutto 123456"), "https://gyutto.com/i/item123456");
+        assert_eq!(store_page_url("Fantia 123456"), "https://fantia.jp/products/123456");
+        for (text, code) in [
+            (
+                "https://www.melonbooks.co.jp/detail/detail.php?product_id=1234567&adult_view=1",
+                "Melonbooks 1234567",
+            ),
+            ("melonbooks 1234567", "Melonbooks 1234567"),
+            ("https://ec.toranoana.jp/tora_r/ec/item/040000000001/", "Toranoana 040000000001"),
+            ("https://ec.toranoana.jp/tora_rd/digi/item/042000000001/", "Toranoana 042000000001"),
+            ("https://ec.toranoana.jp/joshi_r/ec/item/040000000002", "Toranoana 040000000002"),
+            ("https://gyutto.com/i/item123456?select_uaflag=1", "Gyutto 123456"),
+            ("GYUTTO 123456", "Gyutto 123456"),
+            ("https://fantia.jp/products/123456", "Fantia 123456"),
+            ("Fantia 123456", "Fantia 123456"),
+        ] {
+            assert_eq!(to_store_code(text), code, "{text}");
+        }
+        assert_eq!(to_store_code("https://fantia.jp/posts/123456"), "");
+
+        let melon = r#"<meta property="og:title" content="架空の島（架空サークル）の通販・購入はメロンブックス" /><h1 class="page-header">架空の島 &amp; 海</h1>"#;
+        assert_eq!(melonbooks_title(melon), "架空の島 & 海");
+        assert_eq!(
+            melonbooks_title(r#"<meta property="og:title" content="架空の島（架空サークル）の通販・購入はメロンブックス" />"#),
+            "架空の島"
+        );
+        // 年齢確認のページ（見出しは h2）は空
+        assert_eq!(melonbooks_title(r#"<div class="page-header"><h2>年齢認証</h2></div>"#), "");
+        let tora = r#"<meta property="og:title" content="架空の本" />
+            <script type="application/ld+json">{ "@type": "Product", "name": "x",
+              "image": [
+                "https://ecdnimg.toranoana.jp/ec/img/04/0000/00/00/040000000001-1p.jpg"
+              ] }</script>
+            <h1 class="product-detail-desc-title"> <span>架空の本 ２</span> </h1>"#;
+        assert_eq!(toranoana_title(tora), "架空の本 ２");
+        assert_eq!(toranoana_title(r#"<meta property="og:title" content="架空の本" />"#), "架空の本");
+        assert_eq!(
+            store_source_cover("Toranoana 040000000001", tora),
+            "https://ecdnimg.toranoana.jp/ec/img/04/0000/00/00/040000000001-1p.jpg"
+        );
+        let gyutto = r#"<meta property="og:title" content="架空の城" /><meta property="og:image" content="http://Gyutto.com/data/item_img/1234/123456/123456.jpg" /><h1>架空の城&nbsp;<span class="Pop"></span></h1>"#;
+        assert_eq!(gyutto_title(gyutto), "架空の城");
+        assert_eq!(
+            store_source_cover("Gyutto 123456", gyutto),
+            "https://gyutto.com/data/item_img/1234/123456/123456.jpg"
+        );
+        let fantia = r#"<meta content="架空の絵 架空クラブ (架空)の商品｜ファンティア[Fantia]" property="og:title" /><script type="application/ld+json">[{"@type":"Product","name":"架空の絵","image":["https://c.fantia.jp/uploads/product/image/123456/a.jpg","https://c.fantia.jp/b.jpg"]}]</script><h1 class="fanclub-name">架空クラブ</h1><h1 class="product-title mb-20">架空の絵 &amp; 色</h1>"#;
+        assert_eq!(fantia_title(fantia), "架空の絵 & 色");
+        assert_eq!(fantia_title(r#"<h1 class="fanclub-name">架空クラブ</h1>"#), "");
+        assert_eq!(
+            store_source_cover("Fantia 123456", fantia),
+            "https://c.fantia.jp/uploads/product/image/123456/a.jpg"
+        );
+        assert_eq!(
+            store_source_cover(
+                "Melonbooks 1",
+                r#"<meta property="og:image" content="https://melonbooks.akamaized.net/user_data/packages/resize_image.php?image=1.jpg&amp;width=300" />"#
+            ),
+            "https://melonbooks.akamaized.net/user_data/packages/resize_image.php?image=1.jpg&width=300"
+        );
+        assert_eq!(
+            store_source_cover("Fantia 1", r#"{"@type":"Product","image":["https://evil.example/a.jpg"]}"#),
+            ""
         );
     }
 

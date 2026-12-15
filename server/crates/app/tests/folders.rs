@@ -74,6 +74,7 @@ fn rename_api() {
             "消える作品C",
             "Steam 1234560 架空の空",
             "FANZA d_123456 架空の島",
+            "Fantia 123456 架空の絵",
         ],
     );
     write(&a.join("readme.txt"), "作品番号 RJ01000020 です");
@@ -101,7 +102,7 @@ fn rename_api() {
     assert!(
         !r.rows
             .iter()
-            .any(|x| x.old_name.starts_with("Steam ") || x.old_name.starts_with("FANZA "))
+            .any(|x| ["Steam ", "FANZA ", "Fantia "].iter().any(|p| x.old_name.starts_with(p)))
     );
 
     // It: 番号を入れられる行には、調べるための手がかり（フォルダ名・exe の名前。Game は除く）が付く

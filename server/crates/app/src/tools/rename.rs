@@ -599,7 +599,7 @@ pub fn set_rename_code(app: &App, id: usize, generation: &str, text: &str) -> Re
     let clue = t.clue.clone();
     if !rename::set_target_code(t, text) {
         return Err(ApiError::User(
-            "RJ番号（RJ01234567 など）か、DLsite・Steam・FANZA・BOOTH・Getchu・DiGiket の作品ページの URL を入れてください。ほかのお店の作品は、作品名を入れてください。".into(),
+            "RJ番号（RJ01234567 など）か、DLsite・Steam・FANZA・BOOTH・Getchu・DiGiket・メロンブックス・とらのあな・Gyutto・Fantia の作品ページの URL を入れてください。ほかのお店の作品は、作品名を入れてください。".into(),
         ));
     }
     t.clue = if clue == "inside" {

@@ -201,10 +201,14 @@ pub fn work_units(cands: &[Candidate], game_dirs: &[String]) -> Vec<WorkUnit> {
 }
 
 static STORE_PREFIX_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(r"^\s*(steam\s+(\d+)|fanza\s+([a-z0-9_]+)|booth\s+(\d+)|getchu\s+(\d+)|digiket\s+(itm\d+))(?:\s|$)").unwrap()
+    regex::Regex::new(
+        r"^\s*(steam\s+(\d+)|fanza\s+([a-z0-9_]+)|booth\s+(\d+)|getchu\s+(\d+)|digiket\s+(itm\d+)|(melonbooks|toranoana|gyutto|fantia)\s+(\d+))(?:\s|$)",
+    )
+    .unwrap()
 });
 
-/// 名前の番号：RJ番号（大文字）、名前の頭の「Steam 数字」「FANZA 番号」「BOOTH 数字」「Getchu 数字」「DiGiket ITM番号」。なければ空
+/// 名前の番号：RJ番号（大文字）、名前の頭の「Steam 数字」「FANZA 番号」「BOOTH 数字」「Getchu 数字」「DiGiket ITM番号」
+/// 「Melonbooks 数字」「Toranoana 数字」「Gyutto 数字」「Fantia 数字」。なければ空
 pub fn work_code(name: &str) -> String {
     if let Some(c) = find_code(name) {
         return c;
@@ -233,6 +237,14 @@ fn store_code_of(lower: &str, orig: &str) -> String {
         format!("Getchu {n}")
     } else if let Some(n) = g(6) {
         format!("DiGiket {}", n.to_ascii_uppercase())
+    } else if let (Some(store), Some(n)) = (c.get(7), g(8)) {
+        // お店の名前は STORE_PREFIXES の書き方にそろえる
+        let prefix = crate::stores::STORE_PREFIXES
+            .iter()
+            .find(|p| p.eq_ignore_ascii_case(store.as_str()))
+            .copied()
+            .unwrap_or_default();
+        format!("{prefix} {n}")
     } else {
         String::new()
     }
@@ -276,6 +288,11 @@ mod tests {
         assert_eq!(work_code("Steam 1234560 架空の空"), "Steam 1234560");
         assert_eq!(work_code("  FANZA D_123 x"), "FANZA d_123");
         assert_eq!(work_code("digiket itm0123 x"), "DiGiket ITM0123");
+        assert_eq!(work_code("Melonbooks 1234567 架空の島"), "Melonbooks 1234567");
+        assert_eq!(work_code("toranoana 040000000001 架空"), "Toranoana 040000000001");
+        assert_eq!(work_code("GYUTTO 123456 架空"), "Gyutto 123456");
+        assert_eq!(work_code("Fantia 123456"), "Fantia 123456");
+        assert_eq!(work_code("Fantia ABC 架空"), "");
         assert_eq!(work_code("Steam1234"), "");
         assert_eq!(work_code("番号のない作品"), "");
     }

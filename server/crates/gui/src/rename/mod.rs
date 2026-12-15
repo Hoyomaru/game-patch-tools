@@ -93,7 +93,7 @@ impl JobPage for RenamePage {
 impl RenamePage {
     pub fn new(api: Api, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let code_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("RJ01234567 か、DLsite・Steam・FANZA・BOOTH・Getchu・DiGiket の作品ページの URL")
+            InputState::new(window, cx).placeholder("RJ01234567 か、作品ページの URL（DLsite・Steam・FANZA・メロンブックス・Fantia など）")
         });
         let store_input = cx.new(|cx| InputState::new(window, cx).placeholder("例：Steam 123456・DMM など（空でもよい）"));
         let title_input = cx.new(|cx| InputState::new(window, cx).placeholder("正式な作品名"));
@@ -262,7 +262,7 @@ impl RenamePage {
         self.asking = Some(Asking {
             ask: Ask::Titles,
             title: format!("正式な作品名を取るため、番号 {need} 件を送ります"),
-            lines: vec!["新しい名前に使う正式な作品名を、DLsite（Steam・FANZA・BOOTH・Getchu・DiGiket の作品はそのお店）から取ります。送るのは番号だけです。".into()],
+            lines: vec!["新しい名前に使う正式な作品名を、DLsite（Steam・FANZA・BOOTH・Getchu・DiGiket・メロンブックス・とらのあな・Gyutto・Fantia の作品はそのお店）から取ります。送るのは番号だけです。".into()],
             ok: "送る",
             no: "送らない",
         });
