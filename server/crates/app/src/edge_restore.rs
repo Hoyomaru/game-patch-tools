@@ -1,7 +1,7 @@
 // Edge のブックマークを、Edge が全部終わるのを待ってからバックアップで戻す（裏の処理の中で動く。bookmark_tools::restore が始める）。
 // 前は自分の exe を「-Restore」付きで起動した別プロセス（その前は owned-restore.ps1）が待っていた。画面が Edge の中にあった
 // ころは、Edge を閉じると画面もサーバーも終わったため。画面が GPUI の窓になったので、同じプロセスの中で待つ
-// （docs/dev/restore-in-process-design.md）。「やめる」は裏の処理の「やめる」（Ludifolio を閉じるときも、これで止まる）
+// （docs/dev/history.md）。「やめる」は裏の処理の「やめる」（Ludifolio を閉じるときも、これで止まる）
 
 use crate::args::Args;
 use crate::bookmark_file;
