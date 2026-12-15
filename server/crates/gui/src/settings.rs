@@ -647,3 +647,163 @@ impl Render for SettingsPage {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    // use super::* にしない（gpui_kit::* の test が、標準の #[test] を上書きしてしまう）
+    use super::{ListKey, NumKey, SettingsPage, WHOLE};
+    use crate::testkit::{act, api, open, read, temp_dir};
+    use gpui_kit::component::select::SelectEvent;
+    use gpui_kit::{Context, TestAppContext, Window};
+    use owned_app::settings::SettingsPatch;
+
+    fn status(cx: &mut TestAppContext, page: &gpui_kit::Entity<SettingsPage>) -> Option<(String, bool)> {
+        read(cx, page, |p| p.status.clone())
+    }
+
+    fn set_input(page: &mut SettingsPage, key: NumKey, text: &str, window: &mut Window, cx: &mut Context<SettingsPage>) {
+        let input = match key {
+            NumKey::Depth => &page.depth,
+            NumKey::Threshold => &page.threshold,
+        };
+        input.update(cx, |st, cx| st.set_value(text.to_string(), window, cx));
+    }
+
+    #[gpui_kit::test]
+    fn opens_with_settings_and_saves_a_changed_depth(cx: &mut TestAppContext) {
+        let d = temp_dir("gui-settings-depth");
+        let api = api(&d);
+        let (w, page) = open(cx, |window, cx| SettingsPage::new(api.clone(), window, cx));
+        let depth = read(cx, &page, |p| p.s.as_ref().expect("設定を読んだ").depth);
+        // 欄には読んだ値が入る
+        let shown = read(cx, &page, |p| p.depth.clone());
+        assert_eq!(cx.read(|cx| shown.read(cx).value().to_string()), depth.to_string());
+
+        // 範囲の外はエラーを出し、保存しない
+        act(cx, w, &page, |p, window, cx| {
+            set_input(p, NumKey::Depth, "9", window, cx);
+            p.number_changed(NumKey::Depth, window, cx);
+        });
+        assert!(read(cx, &page, |p| p.depth_error.is_some()));
+        assert_eq!(api.settings().unwrap().depth, depth);
+
+        // 範囲の中の別の値は保存する
+        let next = if depth == 2 { 3 } else { 2 };
+        act(cx, w, &page, |p, window, cx| {
+            set_input(p, NumKey::Depth, &next.to_string(), window, cx);
+            p.number_changed(NumKey::Depth, window, cx);
+        });
+        assert!(read(cx, &page, |p| p.depth_error.is_none()));
+        assert_eq!(read(cx, &page, |p| p.status.clone()), Some(("保存しました".to_string(), true)));
+        assert_eq!(read(cx, &page, |p| p.s.as_ref().unwrap().depth), next);
+        assert_eq!(api.settings().unwrap().depth, next);
+    }
+
+    #[gpui_kit::test]
+    fn threshold_rejects_text_and_rewrites_the_saved_value(cx: &mut TestAppContext) {
+        let d = temp_dir("gui-settings-threshold");
+        let api = api(&d);
+        let (w, page) = open(cx, |window, cx| SettingsPage::new(api.clone(), window, cx));
+        let before = api.settings().unwrap().threshold;
+
+        // 数でないものはエラー
+        act(cx, w, &page, |p, window, cx| {
+            set_input(p, NumKey::Threshold, "架空", window, cx);
+            p.number_changed(NumKey::Threshold, window, cx);
+        });
+        assert!(read(cx, &page, |p| p.threshold_error.is_some()));
+        assert_eq!(api.settings().unwrap().threshold, before);
+
+        // 保存したら、欄は保存した値（小数 2 けた）に書き直す
+        let next = if before == 0.5 { 0.7 } else { 0.5 };
+        act(cx, w, &page, |p, window, cx| {
+            set_input(p, NumKey::Threshold, &format!(" {next} "), window, cx);
+            p.number_changed(NumKey::Threshold, window, cx);
+        });
+        assert!(read(cx, &page, |p| p.threshold_error.is_none()));
+        assert_eq!(api.settings().unwrap().threshold, next);
+        let shown = read(cx, &page, |p| p.threshold.clone());
+        assert_eq!(cx.read(|cx| shown.read(cx).value().to_string()), format!("{next:.2}"));
+
+        // 同じ値のまま欄を出ても、保存しない（知らせも出し直さない）
+        act(cx, w, &page, |p, _, _| p.status = None);
+        act(cx, w, &page, |p, window, cx| p.number_changed(NumKey::Threshold, window, cx));
+        assert_eq!(status(cx, &page), None);
+    }
+
+    #[gpui_kit::test]
+    fn game_dirs_add_typed_path_and_remove(cx: &mut TestAppContext) {
+        let d = temp_dir("gui-settings-gamedirs");
+        let api = api(&d);
+        let (w, page) = open(cx, |window, cx| SettingsPage::new(api.clone(), window, cx));
+        let dir = r"C:\架空\ゲーム";
+
+        // 引用符つきで貼り付けても、外して足す。欄は空にする
+        act(cx, w, &page, |p, window, cx| {
+            p.game_dir.update(cx, |st, cx| st.set_value(format!("\"{dir}\""), window, cx));
+            p.add_typed_game_dir(window, cx);
+        });
+        assert_eq!(status(cx, &page), Some(("足しました".to_string(), true)));
+        assert!(api.settings().unwrap().game_dirs.iter().any(|g| g == dir));
+        assert!(read(cx, &page, |p| p.s.as_ref().unwrap().game_dirs.iter().any(|g| g == dir)));
+        let typed = read(cx, &page, |p| p.game_dir.clone());
+        assert_eq!(cx.read(|cx| typed.read(cx).value().to_string()), "");
+
+        // 空のまま「足す」は何もしない
+        act(cx, w, &page, |p, _, _| p.status = None);
+        act(cx, w, &page, |p, window, cx| p.add_typed_game_dir(window, cx));
+        assert_eq!(status(cx, &page), None);
+
+        // 外す
+        act(cx, w, &page, |p, window, cx| {
+            p.remove_path(ListKey::GameDirs, dir.to_string(), window, cx)
+        });
+        assert_eq!(status(cx, &page), Some(("外しました".to_string(), true)));
+        assert!(!api.settings().unwrap().game_dirs.iter().any(|g| g == dir));
+
+        // 断られた（フルパスでない）ときは、知らせを出すだけ
+        act(cx, w, &page, |p, window, cx| {
+            p.game_dir.update(cx, |st, cx| st.set_value(r"架空\ゲーム", window, cx));
+            p.add_typed_game_dir(window, cx);
+        });
+        let (_, ok) = status(cx, &page).expect("知らせ");
+        assert!(!ok);
+        assert!(!api.settings().unwrap().game_dirs.iter().any(|g| g.contains("架空")));
+    }
+
+    #[gpui_kit::test]
+    fn bookmark_folder_is_listed_and_chosen(cx: &mut TestAppContext) {
+        let d = temp_dir("gui-settings-folder");
+        let bm = d.join("Bookmarks");
+        std::fs::write(
+            &bm,
+            r#"{"roots":{"bookmark_bar":{"name":"ブックマーク バー","type":"folder","children":[{"name":"架空の棚","type":"folder","children":[]}]}}}"#,
+        )
+        .unwrap();
+        let api = api(&d);
+        api.update_settings(&SettingsPatch {
+            sources: Some(vec![bm.to_string_lossy().into_owned()]),
+            ..Default::default()
+        })
+        .unwrap();
+        let (w, page) = open(cx, |window, cx| SettingsPage::new(api.clone(), window, cx));
+        let shelf = "ブックマーク バー / 架空の棚";
+
+        // 気になるリストのブックマークから、フォルダの一覧を読む
+        let listed = read(cx, &page, |p| match &p.folders {
+            Some((_, Ok(list))) => list.clone(),
+            other => panic!("一覧を読めていない: {other:?}"),
+        });
+        assert!(listed.iter().any(|f| f == shelf), "{listed:?}");
+
+        // 選ぶと保存する。「全体」を選ぶと空に戻す
+        for (choice, saved) in [(shelf, shelf), (WHOLE, "")] {
+            let select = read(cx, &page, |p| p.folder_select.clone().expect("選ぶ欄"));
+            act(cx, w, &page, |_, _, cx| {
+                select.update(cx, |_, cx| cx.emit(SelectEvent::Confirm(Some(choice.to_string()))));
+            });
+            assert_eq!(api.settings().unwrap().bookmark_folder, saved);
+            assert_eq!(status(cx, &page), Some(("保存しました".to_string(), true)));
+        }
+    }
+}

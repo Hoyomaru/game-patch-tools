@@ -14,3 +14,9 @@ owned-app = { path = "../app" }
 platform = { path = "../platform" }
 chrono.workspace = true
 unicode-normalization.workspace = true
+
+[dev-dependencies]
+# 画面の操作のテスト（窓を出さない GPUI の窓。src/testkit.rs）
+gpui-kit = { version = "=0.13.0", features = ["test-support"] }
+# テストの一時フォルダ（owned_core::testutil）
+owned-core = { path = "../core" }

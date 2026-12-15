@@ -1,0 +1,74 @@
+// 画面の操作のテストで使う部品（テストのときだけ組み立てる）。
+// 窓は出さない（gpui-kit の test-support の窓）。App は一時フォルダをデータの置き場にして作る。
+// 作品名・パスはすべて架空のもの
+
+use crate::api::Api;
+use gpui_kit::base::Root;
+use gpui_kit::{AppContext, Context, Entity, Render, TestAppContext, Window, WindowHandle};
+use owned_app::args::Args;
+use owned_app::server::{App, Paths};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// テストの App は待ち受けないので、port は Host を作るためだけのもの
+const PORT: u16 = 18710;
+const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+/// テストごとの一時フォルダ（長い名前）
+pub use owned_core::testutil::long_temp_dir as temp_dir;
+
+/// リポジトリの根（拡張機能 extension/ のある所）
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap()
+}
+
+/// data をデータの置き場にした Api（ブラウザは開かない）
+pub fn api(data: &Path) -> Api {
+    let a = Args {
+        data_dir: Some(data.to_path_buf()),
+        port: PORT,
+        no_browser: true,
+        idle_seconds: 30,
+        ..Args::default()
+    };
+    let paths = Paths::new(repo_root(), data.to_path_buf());
+    Api::new(Arc::new(App::new(
+        a,
+        paths,
+        PORT,
+        TOKEN.to_string(),
+        chrono::Local::now().naive_local(),
+    )))
+}
+
+/// 画面を窓に入れて開く（本物と同じく Root で包む）。裏の処理（読み込みなど）が済むまで待つ
+pub fn open<V: Render>(cx: &mut TestAppContext, build: impl FnOnce(&mut Window, &mut Context<V>) -> V) -> (WindowHandle<Root>, Entity<V>) {
+    cx.update(gpui_kit::init);
+    let mut page = None;
+    let window = cx.add_window(|window, cx| {
+        let view = cx.new(|cx| build(window, cx));
+        page = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+    (window, page.expect("窓を作った"))
+}
+
+/// 画面の操作を呼ぶ（window と cx が要るもの）。呼んだあと、裏の処理が済むまで待つ
+pub fn act<V: 'static, R>(
+    cx: &mut TestAppContext,
+    window: WindowHandle<Root>,
+    page: &Entity<V>,
+    f: impl FnOnce(&mut V, &mut Window, &mut Context<V>) -> R,
+) -> R {
+    let r = cx
+        .update_window(window.into(), |_, window, cx| page.update(cx, |p, cx| f(p, window, cx)))
+        .expect("窓がある");
+    cx.run_until_parked();
+    r
+}
+
+/// 画面の状態を読む
+pub fn read<V: 'static, R>(cx: &mut TestAppContext, page: &Entity<V>, f: impl FnOnce(&V) -> R) -> R {
+    cx.read(|cx| f(page.read(cx)))
+}

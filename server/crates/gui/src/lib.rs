@@ -19,6 +19,8 @@ mod rename;
 mod rename_model;
 mod settings;
 mod settings_model;
+#[cfg(test)]
+mod testkit;
 mod ui;
 mod updates;
 mod updates_model;
