@@ -657,7 +657,7 @@ mod tests {
         let (d, games, o, dirs) = setup("import-archive");
         let zip = d.join("dl\\RJ01000080 v1.10.zip");
         make_zip(&zip, &[("かくうのげーむ/Game.exe", "new"), ("かくうのげーむ/www/img.png", "p")]);
-        let links = d.join("owned-links.json");
+        let links = d.join("links.json");
         let plan = import_plan(&o, &s(&zip), "v1.10", &dirs).unwrap();
         let r = invoke_import(&plan, &opts(&d, true, true, &links), None).unwrap();
         assert!(r.old_removed, "{:?}", r.notes);
@@ -682,7 +682,7 @@ mod tests {
         let (d, games, o, dirs) = setup("import-folder");
         let folder = d.join("dl\\展開した");
         put(&folder, "Game.exe", "new");
-        let links = d.join("owned-links.json");
+        let links = d.join("links.json");
         let plan = import_plan(&o, &s(&folder), "1.10", &dirs).unwrap();
         let r = invoke_import(&plan, &opts(&d, false, true, &links), None).unwrap();
         assert!(!r.old_removed && !r.archive_removed);
@@ -698,7 +698,7 @@ mod tests {
         let (d, games, o, dirs) = setup("import-nogame");
         let zip = d.join("dl\\patch.zip");
         make_zip(&zip, &[("patch/readme.txt", "x")]);
-        let links = d.join("owned-links.json");
+        let links = d.join("links.json");
         let plan = import_plan(&o, &s(&zip), "1.20", &dirs).unwrap();
         let e = user_err(invoke_import(&plan, &opts(&d, true, false, &links), None).map(|_| ()));
         assert!(e.contains("ゲームが見つかりません"));

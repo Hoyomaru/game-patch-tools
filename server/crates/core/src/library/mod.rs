@@ -1,6 +1,6 @@
 // ライブラリ（持っている作品の一覧・起動・表紙・印とメモ）。owned-library.ps1 の目録・印とメモ・起動・画面に渡す形・
 // 名前を変えた・消したあとの書き換えと、owned-web-library.ps1 の道順。
-// 目録は owned-library.json、印とメモと起動する exe は owned-library-notes.json、表紙は covers\ に置く
+// 目録は library.json、印とメモと起動する exe は library-notes.json、表紙は covers\ に置く
 // 印とメモは notes.rs、起動は launch.rs、画面に渡す形は view.rs にある。
 // ここには、日付の読み書き・目録と、名前を変えた・消したあとの書き換えを置く。
 
@@ -193,7 +193,7 @@ fn str_list(v: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// 目録（owned-library.json）。ないときは空。読めない（壊れている）ときは、横に写しを残して空として読む
+/// 目録（library.json）。ないときは空。読めない（壊れている）ときは、横に写しを残して空として読む
 pub fn read_catalog(path: &Path) -> Catalog {
     if !path.exists() {
         return Catalog::default();
@@ -484,7 +484,7 @@ mod tests {
     #[test]
     fn files_round_trip_and_broken() {
         let d = temp_dir("library-files");
-        let cp = d.join("owned-library.json");
+        let cp = d.join("library.json");
         let mut it = item(r"C:\g\作品 v1.0", "作品 v1.0", "RJ01000001");
         it.size = 1234;
         it.modified = NaiveDateTime::parse_from_str("2026-12-01T10:00:00", DATE_FORMAT).ok();
@@ -503,7 +503,7 @@ mod tests {
         assert_eq!(read_catalog(&cp), cat);
         std::fs::write(&cp, "{ 壊れた").unwrap();
         assert_eq!(read_catalog(&cp), Catalog::default());
-        let np = d.join("sub").join("owned-library-notes.json");
+        let np = d.join("sub").join("library-notes.json");
         let mut n = Notes::default();
         n.set(
             "RJ01000001",

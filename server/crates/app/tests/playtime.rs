@@ -45,9 +45,9 @@ fn play_row(srv: &Srv) -> ItemView {
     srv.read(library::view).items.into_iter().find(|i| i.code == "RJ01000070").unwrap()
 }
 
-/// 記録（owned-library-notes.json）の中身。なければ空
+/// 記録（library-notes.json）の中身。なければ空
 fn notes_text(data: &std::path::Path) -> String {
-    std::fs::read_to_string(data.join("owned-library-notes.json")).unwrap_or_default()
+    std::fs::read_to_string(data.join("library-notes.json")).unwrap_or_default()
 }
 
 /// 起動する。起動できたら真

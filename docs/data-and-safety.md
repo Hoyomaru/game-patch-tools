@@ -1,8 +1,10 @@
 # 保存されるもの・安全のこと
 
-設定（`owned-gui-settings.json`）、確かめた対応（`owned-links.json`）、ブックマークのバックアップ（`bookmark-backups`）、フォルダ名を変えた記録（`rename-logs`）、重なった作品を消す前に退避したセーブ（`save-backups`）、DLsite の検索結果（`dlsite-search-cache.json`）、前回の AS の結果と集めた持っている作品（`as-results.json`）、ライブラリの目録（`owned-library.json`）と印・メモ・起動する exe（`owned-library-notes.json`）と表紙（`covers`）、起動できなかったときの理由（`owned-web-error.log`）、新しい版のお知らせの状態（`update-check.json`。確かめてよいか・最後に確かめた時と版・前に動いた版）、デスクトップにショートカットを置いたかの印（`owned-first-run.done`）は、Ludifolio のフォルダ（`Ludifolio.exe` のあるフォルダ）の中の `data` フォルダにまとめて保存されます。`data` は `.gitignore` でリポジトリの対象から外しています。
+設定（`settings.json`）、確かめた対応（`links.json`）、ブックマークのバックアップ（`bookmark-backups`）、フォルダ名を変えた記録（`rename-logs`）、重なった作品を消す前に退避したセーブ（`save-backups`）、DLsite の検索結果（`dlsite-search-cache.json`）、前回の AS の結果と集めた持っている作品（`as-results.json`）、ライブラリの目録（`library.json`）と印・メモ・起動する exe（`library-notes.json`）と表紙（`covers`）、起動できなかったときの理由（`error.log`）、新しい版のお知らせの状態（`update-check.json`。確かめてよいか・最後に確かめた時と版・前に動いた版）、デスクトップにショートカットを置いたかの印（`first-run.done`）は、Ludifolio のフォルダ（`Ludifolio.exe` のあるフォルダ）の中の `data` フォルダにまとめて保存されます。`data` は `.gitignore` でリポジトリの対象から外しています。
 
-前の版はこれらを `Ludifolio.exe` の横に直接置いていました。新しい版を起動すると、残っている物を `data` へ移します（消さずに移すだけ。`data` にもう同じ名前があれば上書きせずに元の場所に残し、`owned-web-error.log` にそう書きます）。ほかのプログラムが開いていて移せないときは、知らせの窓が出て起動しません。閉じてからもう一度開くと、残りを移します。前の版の Ludifolio が開いたままなら、新しい版は移さずにその窓を前に出します。
+前の版はこれらを `Ludifolio.exe` の横に直接置いていました。新しい版を起動すると、残っている物を `data` へ移します（消さずに移すだけ。`data` にもう同じ名前があれば上書きせずに元の場所に残し、`error.log` にそう書きます）。ほかのプログラムが開いていて移せないときは、知らせの窓が出て起動しません。閉じてからもう一度開くと、残りを移します。前の版の Ludifolio が開いたままなら、新しい版は移さずにその窓を前に出します。
+
+v3 までは、ファイルの名前の頭に `owned-` などが付いていました（`owned-gui-settings.json`・`owned-links.json`・`owned-library.json`・`owned-library-notes.json`・`owned-first-run.done`・`owned-web-error.log`）。v4.0.0 から上の名前に変え、起動すると前の名前のファイルを新しい名前に変えます（中身はそのまま。新しい名前のファイルがもうあれば上書きせずに前の名前のまま残し、`error.log` にそう書きます）。
 
 - ネットに送るのは、作品の番号（作品名や表紙を取るとき）と、DLsite で検索する言葉だけです。GitHub に尋ねるのは、下の「新しい版のお知らせ」で「確かめる」と答えたときだけです
 - 拡張機能から結果を受け取るため、この PC の中（`http://127.0.0.1`）だけで待ち受けます。受けるのは AS の結果を受け取る・窓を前に出す・動いているかの 3 つだけで、起動のたびに作る合言葉がないものは断ります。ほかのサイトのページから操作されることはありません

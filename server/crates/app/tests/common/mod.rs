@@ -221,7 +221,7 @@ pub fn s(p: &Path) -> String {
 }
 
 fn write_settings(dir: &Path, o: &Value) {
-    write(&dir.join("owned-gui-settings.json"), &serde_json::to_string_pretty(o).unwrap());
+    write(&dir.join("settings.json"), &serde_json::to_string_pretty(o).unwrap());
 }
 
 /// 更新・ライブラリ用の設定（New-UpdatesData）

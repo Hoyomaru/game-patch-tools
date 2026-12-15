@@ -349,7 +349,7 @@ pub fn rename_version(app: &App, code: &str, version: &str) -> Result<Renamed, A
     let mut p = version_plan(app, code, version)?;
     let path = p.st.owned[p.index].path.clone();
     app.assert_not_playing(std::slice::from_ref(&path), "フォルダ名を直してください")?;
-    // 1 つの作品の名前を変える。記録・owned-links.json の書き換えは invoke_folder_rename に任せる（「フォルダ名を戻す…」で戻せる）
+    // 1 つの作品の名前を変える。記録・links.json の書き換えは invoke_folder_rename に任せる（「フォルダ名を戻す…」で戻せる）
     if path.is_empty() || !Path::new(&path).exists() {
         return Err(ApiError::User("元のフォルダが見つかりません".into()));
     }

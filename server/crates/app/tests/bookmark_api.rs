@@ -81,7 +81,7 @@ fn delete_plain_not_synced() {
     assert!(!text.contains("RJ01000001"));
     assert!(!text.contains("RJ01000007"));
     assert!(text.contains("RJ01000006"));
-    let links: Value = serde_json::from_str(read(&data.join("owned-links.json")).trim_start_matches('\u{feff}')).unwrap();
+    let links: Value = serde_json::from_str(read(&data.join("links.json")).trim_start_matches('\u{feff}')).unwrap();
     assert_eq!(links["same"]["RJ01000007"], s(&games.join("夜明けの物語")));
 }
 
@@ -173,7 +173,7 @@ fn review_stage2_needs_extension_first() {
     new_test_bookmarks(&plain, false);
     new_test_bookmarks(&edge, true);
     new_check_data(&data, &plain, &[&games], false);
-    let sp = data.join("owned-gui-settings.json");
+    let sp = data.join("settings.json");
     let mut o: Value = serde_json::from_str(&read(&sp)).unwrap();
     o["Sources"] = json!([s(&plain), s(&edge)]);
     write(&sp, &o.to_string());
@@ -185,7 +185,7 @@ fn review_stage2_needs_extension_first() {
     assert_eq!(r.len(), 1, "{r:?}");
     assert!(matches!(r[0], WriteResult::NeedExtension { .. }));
     assert!(read(&plain).contains("RJ01000001"));
-    assert!(!data.join("owned-links.json").exists());
+    assert!(!data.join("links.json").exists());
 }
 
 #[test]

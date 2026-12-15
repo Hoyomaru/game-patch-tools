@@ -111,7 +111,7 @@ fn built_exe_and_first_run_mark_are_ignored() {
 fn data_dir_is_ignored() {
     // It: 個人のデータの置き場（exe の横の data\）は、中身ごと git に入れない
     let names = vec![
-        "data/owned-gui-settings.json".to_string(),
+        "data/settings.json".to_string(),
         "data/covers/index.json".to_string(),
         "data/bookmark-backups/Bookmarks-Edge-1".to_string(),
     ];

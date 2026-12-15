@@ -17,10 +17,11 @@ use std::time::Instant;
 /// データの置き場と拡張機能の場所（owned-web.ps1 の $LockPath など）
 pub struct Paths {
     pub data_dir: PathBuf,
+    /// 起動中の印（port・合言葉・pid。v3 までは owned-web.lock）
     pub lock: PathBuf,
     /// 表紙の画像（DLsite などのお店から取ったもの）と index.json
     pub covers: PathBuf,
-    /// 設定（前の画面のときからの名前のまま）
+    /// 設定
     pub settings: PathBuf,
     /// 「たぶん持っている」を自分で確かめた結果
     pub links: PathBuf,
@@ -58,16 +59,16 @@ impl Paths {
     pub fn new(app_root: PathBuf, data_dir: PathBuf) -> Paths {
         Paths {
             extension: extension_dir(&app_root),
-            lock: data_dir.join("owned-web.lock"),
+            lock: data_dir.join("ludifolio.lock"),
             covers: data_dir.join("covers"),
-            settings: data_dir.join("owned-gui-settings.json"),
-            links: data_dir.join("owned-links.json"),
+            settings: data_dir.join("settings.json"),
+            links: data_dir.join("links.json"),
             backups: data_dir.join("bookmark-backups"),
             state: data_dir.join("as-results.json"),
             rename_logs: data_dir.join("rename-logs"),
             save_backups: data_dir.join("save-backups"),
-            library: data_dir.join("owned-library.json"),
-            library_notes: data_dir.join("owned-library-notes.json"),
+            library: data_dir.join("library.json"),
+            library_notes: data_dir.join("library-notes.json"),
             version_check: data_dir.join("update-check.json"),
             data_dir,
         }
@@ -354,7 +355,7 @@ fn call_logged<T>(app: &App, label: &str, f: impl FnOnce() -> Result<T, ApiError
         ApiError::User(m) => (400, m),
         ApiError::Bug(m) => {
             app.log(&format!("{label}\n{m}"));
-            (500, format!("{m}（くわしくは owned-web-error.log に書きました）"))
+            (500, format!("{m}（くわしくは error.log に書きました）"))
         }
     })
 }

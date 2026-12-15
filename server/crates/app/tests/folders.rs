@@ -317,7 +317,7 @@ fn review_stage3_findings() {
     new_test_bookmarks(&bm1, false);
     new_test_bookmarks(&bm2, false);
     new_check_data(&data, &bm1, &[&games], false);
-    let sp = data.join("owned-gui-settings.json");
+    let sp = data.join("settings.json");
     let mut o: Value = serde_json::from_str(&std::fs::read_to_string(&sp).unwrap()).unwrap();
     o["Sources"] = json!([s(&bm1), s(&bm2)]);
     write(&sp, &o.to_string());

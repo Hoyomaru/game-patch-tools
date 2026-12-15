@@ -118,7 +118,7 @@ impl Server {
         ]);
         a.extend(args(extra));
         let mut p = spawn(&a);
-        let lock = data.join("owned-web.lock");
+        let lock = data.join("ludifolio.lock");
         let until = Instant::now() + Duration::from_secs(30);
         while Instant::now() < until {
             if let Ok(t) = std::fs::read_to_string(&lock)

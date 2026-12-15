@@ -1,4 +1,4 @@
-// ライブラリの印とメモ（owned-library-notes.json の読み書き・印とメモ・起動する exe を決める）。owned-library.ps1 から。
+// ライブラリの印とメモ（library-notes.json の読み書き・印とメモ・起動する exe を決める）。owned-library.ps1 から。
 // 目録と、名前を変えた・消したあとの書き換えは mod.rs にある。
 
 use super::now_text;
@@ -88,7 +88,7 @@ fn note_of(v: &Value) -> Note {
     }
 }
 
-/// owned-library-notes.json（形: { items: { 鍵: { mark; memo; exe; at } } }）。
+/// library-notes.json（形: { items: { 鍵: { mark; memo; exe; at } } }）。
 /// ないときは空。壊れていたら横に写して空。前の版が書いた遊んだ時間（playSeconds・lastPlayed・playCount）は読まない（次に書くときに消える）
 pub fn read_notes(path: &Path) -> Notes {
     let mut notes = Notes::default();

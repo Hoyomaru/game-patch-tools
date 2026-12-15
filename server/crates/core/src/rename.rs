@@ -84,7 +84,7 @@ pub struct RenameResult {
     pub moves: Vec<(String, String)>,
 }
 
-/// owned-links.json に覚えているパスのうち、old そのものと、その下にあるパスを new に書き換える（大文字小文字は区別しない）
+/// links.json に覚えているパスのうち、old そのものと、その下にあるパスを new に書き換える（大文字小文字は区別しない）
 pub fn update_link_paths(links: &mut Links, old: &str, new: &str) {
     let old = old.trim_end_matches(SEP);
     let under = format!("{old}{SEP}");
@@ -103,7 +103,7 @@ pub fn update_link_paths(links: &mut Links, old: &str, new: &str) {
     }
 }
 
-/// 名前を変えた分だけ、owned-links.json を読み直して直す（前に読んだ中身を丸ごと書き戻すと、その間に画面で覚えた対応が消えるため）
+/// 名前を変えた分だけ、links.json を読み直して直す（前に読んだ中身を丸ごと書き戻すと、その間に画面で覚えた対応が消えるため）
 pub fn save_link_path_moves(links_path: Option<&Path>, moves: &[(String, String)]) -> std::io::Result<()> {
     let Some(lp) = links_path else { return Ok(()) };
     if moves.is_empty() {
@@ -144,7 +144,7 @@ pub fn rename_case_safe(path: &str, new_name: &str) -> Result<(), String> {
 }
 
 /// 名前を変える。変える前に記録ファイル（log_dir\rename-日時.json）に全件を書き、1 件ごとに done を書き足す。
-/// owned-links.json があれば、先に同じ名前の .links.json に写してから書き換える。
+/// links.json があれば、先に同じ名前の .links.json に写してから書き換える。
 /// 使用中などで変えられなかったものは飛ばして続ける
 pub fn invoke_folder_rename(targets: &[RenameTarget], log_dir: &Path, links_path: Option<&Path>) -> std::io::Result<RenameResult> {
     // 入れ子になった別の作品があっても困らないよう、深い方から変える
@@ -198,7 +198,7 @@ pub fn read_log_entries(log: &Path) -> Result<Vec<Value>, String> {
     Ok(items(&entries).into_iter().cloned().collect())
 }
 
-/// 記録ファイルの done のものを逆の順に元の名前へ戻し、owned-links.json のパスも戻す。戻したものは done を外す（2 回戻しても困らない）。
+/// 記録ファイルの done のものを逆の順に元の名前へ戻し、links.json のパスも戻す。戻したものは done を外す（2 回戻しても困らない）。
 /// 元の名前のものがもうある・新しい名前のものが見つからない（手で動かした）ものは飛ばす。
 /// 入れ子（内側を変えたあとに外側を変えた）で外側を戻せなかったときは、内側を今の場所（外側の新しい名前の下）で見つけて戻す
 pub fn undo_folder_rename(log: &Path, links_path: Option<&Path>) -> Result<UndoResult, String> {
@@ -756,7 +756,7 @@ mod tests {
         let a = games.join("作品 V1.0A");
         std::fs::create_dir_all(a.join("中")).unwrap();
         std::fs::write(games.join("別.zip"), "x").unwrap();
-        let links = d.join("owned-links.json");
+        let links = d.join("links.json");
         let a_s = a.to_string_lossy().into_owned();
         owned::update_links(&links, |l| owned::set_link(l, "RJ01000001", &win(&format!("{a_s}\\中")), true)).unwrap();
         let logs = d.join("rename-logs");

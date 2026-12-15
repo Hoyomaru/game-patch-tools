@@ -107,7 +107,7 @@ pub fn replace_old_shortcut(exe: &Path, desktop: &Path, log: impl Fn(&str)) -> O
 }
 
 /// 初めて使ったことの印（置き場に置く。あれば、ショートカットを置かない・知らせない）
-pub const FIRST_RUN_MARK: &str = "owned-first-run.done";
+pub const FIRST_RUN_MARK: &str = "first-run.done";
 
 /// 初めて使うときだけ、デスクトップに「Ludifolio」のショートカットを置き、知らせの文言を返す。
 /// exe の名前が「Ludifolio.exe」のときだけ（テストや組み立てたままの ludifolio-bin.exe では置かない）。

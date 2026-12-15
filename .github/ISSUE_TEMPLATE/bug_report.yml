@@ -43,8 +43,8 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: owned-web-error.log（あれば）
-      description: Ludifolio のフォルダの `data\owned-web-error.log` の、そのときの所。作品名などは消してから貼ってください
+      label: error.log（あれば）
+      description: Ludifolio のフォルダの `data\error.log` の、そのときの所。作品名などは消してから貼ってください
       render: text
     validations:
       required: false

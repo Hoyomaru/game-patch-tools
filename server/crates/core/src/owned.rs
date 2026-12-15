@@ -1,5 +1,5 @@
 // 手元のフォルダの候補集めと照らし合わせ（owned-core.ps1 の Get-GameCandidates・Compare-Owned）、
-// 確かめた対応（owned-links.json。Read-OwnedLinks・Save-OwnedLinks・Update-OwnedLinks・Set-OwnedLink）
+// 確かめた対応（links.json。Read-OwnedLinks・Save-OwnedLinks・Update-OwnedLinks・Set-OwnedLink）
 
 use crate::fsx;
 use crate::patterns;
@@ -297,7 +297,7 @@ impl Links {
     }
 }
 
-/// owned-links.json を読む。ないときは空。読めない（壊れている）ときは、横に写しを残して（次の保存で消えないように）空として読む
+/// links.json を読む。ないときは空。読めない（壊れている）ときは、横に写しを残して（次の保存で消えないように）空として読む
 pub fn read_links(path: &Path) -> Links {
     let mut links = Links::default();
     if !path.exists() {
@@ -345,7 +345,7 @@ pub fn save_links(path: &Path, links: &Links) -> std::io::Result<()> {
     fsx::write_text_safely(path, &text)
 }
 
-/// owned-links.json をその場で読み直し、change で変えて保存する。戻り値は保存した中身。
+/// links.json をその場で読み直し、change で変えて保存する。戻り値は保存した中身。
 /// 裏の処理と画面の操作が同じファイルを書くので、書く直前に読み直す。読み直しから保存までは、
 /// PowerShell 版と同じ名前の Mutex（パスの MD5）で 1 つずつにする
 pub fn update_links(path: &Path, change: impl FnOnce(&mut Links)) -> std::io::Result<Links> {
@@ -447,7 +447,7 @@ mod tests {
         assert_eq!(rows[3].title, NO_TITLE);
 
         // 確かめた対応：same は持っている、diff は選ばない
-        let lp = d.join("owned-links.json");
+        let lp = d.join("links.json");
         let path7 = rows[2].match_path.clone();
         update_links(&lp, |l| set_link(l, "RJ01000007", &path7, true)).unwrap();
         let l = read_links(&lp);
@@ -464,7 +464,7 @@ mod tests {
     #[test]
     fn broken_links_are_kept_aside() {
         let d = temp_dir("links");
-        let lp = d.join("owned-links.json");
+        let lp = d.join("links.json");
         std::fs::write(&lp, "{ 壊れた").unwrap();
         assert_eq!(read_links(&lp), Links::default());
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2);
