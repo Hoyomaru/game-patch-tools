@@ -927,3 +927,231 @@ impl Render for CheckPage {
         root.child(body).children(self.dock(d, cx)).into_any_element()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    // super::* だと gpui の test（属性）も入り、ふつうの #[test] と取り違えるので、使う物を名前で読み込む
+    use super::{Ask, CheckPage};
+    use crate::api::Api;
+    use crate::testkit::{act, api_with, open, read, temp_dir, wait_until};
+    use gpui_kit::base::Root;
+    use gpui_kit::{Entity, TestAppContext, WindowHandle};
+    use owned_app::settings::SettingsPatch;
+    use std::path::{Path, PathBuf};
+
+    const SHELF: &str = "ブックマーク バー / 架空の棚";
+    /// 番号をフォルダ名に入れて持っている作品
+    const BRAVE: &str = "RJ01000001";
+    /// 作品名が同じフォルダで持っている作品
+    const ROAD: &str = "RJ01000006";
+    /// 作品名が少しちがうフォルダ（たぶん）
+    const DAWN: &str = "RJ01000007";
+    /// 持っていない作品
+    const NONE: &str = "RJ01000009";
+
+    fn s(p: &Path) -> String {
+        p.to_string_lossy().into_owned()
+    }
+
+    /// 架空の Bookmarks（フォルダ「ブックマーク バー / 架空の棚」に DLsite の作品 4 つ）
+    fn bookmarks() -> String {
+        let url = |code: &str, name: &str| {
+            format!(r#"{{"type":"url","name":"{name} | DLsite","url":"https://www.dlsite.com/maniax/work/=/product_id/{code}.html"}}"#)
+        };
+        let items = [
+            url(BRAVE, "架空の冒険2"),
+            url(ROAD, "架空の旅路"),
+            url(DAWN, "夜明けの物語 外伝の章"),
+            url(NONE, "どこにもない作品"),
+        ]
+        .join(",");
+        format!(
+            r#"{{"roots":{{"bookmark_bar":{{"name":"ブックマーク バー","type":"folder","children":[{{"name":"架空の棚","type":"folder","children":[{items}]}}]}},"other":{{"name":"その他のブックマーク","type":"folder","children":[]}}}},"version":1}}"#
+        )
+    }
+
+    /// 架空のゲームフォルダとブックマークを設定に入れて、照らし合わせの画面を開く。答えは（Api, ブックマーク, 窓, 画面）
+    fn page_with_wishlist(cx: &mut TestAppContext, name: &str) -> (Api, PathBuf, WindowHandle<Root>, Entity<CheckPage>) {
+        let t = temp_dir(name);
+        let games = t.join("ゲーム");
+        for d in ["架空の冒険2 v1.02 [RJ01000001]", "架空の旅路", "夜明けの物語"] {
+            std::fs::create_dir_all(games.join(d)).unwrap();
+        }
+        let bm = t.join("export").join("Bookmarks");
+        std::fs::create_dir_all(bm.parent().unwrap()).unwrap();
+        std::fs::write(&bm, bookmarks()).unwrap();
+        let data = t.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        // ブックマークは Edge の物ではないので、ブラウザが動いているかは見ない
+        let api = api_with(&data, |a| a.skip_browser_check = true);
+        api.update_settings(&SettingsPatch {
+            sources: Some(vec![s(&bm)]),
+            game_dirs: Some(vec![s(&games)]),
+            bookmark_folder: Some(SHELF.into()),
+            ..Default::default()
+        })
+        .unwrap();
+        let (w, page) = open(cx, |window, cx| CheckPage::new(api.clone(), window, cx));
+        (api, bm, w, page)
+    }
+
+    /// 「照らし合わせる」を押し、結果を読み終えるまで待つ
+    fn run(cx: &mut TestAppContext, w: WindowHandle<Root>, page: &Entity<CheckPage>) {
+        act(cx, w, page, |p, window, cx| p.run(false, false, window, cx));
+        wait_until(cx, page, |p| p.job.is_none() && p.data.as_ref().is_some_and(|d| d.ran));
+    }
+
+    fn status(p: &CheckPage, code: &str) -> String {
+        let d = p.data.as_ref().unwrap();
+        d.rows.iter().find(|r| r.code == code).map(|r| r.status.clone()).unwrap_or_default()
+    }
+
+    fn codes(cx: &mut TestAppContext, page: &Entity<CheckPage>) -> Vec<String> {
+        read(cx, page, |p| {
+            let d = p.data.as_ref().unwrap();
+            p.rows.iter().map(|&i| d.rows[i].code.clone()).collect()
+        })
+    }
+
+    fn notice(cx: &mut TestAppContext, page: &Entity<CheckPage>, key: &str) -> Option<(String, bool)> {
+        read(cx, page, |p| {
+            p.notices.iter().find(|n| n.key == key).map(|n| (n.text.clone(), n.warn))
+        })
+    }
+
+    #[gpui_kit::test]
+    fn run_sorts_wishlist_and_remembers_links(cx: &mut TestAppContext) {
+        let (_api, _bm, w, page) = page_with_wishlist(cx, "gui-check-run");
+
+        // 開いた直後は、まだ照らし合わせていない
+        assert!(read(cx, &page, |p| p.data.as_ref().is_some_and(|d| !d.ran && d.rows.is_empty())));
+
+        // 照らし合わせると、持っている・たぶん・持っていないに分かれ、持っている作品に「消す」のチェックが付く
+        run(cx, w, &page);
+        read(cx, &page, |p| {
+            assert_eq!(status(p, BRAVE), "owned");
+            assert_eq!(status(p, ROAD), "owned");
+            assert_eq!(status(p, DAWN), "maybe");
+            assert_eq!(status(p, NONE), "notowned");
+            let mut del: Vec<&str> = p.del.iter().map(String::as_str).collect();
+            del.sort();
+            assert_eq!(del, vec![BRAVE, ROAD]);
+        });
+        assert_eq!(codes(cx, &page).len(), 4);
+
+        // RJ 番号を小文字で打っても絞り込める。判定の絞り込みもできる
+        act(cx, w, &page, |p, window, cx| {
+            p.search.update(cx, |st, cx| st.set_value("rj01000009", window, cx));
+            p.refresh_rows(cx);
+        });
+        assert_eq!(codes(cx, &page), vec![NONE.to_string()]);
+        act(cx, w, &page, |p, window, cx| {
+            p.search.update(cx, |st, cx| st.set_value("", window, cx));
+            p.only = Some("maybe");
+            p.refresh_rows(cx);
+        });
+        assert_eq!(codes(cx, &page), vec![DAWN.to_string()]);
+        act(cx, w, &page, |p, _, cx| {
+            p.only = None;
+            p.refresh_rows(cx);
+        });
+
+        // 「この候補で合っている」と覚えると、持っているになる
+        act(cx, w, &page, |p, window, cx| p.link(DAWN.into(), true, window, cx));
+        wait_until(cx, &page, |p| status(p, DAWN) == "owned");
+        assert_eq!(
+            read(cx, &page, |p| p.status.clone()),
+            Some(("この候補で合っていると覚えました。".to_string(), true))
+        );
+
+        // 「別の作品」と覚えると、その候補を使わず、持っていないになる
+        act(cx, w, &page, |p, window, cx| p.link(DAWN.into(), false, window, cx));
+        wait_until(cx, &page, |p| status(p, DAWN) == "notowned");
+        assert_eq!(
+            read(cx, &page, |p| p.status.clone()),
+            Some(("別の作品だと覚えました。".to_string(), true))
+        );
+
+        // 気になるリストにない作品は覚えず、理由を出す
+        act(cx, w, &page, |p, window, cx| p.link("RJ09999999".into(), true, window, cx));
+        wait_until(cx, &page, |p| p.status.as_ref().is_some_and(|(_, ok)| !ok));
+    }
+
+    #[gpui_kit::test]
+    fn delete_checked_bookmarks_after_asking(cx: &mut TestAppContext) {
+        let (_api, bm, w, page) = page_with_wishlist(cx, "gui-check-del");
+        run(cx, w, &page);
+
+        // チェックがなければ、確かめる欄を出さない
+        let checked = read(cx, &page, |p| p.del.clone());
+        act(cx, w, &page, |p, _, cx| {
+            p.del.clear();
+            p.confirm_delete(cx);
+        });
+        assert!(read(cx, &page, |p| p.asking.is_none()));
+
+        // チェックした作品を消す前に、確かめる欄を出す（まだ消さない）
+        act(cx, w, &page, |p, _, cx| {
+            p.del = checked;
+            p.confirm_delete(cx);
+        });
+        read(cx, &page, |p| {
+            let a = p.asking.as_ref().expect("確かめる欄");
+            assert_eq!(a.title, "2 作品のブックマークを消します");
+            assert!(matches!(&a.ask, Ask::Delete(c) if c.len() == 2));
+        });
+        assert!(std::fs::read_to_string(&bm).unwrap().contains(BRAVE));
+
+        // 決めると、その作品だけ消え、照らし合わせ直した一覧からも外れる
+        act(cx, w, &page, |p, window, cx| p.answer(window, cx));
+        wait_until(cx, &page, |p| {
+            p.write.is_none() && p.job.is_none() && p.data.as_ref().is_some_and(|d| d.rows.len() == 2)
+        });
+        let text = std::fs::read_to_string(&bm).unwrap();
+        assert!(!text.contains(BRAVE) && !text.contains(ROAD));
+        assert!(text.contains(DAWN) && text.contains(NONE));
+        let (report, warn) = notice(cx, &page, "delete-report").expect("消した結果の知らせ");
+        assert!(!report.is_empty() && !warn, "{report}");
+        assert!(read(cx, &page, |p| p.asking.is_none() && p.del.is_empty()));
+    }
+
+    #[gpui_kit::test]
+    fn search_not_owned_then_move_found_ones(cx: &mut TestAppContext) {
+        let (api, bm, w, page) = page_with_wishlist(cx, "gui-check-as");
+        run(cx, w, &page);
+
+        // 持っていない作品を AS で検索：作品名をクリップボードに入れ、手順を知らせる（テストではブラウザを開かない）
+        act(cx, w, &page, |p, _, cx| p.search_not_owned(cx));
+        let (text, warn) = notice(cx, &page, "as-search").expect("AS で検索する知らせ");
+        assert!(text.starts_with("「持っていない」1 作品を AS で順番に検索します。"), "{text}");
+        assert!(!warn);
+        let clip = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
+        assert!(clip.contains(NONE) && clip.contains("どこにもない作品"), "{clip}");
+
+        // AS の結果を読み込み（選ぶ窓の代わりに直接）、まとめる下見をすると、確かめる欄を出す
+        let head =
+            "作品コード\t種類\t見つけ方\t最新\tバージョン\tパッチ/翻訳\t新着/更新\tURL\tタイトル\t印\tリスト\t手元の版\t手元と比べて";
+        let row = format!("{NONE}\tスレッド\tコード\t★\tv1.0\t\t\thttps://example.invalid/{NONE}\tタイトル {NONE}\t\t持っている\t\t");
+        assert_eq!(api.import_check_tsv(&format!("{head}\r\n{row}")), Ok(1));
+        act(cx, w, &page, |p, window, cx| {
+            p.load(true, window, cx);
+            p.mover = true;
+        });
+        act(cx, w, &page, |p, window, cx| p.move_preview(window, cx));
+        wait_until(cx, &page, |p| p.asking.is_some());
+        read(cx, &page, |p| {
+            let a = p.asking.as_ref().unwrap();
+            assert_eq!(a.title, format!("「{SHELF} / ASで見つかった」に 1 作品のブックマークを移します"));
+            assert!(a.lines.iter().any(|l| l == "フォルダはまだないので作ります。"));
+            assert!(matches!(a.ask, Ask::Move(_)));
+        });
+
+        // 決めると、見つかった作品がサブフォルダへ移る
+        act(cx, w, &page, |p, window, cx| p.answer(window, cx));
+        wait_until(cx, &page, |p| p.write.is_none());
+        let text = std::fs::read_to_string(&bm).unwrap();
+        assert!(text.contains("ASで見つかった") && text.contains(NONE), "{text}");
+        let (report, warn) = notice(cx, &page, "move-report").expect("移した結果の知らせ");
+        assert!(!report.is_empty() && !warn, "{report}");
+    }
+}
