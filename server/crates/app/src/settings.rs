@@ -1,4 +1,4 @@
-// 設定（owned-gui-settings.json。前の画面のときからの名前のまま）と、ブラウザのブックマーク（owned-web-routes.ps1 の設定の道順から、
+// 設定（settings.json。v3 までは owned-gui-settings.json）と、ブラウザのブックマーク（owned-web-routes.ps1 の設定の道順から、
 // owned-core.ps1 の Find-BrowserBookmarks・Get-BookmarkFolderPaths・Test-BookmarksFile）
 // 中身（App を使わない所）は crates/core の settings.rs にある。ここは App を使う所だけ
 

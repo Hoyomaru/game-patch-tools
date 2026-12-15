@@ -50,7 +50,7 @@ fn library_api() {
     let r = srv.read(library::view);
     assert!(regex::Regex::new(r"^\d{4}-").unwrap().is_match(&r.scanned_at.unwrap()));
     assert_eq!(r.items.len(), 4);
-    assert!(data.join("owned-library.json").exists());
+    assert!(data.join("library.json").exists());
 
     // It: 版・大きさ・セーブ・あるかないか
     let h = lib_row("[RJ01000060] 架空の館 v1.0");
@@ -77,7 +77,7 @@ fn library_api() {
     assert_eq!(h.mark, "playing");
     assert_eq!(h.memo, "2 章");
     srv.refused(|app| library::save_note(app, "RJ01000060", "nope", ""));
-    assert!(data.join("owned-library-notes.json").exists());
+    assert!(data.join("library-notes.json").exists());
 
     // It: exe が 1 つなら起動する（アンインストーラーは数えない）
     assert!(matches!(launch(&house, ""), Launch::Started { .. }));
@@ -209,12 +209,12 @@ fn library_catalog_follows_rename_and_delete() {
     assert_eq!(kept.mark, "later");
 
     // It: 目録を書き換えられなくても、名前の変更は失敗にせず、ログに書く
-    let cat = data.join("owned-library.json");
+    let cat = data.join("library.json");
     set_readonly(&cat, true);
     let res = rename_a();
     set_readonly(&cat, false);
     assert_eq!(res.done, 1);
-    assert!(srv.read_data("owned-web-error.log").contains("ライブラリの目録を直せませんでした"));
+    assert!(srv.read_data("error.log").contains("ライブラリの目録を直せませんでした"));
 }
 
 #[test]

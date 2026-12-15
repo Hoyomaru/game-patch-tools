@@ -1,6 +1,6 @@
 // ライブラリ（持っている作品の一覧・起動・表紙・印とメモ）。owned-library.ps1 の目録・印とメモ・起動・画面に渡す形・
 // 名前を変えた・消したあとの書き換えと、owned-web-library.ps1 の道順の中身。
-// 目録は owned-library.json、印とメモと起動する exe は owned-library-notes.json、表紙は covers\ に置く
+// 目録は library.json、印とメモと起動する exe は library-notes.json、表紙は covers\ に置く
 // 中身（App を使わない所）は crates/core の library.rs にある。ここは App を使う所だけ
 
 pub use ludifolio_core::library::*;
@@ -23,7 +23,7 @@ use std::path::Path;
 
 /// 名前を変えた（戻した）・重なった作品を消した・新しい版を取り込んだあと、目録と記録を直す（owned-web-library.ps1 の
 /// Update-LibraryAfterChanges）。rescan は大きさとセーブを数え直すパス。目録がまだなければ何もしない。
-/// 失敗しても元の処理は止めず、記録（owned-web-error.log）にだけ書く
+/// 失敗しても元の処理は止めず、記録（error.log）にだけ書く
 pub fn update_after_changes(app: &App, moves: &[(String, String)], removed: &[(String, String)], rescan: &[String]) {
     if let Err(e) = try_update_after_changes(app, moves, removed, rescan) {
         app.log(&format!("ライブラリの目録を直せませんでした（「調べ直す」で直ります）\n{e}"));
@@ -50,10 +50,10 @@ fn try_update_after_changes(app: &App, moves: &[(String, String)], removed: &[(S
     }
     // 記録が先（ディスクはもう新しい名前なので、目録を書けなくても、集め直せば記録の鍵と合う）
     if moved || removed {
-        save_notes(notes_path, &notes).map_err(|e| format!("owned-library-notes.json を書けません: {}", fsx::error_text(&e)))?;
+        save_notes(notes_path, &notes).map_err(|e| format!("library-notes.json を書けません: {}", fsx::error_text(&e)))?;
     }
     if moved || removed || scanned {
-        save_catalog(cat_path, &cat).map_err(|e| format!("owned-library.json を書けません: {}", fsx::error_text(&e)))?;
+        save_catalog(cat_path, &cat).map_err(|e| format!("library.json を書けません: {}", fsx::error_text(&e)))?;
     }
     Ok(())
 }
@@ -131,8 +131,7 @@ fn finish_collect(app: &App, _: Value, payload: Option<Payload>) -> Result<Value
         unreadable_dirs: out.unreadable.clone(),
         items: out.items,
     };
-    save_catalog(&app.paths.library, &cat)
-        .map_err(|e| ApiError::Bug(format!("owned-library.json を書けません: {}", fsx::error_text(&e))))?;
+    save_catalog(&app.paths.library, &cat).map_err(|e| ApiError::Bug(format!("library.json を書けません: {}", fsx::error_text(&e))))?;
     Ok(Collected {
         count: cat.items.len(),
         missing_dirs: out.missing,
@@ -185,7 +184,7 @@ pub fn save_note(app: &App, key: &str, mark: &str, memo: &str) -> Result<(), Api
     let mut notes = read_notes(&app.paths.library_notes);
     set_note(&mut notes, key, mark, memo).map_err(ApiError::User)?;
     save_notes(&app.paths.library_notes, &notes)
-        .map_err(|e| ApiError::Bug(format!("owned-library-notes.json を書けません: {}", fsx::error_text(&e))))
+        .map_err(|e| ApiError::Bug(format!("library-notes.json を書けません: {}", fsx::error_text(&e))))
 }
 
 /// テスト用（-FakeLaunch）：起動せずに fake-launch.txt に書く（Add-Content -Encoding UTF8 と同じく、新しいファイルは BOM 付き）
@@ -258,7 +257,7 @@ pub fn launch(app: &App, path: &str, chosen: &str) -> Result<Launch, ApiError> {
     if !chosen.is_empty() && !ci_eq(&t.rel, &saved) {
         set_exe(&mut notes, &key, &t.rel);
         save_notes(&app.paths.library_notes, &notes)
-            .map_err(|e| ApiError::Bug(format!("owned-library-notes.json を書けません: {}", fsx::error_text(&e))))?;
+            .map_err(|e| ApiError::Bug(format!("library-notes.json を書けません: {}", fsx::error_text(&e))))?;
     }
     Ok(Launch::Started { exe: t.rel })
 }

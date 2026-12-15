@@ -173,7 +173,7 @@ pub struct DeleteResult {
     pub save_notes: Vec<String>,
 }
 
-/// owned-links.json：消したところ（とその下）を指す same は残したほうへ付け替え、diff からは取り除く（大文字小文字は区別しない）
+/// links.json：消したところ（とその下）を指す same は残したほうへ付け替え、diff からは取り除く（大文字小文字は区別しない）
 pub fn update_links_after_delete(links: &mut Links, deleted: &str, kept: &str) {
     let del = deleted.trim_end_matches(SEP);
     let under_dir = format!("{del}{SEP}");
@@ -208,7 +208,7 @@ struct Todo<'a> {
 
 /// delete のものを消す。組ごとに、残すもの（delete でないもの）が今もあるか確かめ、なければその組は消さない。
 /// 消す前に記録ファイル（log_dir\dedupe-日時.json）に全件を書き、1 件ごとに done を書き足す。
-/// owned-links.json があれば、先に同じ名前の .links.json に写し、消せたものだけ直す。
+/// links.json があれば、先に同じ名前の .links.json に写し、消せたものだけ直す。
 /// セーブ（消すときにもう一度数える）：
 ///   ・セーブのあるものは、消す前に save_backup_dir\<日時>\<組の名前>\<消すものの名前>\ へ写す（退避）。退避できなければ消さない。
 ///     save_backup_dir がないときや、セーブが 1 GB を超えるときも消さない
@@ -498,7 +498,7 @@ mod tests {
         perm.set_readonly(true);
         fs::set_permissions(&ro, perm).unwrap();
         let s = |p: &str| d.join(win(p)).to_string_lossy().into_owned();
-        let links = d.join("owned-links.json");
+        let links = d.join("links.json");
         owned::save_links(
             &links,
             &Links {

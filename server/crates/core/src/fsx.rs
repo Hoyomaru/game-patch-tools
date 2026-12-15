@@ -129,7 +129,12 @@ pub fn broken_copies(dir: &Path, since: NaiveDateTime) -> Vec<BrokenCopy> {
     out
 }
 
-/// owned-web-error.log に日時を付けて足す。max_bytes を超えたら owned-web-error.1.log に回す（1 つ前の分だけ残す）。
+/// 起動できなかったときや操作の不具合を書く記録の名前（v3 までは error.log）
+pub const LOG_NAME: &str = "error.log";
+/// 大きくなった記録を回す先（1 つ前の分。v3 までは error.1.log）
+pub const OLD_LOG_NAME: &str = "error.1.log";
+
+/// error.log に日時を付けて足す。max_bytes を超えたら error.1.log に回す（1 つ前の分だけ残す）。
 /// 書けなくても何もしない（記録のせいで画面の操作を失敗させない）
 pub fn write_log(dir: &Path, text: &str) {
     write_log_max(dir, text, 524_288)
@@ -138,9 +143,9 @@ pub fn write_log(dir: &Path, text: &str) {
 pub fn write_log_max(dir: &Path, text: &str, max_bytes: u64) {
     let _ = (|| -> io::Result<()> {
         fs::create_dir_all(dir)?;
-        let log = dir.join("owned-web-error.log");
+        let log = dir.join(LOG_NAME);
         if fs::metadata(&log).map(|m| m.len() > max_bytes).unwrap_or(false) {
-            let old = dir.join("owned-web-error.1.log");
+            let old = dir.join(OLD_LOG_NAME);
             let _ = fs::remove_file(&old);
             fs::rename(&log, &old)?;
         }
@@ -188,13 +193,13 @@ mod tests {
     #[test]
     fn broken_copy_is_listed_after_since() {
         let d = temp_dir("broken");
-        let p = d.join("owned-gui-settings.json");
+        let p = d.join("settings.json");
         fs::write(&p, "{ 壊れた").unwrap();
         let before = Local::now().naive_local() - chrono::Duration::seconds(1);
         let copy = save_broken_copy(&p).unwrap().unwrap();
         let list = broken_copies(&d, before);
         assert_eq!(list.len(), 1);
-        assert_eq!(list[0].file, "owned-gui-settings.json");
+        assert_eq!(list[0].file, "settings.json");
         assert_eq!(list[0].copy, copy.file_name().unwrap().to_string_lossy());
         assert!(broken_copies(&d, Local::now().naive_local() + chrono::Duration::seconds(1)).is_empty());
         assert!(save_broken_copy(&d.join("ない.json")).unwrap().is_none());
@@ -205,11 +210,11 @@ mod tests {
     fn log_rotates_and_starts_with_bom() {
         let d = temp_dir("log");
         write_log_max(&d, "一つ目", 10);
-        let first = fs::read(d.join("owned-web-error.log")).unwrap();
+        let first = fs::read(d.join("error.log")).unwrap();
         assert!(first.starts_with(b"\xEF\xBB\xBF"));
         write_log_max(&d, "二つ目", 10);
-        assert!(d.join("owned-web-error.1.log").exists());
-        let now = fs::read_to_string(d.join("owned-web-error.log")).unwrap();
+        assert!(d.join("error.1.log").exists());
+        let now = fs::read_to_string(d.join("error.log")).unwrap();
         assert!(now.contains("二つ目") && !now.contains("一つ目"));
         let _ = fs::remove_dir_all(&d);
     }

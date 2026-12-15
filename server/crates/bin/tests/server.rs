@@ -65,7 +65,7 @@ fn server_basics() {
     srv.api("GET", "/api/ping", None);
     let mut p2 = spawn(&args(&["-DataDir", &s(&data), "-Port", "18821", "-NoBrowser"]));
     assert!(wait_exit(&mut p2, 20));
-    assert_eq!(read_json(&data.join("owned-web.lock"))["pid"], srv.process.id());
+    assert_eq!(read_json(&data.join("ludifolio.lock"))["pid"], srv.process.id());
     assert_eq!(srv.api("GET", "/api/ping", None)["shown"], 0);
 
     // It: 窓を開く 2 つ目（-NoBrowser なし）は、動いているほうに窓を前に出すよう頼んで（POST /api/show）、すぐ終わる
@@ -77,7 +77,7 @@ fn server_basics() {
 
     // It: IdleSeconds のあいだ合図がなければ終わり（最初の合図のあと）、lock が消える
     assert!(wait_exit(&mut srv.process, 20));
-    assert!(!data.join("owned-web.lock").exists());
+    assert!(!data.join("ludifolio.lock").exists());
 }
 
 #[test]
@@ -137,7 +137,7 @@ fn twin_start_only_one_runs() {
     std::thread::sleep(std::time::Duration::from_secs(2));
     let (a_alive, b_alive) = (!has_exited(&mut a), !has_exited(&mut b));
     let alive_pid = if a_alive { a.id() } else { b.id() };
-    let lock = read_json(&data.join("owned-web.lock"));
+    let lock = read_json(&data.join("ludifolio.lock"));
     kill(&mut a);
     kill(&mut b);
     assert_eq!(usize::from(a_alive) + usize::from(b_alive), 1);
@@ -173,6 +173,31 @@ fn review_findings_over_http() {
 }
 
 #[test]
+fn renames_old_data_files_on_start() {
+    // Describe: サーバー：v3 までの名前のデータ
+    // It: 起動すると、置き場の前の名前のファイルを新しい名前に変え、前の版の起動中の印（動いていない）を消す
+    let data = temp_dir("oldnames");
+    std::fs::write(data.join("owned-gui-settings.json"), "{}").unwrap();
+    std::fs::write(data.join("owned-links.json"), "古い").unwrap();
+    std::fs::write(data.join("links.json"), "新しい").unwrap();
+    std::fs::write(
+        data.join("owned-web.lock"),
+        json!({ "port": 8731, "token": "t", "pid": 0 }).to_string(),
+    )
+    .unwrap();
+    let mut srv = Server::start(&data, 18824, 30, &[]);
+    assert!(data.join("settings.json").is_file());
+    assert!(!data.join("owned-gui-settings.json").exists());
+    assert!(!data.join("owned-web.lock").exists());
+    // It: 新しい名前の物がもうあれば上書きせず、前の名前のまま残して記録に書く
+    assert_eq!(std::fs::read_to_string(data.join("links.json")).unwrap(), "新しい");
+    assert_eq!(std::fs::read_to_string(data.join("owned-links.json")).unwrap(), "古い");
+    let log = std::fs::read_to_string(data.join("error.log")).unwrap();
+    assert!(log.contains("owned-links.json"), "{log}");
+    kill(&mut srv.process);
+}
+
+#[test]
 fn busy_port_writes_log_and_exits_1() {
     // Describe: サーバー：起動できないとき
     // It: port がふさがっていれば、ログに理由を書いて 1 で終わる
@@ -183,6 +208,6 @@ fn busy_port_writes_log_and_exits_1() {
     drop(l);
     assert!(ended);
     assert_eq!(p.wait().unwrap().code(), Some(1));
-    let log = std::fs::read_to_string(data.join("owned-web-error.log")).unwrap();
+    let log = std::fs::read_to_string(data.join("error.log")).unwrap();
     assert!(log.contains("port"), "{log}");
 }

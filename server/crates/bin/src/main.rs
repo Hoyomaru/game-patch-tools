@@ -7,7 +7,8 @@
 // 窓を持たない exe（ターミナルの窓を出さない）。この exe を「Ludifolio.exe」の名前で置いて使う。
 // 初めてのときは、デスクトップに「Ludifolio」のショートカットを置いて知らせる（shell::first_run_notice）。
 // 個人のデータは exe の横の data\ に置く（-DataDir で変えられる）。前は exe の横に直接置いていたので、
-// -DataDir がないときは、起動のたびに前の置き場に残っている物を data\ へ移す（ludifolio_app::relocate）
+// -DataDir がないときは、起動のたびに前の置き場に残っている物を data\ へ移す（ludifolio_app::relocate）。
+// v4.0.0 でデータのファイル名を変えた（owned-gui-settings.json → settings.json など）ので、前の名前の物があれば新しい名前に変える
 
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
@@ -61,10 +62,7 @@ fn fail(data_dir: &Path, no_browser: bool, msg: &str) -> ! {
             "Ludifolio を起動できませんでした。"
         };
         sys::error_box(
-            &format!(
-                "{what}\n\n{msg}\n\n（{} にも書きました）",
-                data_dir.join("owned-web-error.log").display()
-            ),
+            &format!("{what}\n\n{msg}\n\n（{} にも書きました）", data_dir.join(fsx::LOG_NAME).display()),
             "Ludifolio",
         );
     }
@@ -136,7 +134,7 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
     // そちらの窓を前に出して終わる（データを使っている最中なので、移すのは閉じたあとの起動で）
     let old_place = a.data_dir.is_none().then(|| app_root.clone());
     if let Some(old) = &old_place
-        && let Some((port, token, pid)) = read_live_lock(&old.join("owned-web.lock"))
+        && let Some((port, token, pid)) = read_live_lock(&old.join(relocate::OLD_LOCK))
     {
         if !a.no_browser {
             sys::allow_foreground(pid);
@@ -148,9 +146,11 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
     let mut mutex =
         InstanceMutex::try_acquire(&instance_mutex_name(&paths.data_dir)).map_err(|e| format!("二重起動を防ぐ印を作れません: {e}"))?;
     if !mutex.held() {
+        // 前の版（v3 まで）は同じ名前の Mutex を持ち、起動中の印を前の名前で書く
+        let old_lock = paths.data_dir.join(relocate::OLD_LOCK);
         let until = Instant::now() + Duration::from_secs(30);
         while Instant::now() < until {
-            if let Some((port, token, pid)) = read_live_lock(&paths.lock) {
+            if let Some((port, token, pid)) = read_live_lock(&paths.lock).or_else(|| read_live_lock(&old_lock)) {
                 if !a.no_browser {
                     sys::allow_foreground(pid);
                     ask_show(port, &token);
@@ -161,10 +161,22 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
         }
         return Ok(0);
     }
-    // 印を持ってから移す（2 つ同時に起動しても、移すのは 1 つだけ）
+    // 印を持ってから名前を変える・移す（2 つ同時に起動しても、するのは 1 つだけ）
+    // 前の版（v3 まで）が置き場に残した起動中の印（動いていないのは、Mutex を取れたことで確かめた）
+    let _ = std::fs::remove_file(paths.data_dir.join(relocate::OLD_LOCK));
+    let renamed = relocate::rename_old_names(&paths.data_dir)?;
+    if !renamed.kept.is_empty() {
+        fsx::write_log(
+            &paths.data_dir,
+            &format!(
+                "新しい名前のファイルがもうあったので、前の名前のまま残しました（上書きしない）: {}",
+                renamed.kept.join("、")
+            ),
+        );
+    }
     if let Some(old) = &old_place {
         // 前の版が残した起動中の印（動いていないのは上で確かめた）
-        let _ = std::fs::remove_file(old.join("owned-web.lock"));
+        let _ = std::fs::remove_file(old.join(relocate::OLD_LOCK));
         let r = relocate::move_old_data(old, &paths.data_dir)?;
         if !r.kept.is_empty() {
             fsx::write_log(
@@ -192,7 +204,7 @@ fn run(a: args::Args, app_root: PathBuf, data_dir: PathBuf, started_at: chrono::
     STARTED.store(true, Ordering::SeqCst);
     std::fs::create_dir_all(&paths.data_dir).map_err(|e| format!("置き場を作れません: {e}"))?;
     let lock_text = json!({ "port": port, "token": token, "pid": std::process::id() }).to_string();
-    fsx::write_text_safely(&paths.lock, &lock_text).map_err(|e| format!("owned-web.lock を書けません: {e}"))?;
+    fsx::write_text_safely(&paths.lock, &lock_text).map_err(|e| format!("{} を書けません: {e}", paths.lock.display()))?;
 
     // 初めてのときだけ、デスクトップにショートカットを置いて知らせる（閉じるのを待たずに画面を開く）
     if !a.no_browser
@@ -260,7 +272,7 @@ mod tests {
     fn live_lock_needs_live_pid() {
         let d = std::env::temp_dir().join(format!("owned-web-test-lock-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        let p = d.join("owned-web.lock");
+        let p = d.join("ludifolio.lock");
         std::fs::write(&p, json!({ "port": 8731, "token": "t", "pid": std::process::id() }).to_string()).unwrap();
         assert_eq!(read_live_lock(&p), Some((8731, "t".to_string(), std::process::id())));
         std::fs::write(&p, json!({ "port": 8731, "token": "t", "pid": 0 }).to_string()).unwrap();

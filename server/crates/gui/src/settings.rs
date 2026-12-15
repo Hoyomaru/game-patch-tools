@@ -1,5 +1,5 @@
 // 「設定」の画面：気になるリスト・ブックマークのフォルダ・ゲームフォルダ・見る深さ・判定の厳しさ。
-// 変えたらすぐ保存する（ludifolio_app::settings::update → owned-gui-settings.json）
+// 変えたらすぐ保存する（ludifolio_app::settings::update → settings.json）
 
 use crate::api::Api;
 use crate::settings_model as model;

@@ -31,8 +31,8 @@ fn guards_like_dispatch() {
 
     // It: バグは記録に書き、記録の場所を添えて返す
     let r: Result<(), String> = server::run(app, "壊れた操作", false, |_| Err(ApiError::Bug("中身".into())));
-    assert_eq!(r, Err("中身（くわしくは owned-web-error.log に書きました）".into()));
-    assert!(srv.read_data("owned-web-error.log").contains("壊れた操作\n中身"));
+    assert_eq!(r, Err("中身（くわしくは error.log に書きました）".into()));
+    assert!(srv.read_data("error.log").contains("壊れた操作\n中身"));
 
     // It: panic もバグとして返す（画面のスレッドまで落ちない）
     let r: Result<(), String> = server::run(app, "落ちる操作", false, |_| panic!("おかしい"));
@@ -112,22 +112,22 @@ fn broken_settings_do_not_stop() {
     // Describe: 設定ファイルが壊れていても止まらない（前は exe を動かして確かめた）
     // It: 写しを残して初回の形で答え、合図が写しを知らせる。画面から保存し直せる
     let data = temp_dir("broken-settings");
-    write(&data.join("owned-gui-settings.json"), "{ 壊れた");
+    write(&data.join("settings.json"), "{ 壊れた");
     let srv = Srv::start(&data, |_| {});
     // 写しの名前の時刻はミリ秒まで。起動と同じミリ秒の写しは「起動してから」に数えないので、少しあける
     std::thread::sleep(std::time::Duration::from_millis(5));
     assert_eq!(srv.read(settings::current).depth, 2);
     let p = json!(server::ping(&srv.app).unwrap());
     assert_eq!(p["broken"].as_array().unwrap().len(), 1, "{p}");
-    assert_eq!(p["broken"][0]["file"], "owned-gui-settings.json");
-    let copy = regex::Regex::new(r"^owned-gui-settings\.broken-\d{8}-\d{6}-\d{3}\.json$").unwrap();
+    assert_eq!(p["broken"][0]["file"], "settings.json");
+    let copy = regex::Regex::new(r"^settings\.broken-\d{8}-\d{6}-\d{3}\.json$").unwrap();
     assert!(copy.is_match(p["broken"][0]["copy"].as_str().unwrap()), "{p}");
     let patch = SettingsPatch {
         depth: Some(3),
         ..Default::default()
     };
     assert_eq!(srv.write(|app| settings::update(app, &patch)).depth, 3);
-    let o: Value = serde_json::from_str(srv.read_data("owned-gui-settings.json").trim_start_matches('\u{feff}')).unwrap();
+    let o: Value = serde_json::from_str(srv.read_data("settings.json").trim_start_matches('\u{feff}')).unwrap();
     assert_eq!(o["Depth"], 3);
 }
 
@@ -385,7 +385,7 @@ fn settings_api() {
     let data = temp_dir("settings");
     // 前の画面が書いた設定（知らない項目も入っている）
     write(
-        &data.join("owned-gui-settings.json"),
+        &data.join("settings.json"),
         r#"{"Sources":["C:\\架空\\Bookmarks"],"GameDirs":[],"Depth":3,"Threshold":0.6,"BookmarkFolder":"お気に入りバー / DL","ExtensionReady":true,"Extra":1}"#,
     );
     let srv = Srv::start(&data, |_| {});
@@ -409,7 +409,7 @@ fn settings_api() {
     assert_eq!(current().game_dirs[0], "C:\\架空\\ゲーム");
 
     // It: 知らない項目と ExtensionReady はファイルに残る
-    let o: Value = serde_json::from_str(srv.read_data("owned-gui-settings.json").trim_start_matches('\u{feff}')).unwrap();
+    let o: Value = serde_json::from_str(srv.read_data("settings.json").trim_start_matches('\u{feff}')).unwrap();
     assert_eq!(o["Extra"], 1);
     assert_eq!(o["ExtensionReady"], true);
     assert_eq!(o["Depth"], 3);
@@ -512,7 +512,7 @@ fn check_api() {
     let srv = Srv::start(&data, |_| {});
     let view = || srv.read(check::view);
     let run = |reuse: bool| srv.job(|app| check::start_run(app, reuse));
-    let links = || srv.read_data("owned-links.json");
+    let links = || srv.read_data("links.json");
 
     // It: まだ照らし合わせていなければ ran が false
     assert!(!view().ran);

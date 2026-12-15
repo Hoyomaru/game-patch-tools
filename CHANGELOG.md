@@ -10,6 +10,7 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 - 自分で組み立てる人向け：`server/` の crate の名前を `owned-*` から `ludifolio-*` に変えました。`cargo build --release` でできる exe は `server\target\release\ludifolio-bin.exe` になります（これを `Ludifolio.exe` の名前で写すのは今までどおり）。Release の ZIP の `Ludifolio.exe` を使う人には変わりはありません
 - 作品名を比べるときの文字の扱い（小文字・大文字・文字と数字）を、前の PowerShell 版に合わせた .NET の表から、ふつうの Unicode の扱いにしました。𠮷 など一部の漢字が、比べるときに消されずに残るようになります。ふだんの作品名では結果は変わりません
+- `data` フォルダのファイルの名前から、頭の `owned-` などを外しました（`owned-gui-settings.json` → `settings.json`、`owned-links.json` → `links.json`、`owned-library.json` → `library.json`、`owned-library-notes.json` → `library-notes.json`、`owned-first-run.done` → `first-run.done`、`owned-web-error.log` → `error.log`、`owned-web.lock` → `ludifolio.lock`）。起動すると前の名前のファイルを新しい名前に変えるので、設定や目録はそのまま使えます。不具合を知らせるときに貼る記録は `data\error.log` になります
 
 ### 修正
 
