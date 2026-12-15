@@ -558,3 +558,272 @@ impl RenamePage {
 fn row_index(id: i64) -> usize {
     usize::try_from(id).unwrap_or(usize::MAX)
 }
+
+#[cfg(test)]
+mod tests {
+    // use super::* にしない（gpui_kit::* の test が、標準の #[test] を上書きしてしまう）
+    use super::{Ask, Mode, RenamePage};
+    use crate::testkit::{act, api_with, open, read, temp_dir, wait_until};
+    use gpui_kit::base::Root;
+    use gpui_kit::{Entity, TestAppContext, WindowHandle};
+    use owned_app::settings::SettingsPatch;
+    use std::path::{Path, PathBuf};
+
+    /// 中の readme に番号がある作品（番号は RJ01000020）
+    const A: &str = "番号のない作品A";
+    /// 名前しか手がかりのない作品（DLsite で検索すると RJ01000021 が見つかる）
+    const B: &str = "名前だけの作品B";
+
+    fn write(p: &Path, text: &str) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+
+    /// 架空の作品 2 つのゲームフォルダと、作り物の DLsite の答えを用意して、フォルダ名の画面を開く。
+    /// 答えは（ゲームフォルダ, 窓, 画面）
+    fn page_with_games(cx: &mut TestAppContext, name: &str) -> (PathBuf, WindowHandle<Root>, Entity<RenamePage>) {
+        let t = temp_dir(name);
+        let games = t.join("ゲーム");
+        write(&games.join(A).join("Game.exe"), "x");
+        write(&games.join(A).join("readme.txt"), "作品番号 RJ01000020 です");
+        write(&games.join(B).join("Game.exe"), "x");
+        let data = t.join("data");
+        write(
+            &data.join("fake-dlsite.json"),
+            r#"{
+  "search": { "名前だけの作品B": [{ "code": "RJ01000021", "title": "名前だけの作品B" }] },
+  "titles": { "RJ01000020": "架空の作品A", "RJ01000021": "架空の作品B" }
+}"#,
+        );
+        let api = api_with(&data, |a| a.fake_dlsite = true);
+        api.update_settings(&SettingsPatch {
+            game_dirs: Some(vec![games.to_string_lossy().into_owned()]),
+            ..Default::default()
+        })
+        .unwrap();
+        let (w, page) = open(cx, |window, cx| RenamePage::new(api.clone(), window, cx));
+        (games, w, page)
+    }
+
+    /// 「対象を集める」を押し、確かめる欄が出るまで待つ
+    fn collect(cx: &mut TestAppContext, w: WindowHandle<Root>, page: &Entity<RenamePage>) {
+        act(cx, w, page, |p, window, cx| p.collect(window, cx));
+        wait_until(cx, page, |p| p.job.is_none() && p.asking.is_some());
+    }
+
+    fn answer(cx: &mut TestAppContext, w: WindowHandle<Root>, page: &Entity<RenamePage>, yes: bool) {
+        act(cx, w, page, |p, window, cx| p.answer(yes, window, cx));
+    }
+
+    fn asking_title(cx: &mut TestAppContext, page: &Entity<RenamePage>) -> Option<String> {
+        read(cx, page, |p| p.asking.as_ref().map(|a| a.title.clone()))
+    }
+
+    /// 元の名前がその名前の行の（id, 状態, 番号, 新しい名前）
+    fn row(cx: &mut TestAppContext, page: &Entity<RenamePage>, name: &str) -> (i64, String, String, String) {
+        read(cx, page, |p| {
+            let r = p.data.as_ref().unwrap().rows.iter().find(|r| r.old_name == name).unwrap();
+            (r.id, r.state.clone(), r.code.clone(), r.new_name.clone())
+        })
+    }
+
+    fn notice(cx: &mut TestAppContext, page: &Entity<RenamePage>, key: &str) -> Option<(String, bool)> {
+        read(cx, page, |p| {
+            p.notices.iter().find(|n| n.key == key).map(|n| (n.text.clone(), n.warn))
+        })
+    }
+
+    /// 集めて、検索して、作品名を取る（どれも確かめる欄で「はい」）
+    fn collect_search_titles(cx: &mut TestAppContext, w: WindowHandle<Root>, page: &Entity<RenamePage>) {
+        collect(cx, w, page);
+        answer(cx, w, page, true);
+        wait_until(cx, page, |p| {
+            p.job.is_none() && matches!(p.asking.as_ref().map(|a| &a.ask), Some(Ask::Titles))
+        });
+        answer(cx, w, page, true);
+        wait_until(cx, page, |p| {
+            p.job.is_none() && p.data.as_ref().unwrap().rows.iter().any(|r| r.old_name == A && r.is_ok())
+        });
+    }
+
+    #[gpui_kit::test]
+    fn collect_then_search_and_fetch_titles_after_asking(cx: &mut TestAppContext) {
+        let (_games, w, page) = page_with_games(cx, "gui-rename-collect");
+        assert!(read(cx, &page, |p| !p.data.as_ref().unwrap().collected));
+
+        // 集めるとすぐ一覧を出し、番号のわからない作品を検索するか確かめる
+        collect(cx, w, &page);
+        assert_eq!(
+            asking_title(cx, &page).as_deref(),
+            Some("RJ番号がわからない 1 件を DLsite で検索しますか")
+        );
+        assert!(read(cx, &page, |p| matches!(p.asking.as_ref().unwrap().ask, Ask::Search(1))));
+        assert_eq!(row(cx, &page, A).2, "RJ01000020");
+        assert_eq!(row(cx, &page, B).1, "nocode");
+
+        // 検索すると候補が付き、作品名を取るか確かめる
+        answer(cx, w, &page, true);
+        wait_until(cx, &page, |p| p.job.is_none() && p.asking.is_some());
+        assert!(asking_title(cx, &page).unwrap().starts_with("正式な作品名を取るため、番号 "));
+        assert!(read(cx, &page, |p| {
+            let d = p.data.as_ref().unwrap();
+            d.rows
+                .iter()
+                .find(|r| r.old_name == B)
+                .unwrap()
+                .choices
+                .iter()
+                .any(|c| c.code == "RJ01000021")
+        }));
+
+        // 作品名を取ると、変えられるになる
+        answer(cx, w, &page, true);
+        wait_until(cx, &page, |p| {
+            p.job.is_none() && p.data.as_ref().unwrap().rows.iter().any(|r| r.old_name == A && r.is_ok())
+        });
+        assert!(row(cx, &page, A).3.starts_with("RJ01000020 架空の作品A"));
+        assert!(read(cx, &page, |p| p.asking.is_none() && p.status.is_none()));
+    }
+
+    #[gpui_kit::test]
+    fn declining_search_still_asks_for_titles(cx: &mut TestAppContext) {
+        let (_games, w, page) = page_with_games(cx, "gui-rename-decline");
+        collect(cx, w, &page);
+
+        // 検索しなくても、番号のわかっている作品の作品名を取るかは確かめる。取らなければ何もしない
+        answer(cx, w, &page, false);
+        assert_eq!(
+            asking_title(cx, &page).as_deref(),
+            Some("正式な作品名を取るため、番号 1 件を送ります")
+        );
+        answer(cx, w, &page, false);
+        assert!(read(cx, &page, |p| p.asking.is_none() && p.job.is_none()));
+        assert_eq!(row(cx, &page, A).1, "notitle");
+        assert!(read(cx, &page, |p| p.chosen.is_empty()));
+    }
+
+    #[gpui_kit::test]
+    fn collect_with_nothing_to_rename_says_so(cx: &mut TestAppContext) {
+        let t = temp_dir("gui-rename-none");
+        let games = t.join("ゲーム");
+        write(&games.join("RJ01000020 架空の作品A").join("Game.exe"), "x");
+        let data = t.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let api = api_with(&data, |a| a.fake_dlsite = true);
+        api.update_settings(&SettingsPatch {
+            game_dirs: Some(vec![games.to_string_lossy().into_owned()]),
+            ..Default::default()
+        })
+        .unwrap();
+        let (w, page) = open(cx, |window, cx| RenamePage::new(api.clone(), window, cx));
+
+        act(cx, w, &page, |p, window, cx| p.collect(window, cx));
+        wait_until(cx, &page, |p| p.job.is_none() && !p.notices.is_empty());
+        let (text, warn) = notice(cx, &page, "rename").unwrap();
+        assert!(text.starts_with("名前を変えられるフォルダはありません"));
+        assert!(!warn);
+        assert!(read(cx, &page, |p| p.asking.is_none()));
+    }
+
+    #[gpui_kit::test]
+    fn set_code_or_title_by_hand(cx: &mut TestAppContext) {
+        let (_games, w, page) = page_with_games(cx, "gui-rename-code");
+        collect(cx, w, &page);
+        answer(cx, w, &page, false);
+        answer(cx, w, &page, false);
+        let (b, ..) = row(cx, &page, B);
+        let set_code = |cx: &mut TestAppContext, text: &'static str| {
+            act(cx, w, &page, |p, window, cx| {
+                p.open_editor(b, Mode::Code, "", String::new(), window, cx);
+                p.code_input.update(cx, |st, cx| st.set_value(text, window, cx));
+                p.code_ok(window, cx);
+            });
+        };
+
+        // 番号の欄が空のまま決めると、作品名を入れる欄へ移る
+        set_code(cx, "");
+        assert!(read(cx, &page, |p| p
+            .edit
+            .as_ref()
+            .is_some_and(|e| e.id == b && e.mode == Mode::Manual)));
+
+        // 番号でも URL でもなければ、理由を出して作品名を入れる欄を開く
+        set_code(cx, "なにか");
+        wait_until(cx, &page, |p| p.status.is_some());
+        assert!(read(cx, &page, |p| {
+            let e = p.edit.as_ref().unwrap();
+            e.mode == Mode::Manual && e.note.starts_with("番号やお店の URL ではなかったので") && !p.status.as_ref().unwrap().1
+        }));
+
+        // 番号を入れると、作品名を裏で取り、変えられるようになった行にチェックを付ける
+        set_code(cx, "RJ01000021");
+        wait_until(cx, &page, |p| p.job.is_none() && p.chosen.contains(&b));
+        let (_, state, code, new_name) = row(cx, &page, B);
+        assert_eq!((state.as_str(), code.as_str()), ("ok", "RJ01000021"));
+        assert!(new_name.starts_with("RJ01000021 架空の作品B"));
+        assert!(read(cx, &page, |p| p.edit.is_none()));
+
+        // 作品名を自分で入れても、変えられるようになり、チェックが付く
+        let (a, ..) = row(cx, &page, A);
+        act(cx, w, &page, |p, window, cx| {
+            p.open_editor(a, Mode::Manual, "", String::new(), window, cx);
+            p.title_input.update(cx, |st, cx| st.set_value("自分で入れた作品A", window, cx));
+            p.manual_ok(window, cx);
+        });
+        wait_until(cx, &page, |p| p.edit.is_none());
+        assert_eq!(row(cx, &page, A).1, "ok");
+        assert!(read(cx, &page, |p| p.chosen.contains(&a)));
+    }
+
+    #[gpui_kit::test]
+    fn rename_after_asking_then_undo(cx: &mut TestAppContext) {
+        let (games, w, page) = page_with_games(cx, "gui-rename-apply");
+        collect_search_titles(cx, w, &page);
+        let (a, ..) = row(cx, &page, A);
+
+        // チェックがなければ、確かめる欄は出さない
+        act(cx, w, &page, |p, _, cx| {
+            p.chosen.clear();
+            p.confirm_apply(cx);
+        });
+        assert!(asking_title(cx, &page).is_none());
+
+        // 確かめる欄で「やめる」なら変えない
+        act(cx, w, &page, |p, _, cx| {
+            p.chosen.insert(a);
+            p.confirm_apply(cx);
+        });
+        assert_eq!(asking_title(cx, &page).as_deref(), Some("1 件のフォルダ・ファイルの名前を変えます"));
+        answer(cx, w, &page, false);
+        assert!(asking_title(cx, &page).is_none());
+        assert!(games.join(A).exists());
+
+        // 決めると名前が変わり、記録が残る
+        act(cx, w, &page, |p, _, cx| p.confirm_apply(cx));
+        assert!(read(
+            cx,
+            &page,
+            |p| matches!(&p.asking.as_ref().unwrap().ask, Ask::Apply(ids) if ids == &vec![a])
+        ));
+        answer(cx, w, &page, true);
+        wait_until(cx, &page, |p| p.data.as_ref().is_some_and(|d| d.logs.len() == 1));
+        assert!(!games.join(A).exists());
+        assert!(games.join(B).exists());
+        let (text, warn) = notice(cx, &page, "rename").unwrap();
+        assert!(text.starts_with("1 件の名前を変えました。"));
+        assert!(!warn);
+
+        // 記録から元の名前に戻せる
+        let log = read(cx, &page, |p| p.data.as_ref().unwrap().logs[0].clone());
+        act(cx, w, &page, |p, _, cx| p.confirm_undo(&log, cx));
+        assert_eq!(
+            asking_title(cx, &page),
+            Some(format!("「{}」の 1 件を元の名前に戻します", log.name))
+        );
+        answer(cx, w, &page, true);
+        wait_until(cx, &page, |p| {
+            p.notices.iter().any(|n| n.text.starts_with("1 件を元の名前に戻しました。"))
+        });
+        assert!(games.join(A).exists());
+    }
+}
