@@ -590,3 +590,221 @@ impl Render for DedupePage {
         root.child(body).children(self.dock(d, cx)).into_any_element()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    // use super::* にしない（gpui_kit::* の test が、標準の #[test] を上書きしてしまう）
+    use super::{Answer, DedupePage};
+    use crate::testkit::{act, api_with, open, read, temp_dir, wait_until};
+    use gpui_kit::base::Root;
+    use gpui_kit::{Entity, TestAppContext, WindowHandle};
+    use owned_app::settings::SettingsPatch;
+    use std::path::{Path, PathBuf};
+
+    /// 古い版（はじめから消すほうに選ばれる。セーブあり）
+    const OLD: &str = "架空の冒険2 v1.02 [RJ01000030]";
+    /// 新しい版（残すほう）
+    const NEW: &str = "架空の冒険2 v1.10 [RJ01000030]";
+    /// 別の作品の組（2 つ）
+    const OTHER1: &str = "別の作品 [RJ01000031]";
+    const OTHER2: &str = "別の作品 v2 [RJ01000031]";
+
+    fn write(p: &Path, text: &str) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+
+    /// 架空の作品のゲームフォルダを用意して、重なった作品の画面を開く（ごみ箱は使わない）。
+    /// 答えは（ゲームフォルダ, 窓, 画面）
+    fn page_with_games(cx: &mut TestAppContext, name: &str, names: &[&str]) -> (PathBuf, WindowHandle<Root>, Entity<DedupePage>) {
+        let t = temp_dir(name);
+        let games = t.join("ゲーム");
+        for n in names {
+            write(&games.join(n).join("Game.exe"), "x");
+        }
+        write(&games.join(OLD).join("www").join("save").join("file1.rpgsave"), "old-save");
+        let data = t.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let api = api_with(&data, |a| a.no_recycle = true);
+        api.update_settings(&SettingsPatch {
+            game_dirs: Some(vec![games.to_string_lossy().into_owned()]),
+            ..Default::default()
+        })
+        .unwrap();
+        let (w, page) = open(cx, |window, cx| DedupePage::new(api.clone(), window, cx));
+        (games, w, page)
+    }
+
+    /// 「探す」を押し、探し終えて読み直すまで待つ
+    fn collect(cx: &mut TestAppContext, w: WindowHandle<Root>, page: &Entity<DedupePage>) {
+        act(cx, w, page, |p, window, cx| p.collect(window, cx));
+        wait_until(cx, page, |p| p.job.is_none() && p.data.as_ref().is_some_and(|d| d.collected));
+    }
+
+    /// 組の鍵の並び
+    fn keys(cx: &mut TestAppContext, page: &Entity<DedupePage>) -> Vec<String> {
+        read(cx, page, |p| {
+            p.data.as_ref().unwrap().groups.iter().map(|g| g.key.clone()).collect()
+        })
+    }
+
+    /// パスがその名前で終わるものの（組の番号, id）
+    fn item(cx: &mut TestAppContext, page: &Entity<DedupePage>, name: &str) -> (usize, String) {
+        read(cx, page, |p| {
+            p.data
+                .as_ref()
+                .unwrap()
+                .groups
+                .iter()
+                .enumerate()
+                .find_map(|(gi, g)| {
+                    g.items
+                        .iter()
+                        .find(|it| it.path.trim_end_matches(['\\', '/']).ends_with(name))
+                        .map(|it| (gi, it.id.clone()))
+                })
+                .unwrap()
+        })
+    }
+
+    fn marked(cx: &mut TestAppContext, page: &Entity<DedupePage>) -> Vec<String> {
+        read(cx, page, |p| p.marked.iter().cloned().collect())
+    }
+
+    fn asking(cx: &mut TestAppContext, page: &Entity<DedupePage>) -> Option<(String, Vec<&'static str>)> {
+        read(cx, page, |p| {
+            p.asking
+                .as_ref()
+                .map(|a| (a.title.clone(), a.choices.iter().map(|c| c.0).collect()))
+        })
+    }
+
+    fn answer(cx: &mut TestAppContext, w: WindowHandle<Root>, page: &Entity<DedupePage>, a: Answer) {
+        act(cx, w, page, |p, window, cx| p.answer(a, window, cx));
+    }
+
+    #[gpui_kit::test]
+    fn collect_marks_older_and_keeps_one(cx: &mut TestAppContext) {
+        let (_games, w, page) = page_with_games(cx, "gui-dedupe-mark", &[OLD, NEW, OTHER1]);
+        // It: 開いた直後は、まだ探していない
+        assert!(read(cx, &page, |p| !p.data.as_ref().unwrap().collected));
+
+        // It: 探すと組ができ、古い版がはじめから消すほうに選ばれる
+        collect(cx, w, &page);
+        assert_eq!(keys(cx, &page).len(), 1);
+        let (g, old) = item(cx, &page, OLD);
+        let (_, new) = item(cx, &page, NEW);
+        assert_eq!(marked(cx, &page), vec![old.clone()]);
+
+        // It: 組の全部にはチェックを付けられず、理由を出す
+        act(cx, w, &page, |p, _, cx| p.toggle(g, new.clone(), true, cx));
+        let status = read(cx, &page, |p| p.status.clone()).unwrap();
+        assert!(status.0.starts_with("組の中で 1 つは残します"), "{status:?}");
+        assert!(!status.1);
+        assert_eq!(marked(cx, &page), vec![old.clone()]);
+
+        // It: チェックを付け替えられる
+        act(cx, w, &page, |p, _, cx| p.toggle(g, old.clone(), false, cx));
+        act(cx, w, &page, |p, _, cx| p.toggle(g, new.clone(), true, cx));
+        assert_eq!(marked(cx, &page), vec![new.clone()]);
+
+        // It: チェックが 1 つもなければ、確かめる欄は出ない
+        act(cx, w, &page, |p, _, cx| p.toggle(g, new.clone(), false, cx));
+        act(cx, w, &page, |p, _, cx| p.confirm_delete(cx));
+        assert!(asking(cx, &page).is_none());
+    }
+
+    #[gpui_kit::test]
+    fn open_with_code_shows_only_that_group(cx: &mut TestAppContext) {
+        let (_games, w, page) = page_with_games(cx, "gui-dedupe-code", &[OLD, NEW, OTHER1, OTHER2]);
+        collect(cx, w, &page);
+        assert_eq!(keys(cx, &page).len(), 2);
+
+        // It: 番号を付けて開くと、その番号の組だけを出す
+        act(cx, w, &page, |p, window, cx| p.open("RJ01000031".into(), window, cx));
+        assert_eq!(read(cx, &page, |p| p.code.clone()), "RJ01000031");
+        assert_eq!(keys(cx, &page).len(), 1);
+        item(cx, &page, OTHER1);
+
+        // It: 重なりのない番号なら、組は出ない
+        act(cx, w, &page, |p, window, cx| p.open("RJ01999999".into(), window, cx));
+        assert!(keys(cx, &page).is_empty());
+
+        // It: 「全部を見る」で、全部の組に戻る
+        act(cx, w, &page, |p, window, cx| p.open(String::new(), window, cx));
+        assert_eq!(keys(cx, &page).len(), 2);
+    }
+
+    #[gpui_kit::test]
+    fn delete_after_asking_about_saves(cx: &mut TestAppContext) {
+        let (games, w, page) = page_with_games(cx, "gui-dedupe-delete", &[OLD, NEW]);
+        collect(cx, w, &page);
+
+        // It: セーブのあるものを消すときは、セーブをどうするかを確かめる
+        act(cx, w, &page, |p, _, cx| p.confirm_delete(cx));
+        let (title, choices) = asking(cx, &page).unwrap();
+        assert!(title.starts_with("1 件を消します"), "{title}");
+        assert_eq!(choices, vec!["写してから消す", "退避だけして消す", "やめる"]);
+
+        // It: 「やめる」なら、何も消さない
+        answer(cx, w, &page, Answer::Cancel);
+        assert!(asking(cx, &page).is_none());
+        assert!(games.join(OLD).exists());
+
+        // It: ごみ箱が使えないもの（ネットワークのドライブなど）は、もう一度確かめる。
+        // 一時フォルダはごみ箱が使えるので、画面が読んだ中身だけを書き換えて代える
+        act(cx, w, &page, |p, _, _| {
+            for it in p.data.as_mut().unwrap().groups.iter_mut().flat_map(|g| g.items.iter_mut()) {
+                it.can_recycle = false;
+            }
+        });
+        act(cx, w, &page, |p, _, cx| p.confirm_delete(cx));
+        answer(cx, w, &page, Answer::Saves("copy"));
+        let (title, choices) = asking(cx, &page).unwrap();
+        assert!(title.starts_with("次の 1 件はごみ箱が使えない場所にある"), "{title}");
+        assert_eq!(choices, vec!["これらも消す", "これらは消さず、ほかだけ消す", "やめる"]);
+        let lines = read(cx, &page, |p| p.asking.as_ref().unwrap().lines.join("\n"));
+        assert!(lines.contains(OLD), "{lines}");
+        answer(cx, w, &page, Answer::Cancel);
+        assert!(asking(cx, &page).is_none());
+        assert!(games.join(OLD).exists());
+
+        // It: 「写してから消す」なら、セーブを退避して残すほうへ写してから消す（ごみ箱は使わない）
+        act(cx, w, &page, |p, window, cx| p.load(window, cx));
+        act(cx, w, &page, |p, _, cx| p.confirm_delete(cx));
+        answer(cx, w, &page, Answer::Saves("copy"));
+        wait_until(cx, &page, |p| p.job.is_none() && p.notice.is_some());
+        let (text, warn, dir) = read(cx, &page, |p| {
+            let n = p.notice.as_ref().unwrap();
+            (n.text.clone(), n.warn, n.backup_dir.clone())
+        });
+        assert!(text.starts_with("1 件を消しました"), "{text}");
+        assert!(!warn, "{text}");
+        assert!(!dir.is_empty());
+        assert!(!games.join(OLD).exists());
+        assert!(games.join(NEW).join("www").join("save").join("file1.rpgsave").exists());
+
+        // It: 消したあとは読み直し、組はなくなる
+        assert!(keys(cx, &page).is_empty());
+    }
+
+    #[gpui_kit::test]
+    fn delete_with_backup_only_does_not_copy_saves(cx: &mut TestAppContext) {
+        let (games, w, page) = page_with_games(cx, "gui-dedupe-backup", &[OLD, NEW]);
+        collect(cx, w, &page);
+
+        // It: 「退避だけして消す」なら、セーブは退避するが、残すほうへは写さない
+        act(cx, w, &page, |p, _, cx| p.confirm_delete(cx));
+        answer(cx, w, &page, Answer::Saves("backup"));
+        wait_until(cx, &page, |p| p.job.is_none() && p.notice.is_some());
+        let (text, dir) = read(cx, &page, |p| {
+            let n = p.notice.as_ref().unwrap();
+            (n.text.clone(), n.backup_dir.clone())
+        });
+        assert!(text.starts_with("1 件を消しました"), "{text}");
+        assert!(!text.contains("写しました"), "{text}");
+        assert!(!dir.is_empty());
+        assert!(!games.join(OLD).exists());
+        assert!(!games.join(NEW).join("www").exists());
+    }
+}
