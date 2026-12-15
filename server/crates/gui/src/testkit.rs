@@ -9,6 +9,7 @@ use owned_app::args::Args;
 use owned_app::server::{App, Paths};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// テストの App は待ち受けないので、port は Host を作るためだけのもの
 const PORT: u16 = 18710;
@@ -24,13 +25,19 @@ fn repo_root() -> PathBuf {
 
 /// data をデータの置き場にした Api（ブラウザは開かない）
 pub fn api(data: &Path) -> Api {
-    let a = Args {
+    api_with(data, |_| {})
+}
+
+/// api と同じで、起動の引数を変えたもの（例：起動を作り物にする fake_launch）
+pub fn api_with(data: &Path, change: impl FnOnce(&mut Args)) -> Api {
+    let mut a = Args {
         data_dir: Some(data.to_path_buf()),
         port: PORT,
         no_browser: true,
         idle_seconds: 30,
         ..Args::default()
     };
+    change(&mut a);
     let paths = Paths::new(repo_root(), data.to_path_buf());
     Api::new(Arc::new(App::new(
         a,
@@ -71,4 +78,18 @@ pub fn act<V: 'static, R>(
 /// 画面の状態を読む
 pub fn read<V: 'static, R>(cx: &mut TestAppContext, page: &Entity<V>, f: impl FnOnce(&V) -> R) -> R {
     cx.read(|cx| f(page.read(cx)))
+}
+
+/// 画面が done になるまで待つ。App の裏の処理（jobs）は本物のスレッドで動き、画面は時計（テストでは
+/// 進めないと進まない）を使って様子を見に行くので、少し寝ては時計を進める
+pub fn wait_until<V: 'static>(cx: &mut TestAppContext, page: &Entity<V>, done: impl Fn(&V) -> bool) {
+    for _ in 0..400 {
+        cx.run_until_parked();
+        if read(cx, page, &done) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+        cx.executor().advance_clock(Duration::from_millis(500));
+    }
+    panic!("待っても終わらない");
 }

@@ -989,3 +989,197 @@ impl Render for LibraryPage {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    // use super::* にしない（gpui_kit::* の test が、標準の #[test] を上書きしてしまう）
+    use super::{LibraryPage, m};
+    use crate::api::Api;
+    use crate::testkit::{act, api_with, open, read, temp_dir, wait_until};
+    use gpui_kit::base::Root;
+    use gpui_kit::component::IndexPath;
+    use gpui_kit::component::select::SelectEvent;
+    use gpui_kit::{Entity, TestAppContext, WindowHandle};
+    use owned_app::settings::SettingsPatch;
+    use std::path::Path;
+
+    const HOUSE: &str = "[RJ01000060] 架空の館 v1.0";
+    const GARDEN: &str = "番号のない庭";
+
+    fn write(p: &Path, text: &str) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+
+    /// 架空の作品 2 つ（exe が 1 つの館と、2 つの庭）のゲームフォルダを設定に入れ、
+    /// 起動を作り物にした App でライブラリを開く
+    fn page_with_games(cx: &mut TestAppContext, name: &str) -> (Api, WindowHandle<Root>, Entity<LibraryPage>) {
+        let t = temp_dir(name);
+        let games = t.join("ゲーム");
+        write(&games.join(HOUSE).join("Game.exe"), "x");
+        write(&games.join(GARDEN).join("Game.exe"), "x");
+        write(&games.join(GARDEN).join("Config.exe"), "x");
+        let data = t.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let api = api_with(&data, |a| a.fake_launch = true);
+        api.update_settings(&SettingsPatch {
+            game_dirs: Some(vec![games.to_string_lossy().into_owned()]),
+            ..Default::default()
+        })
+        .unwrap();
+        let (w, page) = open(cx, |window, cx| LibraryPage::new(api.clone(), window, cx));
+        (api, w, page)
+    }
+
+    /// 「作品を集める」を押して、終わるまで待つ
+    fn collect(cx: &mut TestAppContext, w: WindowHandle<Root>, page: &Entity<LibraryPage>) {
+        act(cx, w, page, |p, window, cx| p.collect(window, cx));
+        wait_until(cx, page, |p| p.job.is_none());
+    }
+
+    fn key_of(cx: &mut TestAppContext, page: &Entity<LibraryPage>, name: &str) -> String {
+        read(cx, page, |p| {
+            p.data
+                .as_ref()
+                .unwrap()
+                .items
+                .iter()
+                .find(|it| it.name == name)
+                .expect("作品がある")
+                .key
+                .clone()
+        })
+    }
+
+    /// いま一覧に出ている作品のフォルダ名（並んだ順）
+    fn shown(cx: &mut TestAppContext, page: &Entity<LibraryPage>) -> Vec<String> {
+        read(cx, page, |p| {
+            let items = &p.data.as_ref().unwrap().items;
+            p.rows.iter().map(|&i| items[i].name.clone()).collect()
+        })
+    }
+
+    #[gpui_kit::test]
+    fn collect_lists_works_and_narrows_them(cx: &mut TestAppContext) {
+        let (_api, w, page) = page_with_games(cx, "gui-library-collect");
+        // 集める前は空
+        assert!(read(cx, &page, |p| p.data.as_ref().unwrap().scanned_at.is_none()));
+        assert!(shown(cx, &page).is_empty());
+
+        collect(cx, w, &page);
+        assert_eq!(
+            read(cx, &page, |p| p.status.clone()),
+            Some(("2 作品を集めました。".to_string(), true))
+        );
+        let mut all = shown(cx, &page);
+        all.sort();
+        let mut want = vec![HOUSE.to_string(), GARDEN.to_string()];
+        want.sort();
+        assert_eq!(all, want);
+
+        // 言葉で探す（RJ 番号の小文字でも当たる）
+        act(cx, w, &page, |p, window, cx| {
+            p.search.update(cx, |st, cx| st.set_value("rj01000060", window, cx));
+            p.refresh_rows(cx);
+        });
+        assert_eq!(shown(cx, &page), vec![HOUSE.to_string()]);
+        act(cx, w, &page, |p, window, cx| {
+            p.search.update(cx, |st, cx| st.set_value("", window, cx));
+            p.refresh_rows(cx);
+        });
+
+        // 種類で絞る（番号なし）
+        let nocode = m::SHOWS.iter().position(|(k, _)| *k == "nocode").unwrap();
+        let select = read(cx, &page, |p| p.show_select.clone());
+        act(cx, w, &page, |_, window, cx| {
+            select.update(cx, |st, cx| {
+                st.set_selected_index(Some(IndexPath::new(nocode)), window, cx);
+                cx.emit(SelectEvent::Confirm(Some(String::new())));
+            });
+        });
+        assert_eq!(read(cx, &page, |p| p.show), nocode);
+        assert_eq!(shown(cx, &page), vec![GARDEN.to_string()]);
+    }
+
+    #[gpui_kit::test]
+    fn collect_without_game_dirs_shows_the_error(cx: &mut TestAppContext) {
+        let t = temp_dir("gui-library-nodirs");
+        let api = api_with(&t, |_| {});
+        let (w, page) = open(cx, |window, cx| LibraryPage::new(api.clone(), window, cx));
+        collect(cx, w, &page);
+        let (_, ok) = read(cx, &page, |p| p.status.clone()).expect("知らせがある");
+        assert!(!ok);
+        assert!(read(cx, &page, |p| p.data.as_ref().unwrap().items.is_empty()));
+    }
+
+    #[gpui_kit::test]
+    fn note_editor_saves_mark_and_memo(cx: &mut TestAppContext) {
+        let (api, w, page) = page_with_games(cx, "gui-library-note");
+        collect(cx, w, &page);
+        let key = key_of(cx, &page, HOUSE);
+
+        // 押すと開き、もう一度押すと閉じる
+        act(cx, w, &page, |p, window, cx| p.open_editor(key.clone(), window, cx));
+        assert_eq!(read(cx, &page, |p| p.edit.clone()), Some(key.clone()));
+        act(cx, w, &page, |p, window, cx| p.open_editor(key.clone(), window, cx));
+        assert!(read(cx, &page, |p| p.edit.is_none()));
+
+        // 印（選ぶ欄の 0 は「印なし」）とメモを付けて保存する
+        act(cx, w, &page, |p, window, cx| p.open_editor(key.clone(), window, cx));
+        let row = read(cx, &page, |p| {
+            p.data.as_ref().unwrap().marks.iter().position(|(v, _)| v == "playing").unwrap() + 1
+        });
+        act(cx, w, &page, |p, window, cx| {
+            let mark = p.edit_mark.clone().expect("印の欄");
+            mark.update(cx, |st, cx| st.set_selected_index(Some(IndexPath::new(row)), window, cx));
+            p.memo.update(cx, |st, cx| st.set_value("2 章の途中", window, cx));
+            p.save_note(window, cx);
+        });
+        assert!(read(cx, &page, |p| p.edit.is_none()));
+        let (mark, memo) = read(cx, &page, |p| {
+            let it = p.item(&key).unwrap();
+            (it.mark.clone(), it.memo.clone())
+        });
+        assert_eq!((mark.as_str(), memo.as_str()), ("playing", "2 章の途中"));
+        let saved = api.library().unwrap().items.into_iter().find(|i| i.key == key).unwrap();
+        assert_eq!((saved.mark.as_str(), saved.memo.as_str()), ("playing", "2 章の途中"));
+
+        // 印で絞る（「印なし」は 1 番目）
+        let select = read(cx, &page, |p| p.mark_select.clone().expect("印の絞り込み"));
+        act(cx, w, &page, |_, window, cx| {
+            select.update(cx, |st, cx| {
+                st.set_selected_index(Some(IndexPath::new(1)), window, cx);
+                cx.emit(SelectEvent::Confirm(Some(String::new())));
+            });
+        });
+        assert_eq!(read(cx, &page, |p| p.mark.clone()), "none");
+        assert_eq!(shown(cx, &page), vec![GARDEN.to_string()]);
+    }
+
+    #[gpui_kit::test]
+    fn launch_starts_the_only_exe_or_asks_which(cx: &mut TestAppContext) {
+        let (_api, w, page) = page_with_games(cx, "gui-library-launch");
+        collect(cx, w, &page);
+
+        // exe が 1 つなら起動し、遊んでいる印になる
+        let house = key_of(cx, &page, HOUSE);
+        act(cx, w, &page, |p, window, cx| p.launch(house.clone(), String::new(), window, cx));
+        let (text, ok) = read(cx, &page, |p| p.status.clone()).expect("知らせがある");
+        assert!(ok && text.contains("起動しました"), "{text}");
+        assert!(read(cx, &page, |p| p.item(&house).unwrap().playing));
+
+        // 2 つあれば選ばせ、選んだら起動する
+        let garden = key_of(cx, &page, GARDEN);
+        act(cx, w, &page, |p, window, cx| p.launch(garden.clone(), String::new(), window, cx));
+        let choose = read(cx, &page, |p| p.choose.clone());
+        assert_eq!(
+            choose,
+            Some((garden.clone(), vec!["Config.exe".to_string(), "Game.exe".to_string()]))
+        );
+        act(cx, w, &page, |p, window, cx| {
+            p.launch(garden.clone(), "Game.exe".into(), window, cx)
+        });
+        assert!(read(cx, &page, |p| p.choose.is_none()));
+        assert!(read(cx, &page, |p| p.item(&garden).unwrap().playing));
+    }
+}
