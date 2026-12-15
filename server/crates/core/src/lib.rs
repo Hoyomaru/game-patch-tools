@@ -5,7 +5,6 @@
 pub mod bookmark_file;
 pub mod covers;
 pub mod dedupe;
-pub mod dotnet_tables;
 pub mod error;
 pub mod fsx;
 pub mod html_entities;

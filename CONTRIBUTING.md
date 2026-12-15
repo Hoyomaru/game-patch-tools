@@ -105,7 +105,7 @@ cd extension
 npm run typecheck
 ```
 
-Rust 版のサーバーは、書き方（rustfmt・clippy）と Rust のテスト（`cargo test`）でも確かめます。Rust 版は前の PowerShell 版と同じ答えになるように書き直し、段 8 までは同じ入力（作品名・気になるリスト・フォルダ・AS の結果・取り込みの計画・ライブラリ・ブックマークなど）を両方に通して比べていました。前の版を消したので、その比べるテストも消しました。.NET Framework と Rust で文字の扱いがちがう所（小文字にする表・NFKC・正規表現の文字の組）は、PowerShell 5.1 で全部の文字を試して作った表（`server/crates/core/src/dotnet_tables.rs`）で合わせています。作品名の `&amp;` などを戻す表（`server/crates/core/src/html_entities.rs`）は、.NET Framework の表から写したものです。PowerShell 5.1 の `Sort-Object` と同じ並べ替え（同じ値のものの並びも）は `server/crates/core/src/values.rs` の `ps_sort` です。
+Rust 版のサーバーは、書き方（rustfmt・clippy）と Rust のテスト（`cargo test`）でも確かめます。Rust 版は前の PowerShell 版と同じ答えになるように書き直し、段 8 までは同じ入力（作品名・気になるリスト・フォルダ・AS の結果・取り込みの計画・ライブラリ・ブックマークなど）を両方に通して比べていました。前の版を消したので、その比べるテストも消しました。.NET Framework と Rust で文字の扱いがちがう所（小文字・大文字・文字と数字・語の文字）は、v3 までは PowerShell 5.1 で全部の文字を試して作った表で合わせていましたが、v4.0.0 で表をやめ、Rust の Unicode の扱いにしました（手元の作品名・パスで、整えた形が変わるものはありませんでした。NFKC の新しい文字だけは `title.rs` の `NFKC_KEEP` で今も合わせています）。作品名の `&amp;` などを戻す表（`server/crates/core/src/html_entities.rs`）は、.NET Framework の表から写したものです。PowerShell 5.1 の `Sort-Object` と同じ並べ替え（同じ値のものの並びも）は `server/crates/core/src/values.rs` の `ps_sort` です。
 
 フォルダ・ファイルを選ぶ窓は、テストでは出せないので、`cargo test -- --ignored` で確かめます（画面のある PC で、窓を出して「キャンセル」「フォルダーの選択」を押したことにします）。CI では回しません。
 

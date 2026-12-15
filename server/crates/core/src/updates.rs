@@ -32,11 +32,11 @@ pub fn now_text() -> String {
 // ---------- 版 ----------
 
 /// 版の文字（$script:VersionPartRe・Get-FolderVersion の式）。1 つ目が前の書き方（v / ver. / Version など）、2 つ目が数字の部分。
-/// 大文字小文字を区別しない比べ方の形（ci_group が小文字にした名前）に当てる。.NET の \w は NET_W
+/// 大文字小文字を区別しない比べ方の形（ci_group が小文字にした名前）に当てる。語の文字（\w）は NET_W
 static VERSION_PART_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
         r"((?:(?<![a-z0-9])ver(?:sion)?\.?\s*|(?<![a-z0-9])v))(\d+(?:[._\-]\d+)*[a-z]?)(?![{w}.])",
-        w = *NET_W
+        w = NET_W
     ))
     .unwrap()
 });

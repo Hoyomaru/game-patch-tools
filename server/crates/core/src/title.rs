@@ -1,13 +1,13 @@
 // 作品名を比べるための形と、似かたの計算（owned-core.ps1 の Normalize-Title・Get-Bigrams・OwnedMatch2）、RJ 番号の式（$script:CodeRe）。
-// 前の PowerShell 版と同じ答えになるようにしてある（段 8 までは、同じ作品名を両方に通して比べるテストで確かめていた）。ちがいが出やすい所：
-//   - 小文字にする表：.NET Framework の ToLowerInvariant は Rust の to_lowercase と 494 字ちがう → .NET の表（dotnet_tables.rs）を使う
+// 前の PowerShell 版と同じ答えになるように書き直したもの。.NET Framework の文字の表（小文字・大文字・文字と数字・語の文字）は
+// v4.0.0 でやめ、Rust の Unicode の扱いにした（手元の作品名・パス 1929 件で、整えた形が変わるものはなかった）。残している所：
+//   - 小文字・大文字：1 文字ずつ変える。1 文字が 2 文字以上になるもの（İ・ŉ など）は変えない（見つけた場所を元の名前に戻せるように）
 //   - NFKC：Windows の表は Rust の unicode-normalization より古く、新しい文字（㋿ など 239 字）を変えない → NFKC_KEEP の文字は変えない
 //   - 長さと 2 文字ずつの区切り：.NET の文字（UTF-16 の単位）で数える（絵文字などは 2 単位）
-//   - 最後の「文字と数字だけ残す」：.NET は BMP の外の文字（𠮷・絵文字など）と、.NET が知らない新しい文字を消す → .NET の表で残す
-//   - \b：.NET の「語の文字」（.NET の \w と ZWJ・ZWNJ）で見る
+//   - 最後の「文字と数字だけ残す」：Unicode の \p{L}・\p{N}（.NET とちがい、𠮷 など BMP の外の文字も残す）
+//   - \b：「語の文字」（\w と ZWJ・ZWNJ）で見る
 //   - 大文字小文字を区別しない -match：.NET は文字を小文字にしてから比べる → 同じく小文字にしてから、小文字の式で探す
 
-use crate::dotnet_tables::{LETTER_OR_NUMBER, LOWER, UPPER, WORD};
 use crate::patterns;
 use fancy_regex::{Captures, Regex};
 use std::collections::{HashMap, HashSet};
@@ -18,30 +18,8 @@ fn re(p: &str) -> Regex {
     Regex::new(p).unwrap_or_else(|e| panic!("正規表現をつくれません（{p}）: {e}"))
 }
 
-fn in_ranges(table: &[(u32, u32)], c: char) -> bool {
-    let c = c as u32;
-    table
-        .binary_search_by(|&(a, b)| {
-            if b < c {
-                std::cmp::Ordering::Less
-            } else if a > c {
-                std::cmp::Ordering::Greater
-            } else {
-                std::cmp::Ordering::Equal
-            }
-        })
-        .is_ok()
-}
-
-/// .NET の \b で見る語の文字（\w と ZWJ・ZWNJ）を、正規表現の文字の組にしたもの。\b の代わりに、前の文字がこれでないことを見る
-static NET_WORD: LazyLock<String> = LazyLock::new(|| {
-    let mut s = String::from(r"[\x{200C}\x{200D}");
-    for &(a, b) in WORD.iter() {
-        s.push_str(&format!(r"\x{{{a:X}}}-\x{{{b:X}}}"));
-    }
-    s.push(']');
-    s
-});
+/// \b で見る語の文字（\w と ZWJ・ZWNJ）の文字の組。\b の代わりに、前の文字がこれでないことを見る
+const NET_WORD: &str = r"[\w\x{200C}\x{200D}]";
 
 /// RJ 番号など。PowerShell の -match（大文字小文字を区別しない）と同じく、小文字にした名前を小文字の式で探す
 static CODE_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -61,7 +39,7 @@ static BRACKET_RE: LazyLock<Regex> = LazyLock::new(|| re(r"\[[^\]]*\]|【[^】]*
 static VERSION_RE: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
         r"(?:(?<!{w})ver(?:sion)?\.?\s*|(?<!{w})v)\d+(?:[._\-]\d+)*[a-z]?",
-        w = *NET_WORD
+        w = NET_WORD
     ))
 });
 static EDITION_RE: LazyLock<Regex> = LazyLock::new(|| re(patterns::EDITION_WORDS));
@@ -148,12 +126,27 @@ impl CiView {
     }
 }
 
-/// 大文字小文字を区別しない比べ方で見る 1 文字（ToLowerInvariant のあとに CULTURE_LOWER_EXTRA）
+/// 1 文字を小文字にする（2 文字以上になるものは変えない）
+fn lower_one(c: char) -> char {
+    let mut l = c.to_lowercase();
+    match (l.next(), l.next()) {
+        (Some(x), None) => x,
+        _ => c,
+    }
+}
+
+/// 1 文字を大文字にする（2 文字以上になるものは変えない）
+fn upper_one(c: char) -> char {
+    let mut u = c.to_uppercase();
+    match (u.next(), u.next()) {
+        (Some(x), None) => x,
+        _ => c,
+    }
+}
+
+/// 大文字小文字を区別しない比べ方で見る 1 文字（小文字にしたあとに CULTURE_LOWER_EXTRA）
 fn lower_char(c: char) -> char {
-    let l = match LOWER.binary_search_by_key(&(c as u32), |&(from, _)| from) {
-        Ok(i) => char::from_u32(LOWER[i].1).unwrap_or(c),
-        Err(_) => c,
-    };
+    let l = lower_one(c);
     culture_extra(l).unwrap_or(l)
 }
 
@@ -205,17 +198,12 @@ pub fn ci_group(re: &Regex, s: &str, group: usize) -> Option<(usize, usize)> {
     Some((v.orig(g.start()), v.orig(g.end())))
 }
 
-/// .NET の \w に合う文字を、正規表現の [ ] の中に書く形にしたもの（[{NET_W}.] のように使う）
-pub static NET_W: LazyLock<String> = LazyLock::new(|| WORD.iter().map(|&(a, b)| format!(r"\x{{{a:X}}}-\x{{{b:X}}}")).collect());
+/// 語の文字（\w）を、正規表現の [ ] の中に書く形にしたもの（[{NET_W}.] のように使う）
+pub const NET_W: &str = r"\w";
 
-/// .NET Framework の ToUpperInvariant（1 文字ずつ。表にない文字はそのまま）
+/// 大文字にする（1 文字ずつ。2 文字以上になるものは変えない）
 pub fn upper_invariant(s: &str) -> String {
-    s.chars()
-        .map(|c| match UPPER.binary_search_by_key(&(c as u32), |&(from, _)| from) {
-            Ok(i) => char::from_u32(UPPER[i].1).unwrap_or(c),
-            Err(_) => c,
-        })
-        .collect()
+    s.chars().map(upper_one).collect()
 }
 
 /// 文字に合わせた正規表現の式（PowerShell の [regex]::Escape の文字を、大文字小文字を区別しない比べ方の形にしたもの）
@@ -258,14 +246,9 @@ fn is_match_ci(re: &Regex, s: &str) -> bool {
     re.is_match(&CiView::new(s).view).unwrap_or(false)
 }
 
-/// .NET Framework の ToLowerInvariant（1 文字ずつ。表にない文字はそのまま）
+/// 小文字にする（1 文字ずつ。2 文字以上になるものは変えない）
 pub fn lower_invariant(s: &str) -> String {
-    s.chars()
-        .map(|c| match LOWER.binary_search_by_key(&(c as u32), |&(from, _)| from) {
-            Ok(i) => char::from_u32(LOWER[i].1).unwrap_or(c),
-            Err(_) => c,
-        })
-        .collect()
+    s.chars().map(lower_one).collect()
 }
 
 /// Windows の NFKC が知らない（変えない）文字。Rust の表では変わるもの（2026 年、Windows 11 の PowerShell 5.1 で調べた）
@@ -374,30 +357,18 @@ fn normalize_uncached(title: &str) -> String {
     keep_letters_and_numbers(&s)
 }
 
-/// 文字と数字だけ残す（.NET の [^\p{L}\p{N}] を消すのと同じ。BMP の外の文字は .NET では合わないので消える）
-fn keep_letters_and_numbers(s: &str) -> String {
-    s.chars().filter(|&c| is_letter_or_number(c)).collect()
-}
+/// 文字と数字でないものの続き（[^\p{L}\p{N}]+）
+static NOT_LETTER_OR_NUMBER: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"[^\p{L}\p{N}]+").expect("文字と数字でないものの式"));
 
-/// .NET の [\p{L}\p{N}] に合う文字か（BMP の外の文字は .NET では 2 つの単位に分かれるので合わない）
-pub fn is_letter_or_number(c: char) -> bool {
-    in_ranges(&LETTER_OR_NUMBER, c)
+/// 文字と数字だけ残す（[^\p{L}\p{N}] を消す）
+fn keep_letters_and_numbers(s: &str) -> String {
+    NOT_LETTER_OR_NUMBER.replace_all(s, "").into_owned()
 }
 
 /// -replace '[^\p{L}\p{N}]+', ' '（文字と数字でないものの続きを空白 1 つにする）
 pub fn letters_and_numbers_spaced(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut gap = false;
-    for c in s.chars() {
-        if is_letter_or_number(c) {
-            out.push(c);
-            gap = false;
-        } else if !gap {
-            out.push(' ');
-            gap = true;
-        }
-    }
-    out
+    NOT_LETTER_OR_NUMBER.replace_all(s, " ").into_owned()
 }
 
 /// 名前の中の RJ 番号などを全部（大文字・見つけた順・重なりなし）。OwnedInside.Add
@@ -555,10 +526,17 @@ mod tests {
     }
 
     #[test]
-    fn dotnet_quirks() {
-        // .NET Framework は Dž・ẞ を小文字にしない。㋿ を NFKC で変えない
-        assert_eq!(lower_invariant("AǅẞΣ"), "aǅẞσ");
+    fn letters_case_and_nfkc() {
+        // 1 文字ずつ小文字・大文字にする。2 文字以上になるもの（İ・ß の大文字）は変えない
+        assert_eq!(lower_invariant("AǅẞΣİ"), "aǆßσİ");
+        assert_eq!(upper_invariant("aßǆ"), "AßǄ");
+        // 大文字小文字を区別しない比べ方では、İ も i と同じに見る
+        assert!(ci_eq("İ", "i"));
+        // ㋿ を NFKC で変えない（Windows の表に合わせる）
         assert_eq!(nfkc_dotnet("㋿ＡⅡ"), "㋿AII");
+        // 文字と数字だけ残す。BMP の外の文字（𠮷）も残し、絵文字は消す
+        assert_eq!(normalize_title("𠮷の架空😀"), "𠮷の架空");
+        assert_eq!(letters_and_numbers_spaced("架空・物語!!2"), "架空 物語 2");
     }
 
     #[test]
