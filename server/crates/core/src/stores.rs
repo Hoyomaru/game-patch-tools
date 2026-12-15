@@ -141,6 +141,19 @@ pub fn to_store_code(text: &str) -> String {
     String::new()
 }
 
+/// 文の中の URL（空白・引用符・かっこで切る）
+static URL_IN_TEXT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)https?://[^\s"'<>()\[\]（）「」『』【】]+"#).unwrap());
+
+/// 文（readme・.url など）の中の、お店の作品ページの URL から番号を全部（見つけた順・重なりなし）。RJ番号は見ない（title::find_codes が見る）
+pub fn find_store_codes(text: &str, found: &mut Vec<String>) {
+    for m in URL_IN_TEXT_RE.find_iter(text) {
+        let c = to_store_code(m.as_str());
+        if is_store_code(&c) && !found.contains(&c) {
+            found.push(c);
+        }
+    }
+}
+
 /// 自分で入れた作品名の番号（New-ManualCode）
 pub fn manual_code(store: &str, title: &str) -> String {
     format!("Manual:{}:{}", store.trim(), title.trim())
@@ -784,6 +797,14 @@ mod tests {
             assert_eq!(to_store_code(text), code, "{text}");
         }
         assert_eq!(to_store_code("https://fantia.jp/posts/123456"), "");
+
+        let readme = "Steam 版：https://store.steampowered.com/app/1234560/架空の空/\n\
+            DLsite：https://www.dlsite.com/maniax/work/=/product_id/RJ01000001.html\n\
+            [とらのあな](https://ec.toranoana.jp/tora_rd/digi/item/042000000001/)、支援 https://fantia.jp/fanclubs/1\n\
+            もう一度 https://store.steampowered.com/app/1234560/";
+        let mut found = Vec::new();
+        find_store_codes(readme, &mut found);
+        assert_eq!(found, vec!["Steam 1234560", "Toranoana 042000000001"]);
 
         let melon = r#"<meta property="og:title" content="架空の島（架空サークル）の通販・購入はメロンブックス" /><h1 class="page-header">架空の島 &amp; 海</h1>"#;
         assert_eq!(melonbooks_title(melon), "架空の島 & 海");
