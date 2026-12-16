@@ -6,6 +6,12 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 ## [未リリース]
 
+## [4.1.0] - 2026-12-16
+
+Steam・FANZA・メロンブックスなど、DLsite 以外のお店の番号を扱えるようにした版です。
+
+- 拡張機能の中身は変わっていませんが、版が 4.1.0 になります。更新するときは、`edge://extensions` で「Ludifolio」の「再読み込み」を押します
+
 ### 追加
 
 - メロンブックス・とらのあな・Gyutto・Fantia の作品も、番号で扱えるようにしました。「フォルダ名をそろえる」で作品ページの URL を貼ると、`Melonbooks 番号`・`Toranoana 番号`・`Gyutto 番号`・`Fantia 番号` の形の名前になり、正式な作品名をそのお店から取ります。ライブラリの「表紙を取る」も、このお店の表紙を取ります。重なった作品も、この番号で見分けます
@@ -119,7 +125,8 @@ Release の説明は、ここのその版の欄から作ります。出す前の
 
 2.2.0 までの変わったことは、[GitHub の Releases](https://github.com/Hoyomaru/ludifolio/releases) にあります。
 
-[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.0.0...HEAD
+[未リリース]: https://github.com/Hoyomaru/ludifolio/compare/v4.1.0...HEAD
+[4.1.0]: https://github.com/Hoyomaru/ludifolio/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/Hoyomaru/ludifolio/compare/v3.4.0...v4.0.0
 [3.4.0]: https://github.com/Hoyomaru/ludifolio/compare/v3.3.0...v3.4.0
 [3.3.0]: https://github.com/Hoyomaru/ludifolio/compare/v3.2.0...v3.3.0
